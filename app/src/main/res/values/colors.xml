@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="espresso_bg">#FF1C1914</color>
+    <color name="espresso_surface">#FF231F18</color>
+    <color name="amber_gold">#FFE5C384</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

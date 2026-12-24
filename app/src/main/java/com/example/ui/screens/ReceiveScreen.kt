@@ -1,0 +1,341 @@
+package com.example.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.core.model.ActiveTransfer
+import com.example.core.model.FluxSettings
+import com.example.core.model.IncomingTransferRequest
+import com.example.core.model.TransferStatus
+import com.example.core.model.formatBytes
+import com.example.core.model.formatSpeed
+import com.example.core.security.TlsIdentityManager
+import com.example.ui.components.FluxDropEmblem
+import com.example.ui.theme.StatusError
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.viewmodel.FluxDropViewModel
+
+@Composable
+fun ReceiveScreen(
+    viewModel: FluxDropViewModel,
+    settings: FluxSettings,
+    fingerprint: String,
+    localIp: String,
+    activePort: Int,
+    isServerRunning: Boolean,
+    serverError: String?,
+    pendingRequests: List<IncomingTransferRequest>,
+    activeTransfers: List<ActiveTransfer>,
+    onOpenHistory: () -> Unit,
+    onOpenReceiveViaLink: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var showInfoDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        // Minimal top-right action bar matching reference screenshot
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(
+                onClick = onOpenHistory,
+                modifier = Modifier.testTag("receive_history_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = stringResource(R.string.cd_history),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            IconButton(
+                onClick = { showInfoDialog = true },
+                modifier = Modifier.testTag("receive_info_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = stringResource(R.string.cd_info),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+
+        // Centered Signature Emblem + Alias + Tag + Receive via link pill
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 520.dp)
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+
+            FluxDropEmblem(
+                size = 160.dp,
+                color = if (isServerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                animate = settings.animationsEnabled && isServerRunning,
+            )
+
+            Spacer(Modifier.height(26.dp))
+
+            Text(
+                text = settings.deviceAlias,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { showInfoDialog = true },
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = if (isServerRunning) settings.shortTag else "Offline",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                color = if (isServerRunning) MaterialTheme.colorScheme.onBackground else StatusError,
+            )
+
+            if (serverError != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = serverError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusError,
+                )
+            }
+
+            // Inline incoming approval cards (appear dynamically only when receiving!)
+            AnimatedVisibility(visible = pendingRequests.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pendingRequests.forEach { req ->
+                        IncomingApprovalCard(
+                            request = req,
+                            onAccept = { viewModel.respondIncoming(req.sessionId, true) },
+                            onDecline = { viewModel.respondIncoming(req.sessionId, false) },
+                        )
+                    }
+                }
+            }
+
+            // Live transfers progress (shown only when active)
+            val visibleTransfers = activeTransfers.filter { it.status == TransferStatus.IN_PROGRESS }
+            AnimatedVisibility(visible = visibleTransfers.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    visibleTransfers.take(3).forEach { t ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(t.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (t.speedBytesPerSec > 0) formatSpeed(t.speedBytesPerSec) else "${(t.progress * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { t.progress },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1.15f))
+
+            // Outlined "Receive via link" pill button matching reference screenshot
+            OutlinedButton(
+                onClick = onOpenReceiveViaLink,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .padding(bottom = 26.dp)
+                    .testTag("receive_via_link_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Receive via link",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+
+    if (showInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showInfoDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Device Info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InfoRow("Alias", "${settings.deviceAlias} (${settings.shortTag})")
+                    InfoRow("Address", "http://$localIp:$activePort")
+                    InfoRow("Multicast", settings.multicastAddress)
+                    InfoRow("Platform", settings.deviceType.displayLabel)
+                    InfoRow("Status", if (isServerRunning) "Listening" else "Stopped")
+                    InfoRow("Fingerprint", TlsIdentityManager.formatFingerprintGrouped(fingerprint).ifBlank { "Generating…" })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        TextButton(
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cb?.setPrimaryClip(ClipData.newPlainText("Fingerprint", fingerprint))
+                                viewModel.showBanner("Copied SHA-256 fingerprint")
+                            },
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy FP")
+                        }
+                        TextButton(onClick = { viewModel.regenerateFingerprint() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Regenerate")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInfoDialog = false }) { Text("Close") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+@Composable
+private fun IncomingApprovalCard(
+    request: IncomingTransferRequest,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "${request.senderAlias} wants to send ${request.files.size} file(s)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                "${request.senderModel} · ${formatBytes(request.totalBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onDecline, modifier = Modifier.weight(1f).testTag("decline_incoming_button")) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Decline")
+                }
+                Button(onClick = onAccept, modifier = Modifier.weight(1f).testTag("accept_incoming_button")) {
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Accept")
+                }
+            }
+        }
+    }
+}

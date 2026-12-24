@@ -1,0 +1,298 @@
+name: Build & Publish Android Release APK (arm64-v8a)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to v1.0.<run_number>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build-and-release:
+    name: Build Signed arm64-v8a Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK packages (SDK 37 & Build Tools)
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+
+          # Locate pre-installed sdkmanager directly (avoids legacy 'tools' package error in setup-android@v3)
+          SDKMANAGER=$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Could not find sdkmanager under ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          yes | "$SDKMANAGER" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+
+          # Install SDK packages matching app/build.gradle.kts (compileSdk 37 / targetSdk 37)
+          "$SDKMANAGER" --sdk_root="${SDK_ROOT}" \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;36.0.0" || \
+          "$SDKMANAGER" --sdk_root="${SDK_ROOT}" \
+            "platform-tools" \
+            "platforms;android-36.1" \
+            "build-tools;36.0.0" || \
+          "$SDKMANAGER" --sdk_root="${SDK_ROOT}" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Decode persistent release keystore from GitHub Secrets
+        id: keystore
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Missing persistent release signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD)."
+            echo "Add RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, and RELEASE_KEY_PASSWORD under GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
+          # Clean whitespace, newlines, optional surrounding quotes, and URL-safe base64 characters
+          CLEAN_B64=$(printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\n\r\t "' | tr -d "'" | tr '_-' '/+')
+          MOD=$((${#CLEAN_B64} % 4))
+          if [ "$MOD" -eq 2 ]; then
+            CLEAN_B64="${CLEAN_B64}=="
+          elif [ "$MOD" -eq 3 ]; then
+            CLEAN_B64="${CLEAN_B64}="
+          fi
+
+          set +e
+          printf '%s' "$CLEAN_B64" | base64 --decode > "$KEYSTORE_FILE" 2>"${RUNNER_TEMP}/b64.err"
+          B64_STATUS=$?
+          set -e
+          if [ "$B64_STATUS" -ne 0 ] || [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 is not valid base64 (status=$B64_STATUS). Re-encode with 'base64 -w 0 my-upload-key.jks' and paste without extra text."
+            cat "${RUNNER_TEMP}/b64.err" || true
+            exit 1
+          fi
+          chmod 600 "$KEYSTORE_FILE"
+
+          # Strip accidental CR/LF/whitespace/surrounding quotes from passwords if pasted from clipboard
+          strip_pass() {
+            printf '%s' "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+          }
+
+          CLEAN_STORE_PASS=$(strip_pass "$RELEASE_STORE_PASSWORD")
+          CLEAN_KEY_PASS=$(strip_pass "$RELEASE_KEY_PASSWORD")
+          echo "::add-mask::${CLEAN_STORE_PASS}"
+          echo "::add-mask::${CLEAN_KEY_PASS}"
+
+          # Verify keystore password: try raw password first, then trimmed password
+          VERIFIED_STORE_PASS=""
+          KEYSTORE_LIST=""
+          for CANDIDATE in "$RELEASE_STORE_PASSWORD" "$CLEAN_STORE_PASS"; do
+            [ -z "$CANDIDATE" ] && continue
+            set +e
+            OUT=$(keytool -J-Duser.language=en -list -keystore "$KEYSTORE_FILE" -storepass "$CANDIDATE" 2>&1)
+            ST=$?
+            set -e
+            if [ "$ST" -eq 0 ]; then
+              VERIFIED_STORE_PASS="$CANDIDATE"
+              KEYSTORE_LIST="$OUT"
+              break
+            else
+              KEYSTORE_LIST="$OUT"
+            fi
+          done
+
+          if [ -z "$VERIFIED_STORE_PASS" ]; then
+            set +e
+            SWAP_CHECK=$(keytool -J-Duser.language=en -list -keystore "$KEYSTORE_FILE" -storepass "$CLEAN_KEY_PASS" 2>&1)
+            SWAP_ST=$?
+            set -e
+            if [ "$SWAP_ST" -eq 0 ]; then
+              echo "::error::RELEASE_STORE_PASSWORD did not match, but RELEASE_KEY_PASSWORD opened the keystore! Update RELEASE_STORE_PASSWORD to match your keystore password."
+              exit 1
+            fi
+            echo "::error::Could not open decoded keystore with RELEASE_STORE_PASSWORD. Make sure RELEASE_KEYSTORE_BASE64 and RELEASE_STORE_PASSWORD were generated from the SAME keystore without extra text."
+            printf '%s\n' "$KEYSTORE_LIST"
+            exit 1
+          fi
+
+          set +e
+          ALIAS_INFO=$(keytool -J-Duser.language=en -list -v -keystore "$KEYSTORE_FILE" -storepass "$VERIFIED_STORE_PASS" -alias upload 2>&1)
+          ALIAS_STATUS=$?
+          set -e
+          if [ "$ALIAS_STATUS" -ne 0 ]; then
+            echo "::error::Keystore opened, but alias 'upload' was not found. Keystore contents:"
+            printf '%s\n' "$KEYSTORE_LIST" | grep -E 'Keystore type|Entry|Alias' || printf '%s\n' "$KEYSTORE_LIST"
+            exit 1
+          fi
+
+          # Avoid 'exit' inside awk to prevent SIGPIPE under pipefail
+          SHA256_FP=$(printf '%s\n' "$ALIAS_INFO" | awk '/SHA256:/ && !found {print $2; found=1}')
+          if [ -z "$SHA256_FP" ]; then
+            SHA256_FP=$(printf '%s\n' "$ALIAS_INFO" | awk -F'SHA-256:' '/SHA-256:/ && !found {gsub(/^[ \t]+/, "", $2); print $2; found=1}')
+          fi
+          if [ -z "$SHA256_FP" ]; then
+            echo "::error::Alias 'upload' exists, but SHA256 fingerprint could not be extracted from keytool output."
+            exit 1
+          fi
+
+          # For PKCS12 keystores on JDK 21, key password equals store password (never mutate $KEYSTORE_FILE with -keypasswd)
+          IS_PKCS12=$(printf '%s\n' "$KEYSTORE_LIST" | grep -qi "PKCS12" && echo "yes" || echo "no")
+          VERIFIED_KEY_PASS="$CLEAN_KEY_PASS"
+          if [ "$IS_PKCS12" = "yes" ]; then
+            VERIFIED_KEY_PASS="$VERIFIED_STORE_PASS"
+          else
+            cp "$KEYSTORE_FILE" "${RUNNER_TEMP}/keycheck.jks"
+            set +e
+            KEY_CHECK=$(keytool -J-Duser.language=en -keypasswd -keystore "${RUNNER_TEMP}/keycheck.jks" -storepass "$VERIFIED_STORE_PASS" -alias upload -keypass "$CLEAN_KEY_PASS" -new "$CLEAN_KEY_PASS" 2>&1)
+            KEY_STATUS=$?
+            set -e
+            rm -f "${RUNNER_TEMP}/keycheck.jks"
+            if [ "$KEY_STATUS" -ne 0 ] && ! printf '%s' "$KEY_CHECK" | grep -qi "Warning"; then
+              echo "::error::RELEASE_KEY_PASSWORD failed verification for alias 'upload'. Ensure RELEASE_KEY_PASSWORD matches the key password."
+              printf '%s\n' "$KEY_CHECK"
+              exit 1
+            fi
+          fi
+
+          echo "::add-mask::${VERIFIED_STORE_PASS}"
+          echo "::add-mask::${VERIFIED_KEY_PASS}"
+          echo "STORE_PASSWORD=${VERIFIED_STORE_PASS}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${VERIFIED_KEY_PASS}" >> "$GITHUB_ENV"
+          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+          echo "sha256_fingerprint=$SHA256_FP" >> "$GITHUB_OUTPUT"
+          echo "Verified persistent signing key (alias: upload, type: $([ "$IS_PKCS12" = "yes" ] && echo PKCS12 || echo JKS), SHA-256: $SHA256_FP)"
+
+      - name: Run unit & Robolectric tests
+        run: |
+          gradle :app:testDebugUnitTest \
+            --tests com.example.ExampleUnitTest \
+            --tests com.example.ExampleRobolectricTest \
+            --no-daemon \
+            --no-configuration-cache
+
+      - name: Build signed arm64-v8a Release APK
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+        run: gradle :app:assembleRelease --no-daemon --no-configuration-cache
+
+      - name: Verify APK signature, ABI & package release artifact
+        id: package
+        shell: bash
+        run: |
+          APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SOURCE" ]; then
+            echo "::error::Expected release APK not found at $APK_SOURCE"
+            exit 1
+          fi
+
+          # Verify APK signature with apksigner
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_SDK_ROOT}/build-tools/"* | sort -V | tail -n 1)
+          "${BUILD_TOOLS_DIR}/apksigner" verify --verbose "$APK_SOURCE"
+
+          # Verify APK native libraries contain arm64-v8a only (64-bit binary)
+          NON_ARM64_LIBS=$(unzip -Z1 "$APK_SOURCE" | grep '^lib/' | grep -v '^lib/arm64-v8a/' || true)
+          if [ -n "$NON_ARM64_LIBS" ]; then
+            echo "::error::Unexpected non-arm64-v8a native libraries detected:"
+            printf '%s\n' "$NON_ARM64_LIBS"
+            exit 1
+          fi
+
+          # Determine release tag aligned with optional version.properties & CI run number
+          if [ -f "version.properties" ]; then
+            FILE_MAJOR=$(awk -F= '/^VERSION_MAJOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_MINOR=$(awk -F= '/^VERSION_MINOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_PATCH=$(awk -F= '/^VERSION_PATCH=/{print $2}' version.properties | tr -d '[:space:]')
+          fi
+          FILE_MAJOR=${FILE_MAJOR:-1}
+          FILE_MINOR=${FILE_MINOR:-0}
+          FILE_PATCH=${FILE_PATCH:-0}
+          RUN_NUM=${GITHUB_RUN_NUMBER:-0}
+          RESOLVED_PATCH=$(( RUN_NUM > FILE_PATCH ? RUN_NUM : FILE_PATCH ))
+
+          if [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v${FILE_MAJOR}.${FILE_MINOR}.${RESOLVED_PATCH}"
+          fi
+
+          OUT_DIR="${RUNNER_TEMP}/release-assets"
+          mkdir -p "$OUT_DIR"
+          APK_NAME="kiradrop-arm64-v8a-${TAG}.apk"
+          cp "$APK_SOURCE" "${OUT_DIR}/${APK_NAME}"
+          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${OUT_DIR}/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiradrop-arm64-v8a-${{ steps.package.outputs.tag }}
+          path: |
+            ${{ steps.package.outputs.apk_path }}
+            ${{ steps.package.outputs.sha_path }}
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.tag }}
+          name: kiraDrop ${{ steps.package.outputs.tag }} (arm64-v8a)
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## kiraDrop Android Release (`arm64-v8a`)
+
+            - **Package ID:** `com.emptysol.kiradrop`
+            - **Architecture:** `arm64-v8a` only (64-bit native libs)
+            - **Artifact:** `${{ steps.package.outputs.apk_name }}`
+            - **Consistent Signing Key Alias:** `upload`
+            - **Signing Certificate SHA-256:** `${{ steps.keystore.outputs.sha256_fingerprint }}`
+            - **Privacy:** 100% offline local Wi-Fi sharing — zero cloud, zero Firebase, zero analytics.
+
+            Download the `.apk` below to install or upgrade seamlessly over previous builds signed with the same persistent upload keystore.
+          files: |
+            ${{ steps.package.outputs.apk_path }}
+            ${{ steps.package.outputs.sha_path }}
+
+      - name: Clean up temporary secrets
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks"

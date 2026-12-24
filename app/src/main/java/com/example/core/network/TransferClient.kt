@@ -1,0 +1,246 @@
+package com.example.core.network
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import com.example.core.model.ActiveTransfer
+import com.example.core.model.FluxSettings
+import com.example.core.model.PeerDevice
+import com.example.core.model.QueuedItem
+import com.example.core.model.QueuedItemKind
+import com.example.core.model.TransferDirection
+import com.example.core.model.TransferStatus
+import com.example.core.protocol.FluxProtocol
+import com.example.core.protocol.LocalSendJsonCodec
+import com.example.core.security.TlsCertificateFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+sealed interface SendOutcome {
+    data class Success(val count: Int) : SendOutcome
+    data class PinRequired(val peer: PeerDevice) : SendOutcome
+    data class Failed(val message: String) : SendOutcome
+}
+
+/**
+ * High-throughput LocalSend v2 parallel multi-file sender using OkHttp streaming.
+ */
+class TransferClient(private val context: Context) {
+
+    private val client: OkHttpClient by lazy {
+        val (sslFactory, trustManager) = TlsCertificateFactory.createLanClientTls()
+        OkHttpClient.Builder()
+            .sslSocketFactory(sslFactory, trustManager)
+            .hostnameVerifier(TlsCertificateFactory.lanHostnameVerifier)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun clientForPeer(peer: PeerDevice): OkHttpClient {
+        if (peer.protocol != "https" || peer.fingerprint.isBlank()) return client
+        val (sslFactory, trustManager) = TlsCertificateFactory.createLanClientTls(peer.fingerprint)
+        return client.newBuilder()
+            .sslSocketFactory(sslFactory, trustManager)
+            .hostnameVerifier(TlsCertificateFactory.lanHostnameVerifier)
+            .build()
+    }
+
+    suspend fun sendItems(
+        peer: PeerDevice,
+        items: List<QueuedItem>,
+        settings: FluxSettings,
+        selfFingerprint: String,
+        pin: String? = null,
+        onTransferUpdate: (ActiveTransfer) -> Unit,
+        onTransferFinished: (ActiveTransfer) -> Unit,
+    ): SendOutcome = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext SendOutcome.Failed("No files selected.")
+
+        val prepareJson = LocalSendJsonCodec.buildPrepareUploadJson(
+            infoAlias = settings.deviceAlias,
+            infoModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            infoType = settings.deviceType,
+            infoFingerprint = selfFingerprint,
+            infoPort = settings.port,
+            infoProtocol = if (settings.useHttps) "https" else "http",
+            items = items,
+        )
+        val pinParam = if (!pin.isNullOrBlank()) "?pin=${URLEncoder.encode(pin.trim(), "UTF-8")}" else ""
+        val prepareUrl = "${peer.baseUrl}${FluxProtocol.PATH_PREPARE_UPLOAD}$pinParam"
+        val peerClient = clientForPeer(peer)
+
+        val prepareResponse = runCatching {
+            val req = Request.Builder()
+                .url(prepareUrl)
+                .post(prepareJson.toRequestBody("application/json".toMediaType()))
+                .build()
+            peerClient.newCall(req).execute().use { resp ->
+                Triple(resp.code, resp.body?.string().orEmpty(), resp.message)
+            }
+        }.getOrElse { e ->
+            return@withContext SendOutcome.Failed("Cannot reach ${peer.alias}: ${e.localizedMessage ?: "Network error"}")
+        }
+
+        val (code, bodyStr, msg) = prepareResponse
+        if (code == 401) return@withContext SendOutcome.PinRequired(peer)
+        if (code == 403) return@withContext SendOutcome.Failed("${peer.alias} declined the transfer.")
+        if (code !in 200..299) return@withContext SendOutcome.Failed("Rejected ($code $msg).")
+
+        val root = runCatching { JSONObject(bodyStr) }.getOrNull()
+            ?: return@withContext SendOutcome.Failed("Invalid handshake response from ${peer.alias}.")
+        val sessionId = root.optString("sessionId", "")
+        val tokensObj = root.optJSONObject("files") ?: JSONObject()
+        if (sessionId.isBlank()) {
+            return@withContext SendOutcome.Failed("Peer did not return a session ID.")
+        }
+
+        val semaphore = Semaphore(settings.parallelStreams.coerceIn(1, 4))
+        var successCount = 0
+
+        coroutineScope {
+            val jobs = items.map { item ->
+                async {
+                    val token = tokensObj.optString(item.id, "")
+                    if (token.isBlank()) return@async false
+                    semaphore.withPermit {
+                        uploadSingleFile(
+                            peerClient = peerClient,
+                            peer = peer,
+                            item = item,
+                            sessionId = sessionId,
+                            token = token,
+                            onTransferUpdate = onTransferUpdate,
+                            onTransferFinished = onTransferFinished,
+                        )
+                    }
+                }
+            }
+            successCount = jobs.awaitAll().count { it }
+        }
+
+        if (successCount > 0) SendOutcome.Success(successCount)
+        else SendOutcome.Failed("All file uploads failed.")
+    }
+
+    private fun uploadSingleFile(
+        peerClient: OkHttpClient,
+        peer: PeerDevice,
+        item: QueuedItem,
+        sessionId: String,
+        token: String,
+        onTransferUpdate: (ActiveTransfer) -> Unit,
+        onTransferFinished: (ActiveTransfer) -> Unit,
+    ): Boolean {
+        val transferId = "$sessionId:${item.id}"
+        val startMs = System.currentTimeMillis()
+        var active = ActiveTransfer(
+            id = transferId,
+            sessionId = sessionId,
+            fileId = item.id,
+            fileName = item.name,
+            mimeType = item.mimeType,
+            peerAlias = peer.alias,
+            peerIp = peer.ip,
+            direction = TransferDirection.SEND,
+            totalBytes = item.sizeBytes,
+            status = TransferStatus.IN_PROGRESS,
+            localUri = item.uriString,
+            startedAtMs = startMs,
+        )
+        onTransferUpdate(active)
+
+        val uploadUrl = "${peer.baseUrl}${FluxProtocol.PATH_UPLOAD}" +
+            "?sessionId=${URLEncoder.encode(sessionId, "UTF-8")}" +
+            "&fileId=${URLEncoder.encode(item.id, "UTF-8")}" +
+            "&token=${URLEncoder.encode(token, "UTF-8")}"
+
+        val body: RequestBody = if (item.kind == QueuedItemKind.TEXT) {
+            val bytes = item.textPayload.orEmpty().toByteArray(Charsets.UTF_8)
+            active = active.copy(totalBytes = bytes.size.toLong())
+            bytes.toRequestBody("text/plain; charset=utf-8".toMediaType())
+        } else {
+            val uri = item.uriString?.let(Uri::parse) ?: run {
+                onTransferFinished(active.copy(status = TransferStatus.FAILED, errorMessage = "Missing file URI"))
+                return false
+            }
+            object : RequestBody() {
+                override fun contentType() = item.mimeType.toMediaType()
+                override fun contentLength(): Long = if (item.sizeBytes > 0L) item.sizeBytes else -1L
+                override fun writeTo(sink: BufferedSink) {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Cannot open file stream")
+                    stream.use { input ->
+                        val buffer = ByteArray(FluxProtocol.TRANSFER_BUFFER_SIZE)
+                        var sent = 0L
+                        var lastEmit = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            sink.write(buffer, 0, read)
+                            sent += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit > 120L) {
+                                val elapsed = ((now - startMs).coerceAtLeast(100L)) / 1000.0
+                                active = active.copy(
+                                    transferredBytes = sent,
+                                    speedBytesPerSec = (sent / elapsed).toLong(),
+                                )
+                                onTransferUpdate(active)
+                                lastEmit = now
+                            }
+                        }
+                        active = active.copy(transferredBytes = sent)
+                        onTransferUpdate(active)
+                    }
+                }
+            }
+        }
+
+        return runCatching {
+            val req = Request.Builder().url(uploadUrl).post(body).build()
+            peerClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    onTransferFinished(
+                        active.copy(
+                            transferredBytes = maxOf(active.totalBytes, active.transferredBytes),
+                            status = TransferStatus.COMPLETED,
+                        )
+                    )
+                    true
+                } else {
+                    onTransferFinished(
+                        active.copy(
+                            status = TransferStatus.FAILED,
+                            errorMessage = "HTTP ${resp.code} ${resp.message}",
+                        )
+                    )
+                    false
+                }
+            }
+        }.getOrElse { e ->
+            onTransferFinished(
+                active.copy(
+                    status = TransferStatus.FAILED,
+                    errorMessage = e.localizedMessage ?: "Upload failed",
+                )
+            )
+            false
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "kiraDrop",
+  "description": "Local file sharing rebranded as kiraDrop by @Shubhjn4357 featuring LocalSend v2 multi-device auto-discovery, Receive via link Web Drop portal, checksum verification, themes, sound, and haptics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

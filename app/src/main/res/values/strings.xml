@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">kiraDrop</string>
+    <string name="brand_handle">@Shubhjn4357</string>
+    <string name="nav_receive">Receive</string>
+    <string name="nav_send">Send</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_history">Transfer history</string>
+    <string name="cd_info">Device information</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_scan_devices">Scan nearby devices</string>
+    <string name="cd_add_manual">Manual sending</string>
+    <string name="cd_favourites">Favourites</string>
+    <string name="cd_send_mode">Send mode</string>
+    <string name="cd_show_qr">Show QR code</string>
+    <string name="cd_share_file">Share file</string>
+    <string name="cd_preview_file">Preview file</string>
+    <string name="cd_remove_item">Remove item</string>
+    <string name="cd_copy_value">Copy to clipboard</string>
+    <string name="cd_restart_server">Restart server</string>
+    <string name="cd_stop_server">Stop or start server</string>
+</resources>

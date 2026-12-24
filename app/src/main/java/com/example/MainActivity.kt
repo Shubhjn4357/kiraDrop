@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +73,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.feedback.FeedbackCue
 import com.example.ui.components.FilePreviewDialog
+import com.example.ui.components.FloatingSpringBottomBar
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LaunchSplashScreen
 import com.example.ui.screens.OnboardingScreen
@@ -263,140 +265,121 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (!useRail && showBottomChrome) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        tonalElevation = 0.dp,
-                    ) {
-                        FluxDestination.all.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTab(dest.route) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    selectedIconColor = MaterialTheme.colorScheme.onBackground,
-                                    selectedTextColor = MaterialTheme.colorScheme.onBackground,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
-                                    unselectedTextColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
-                                ),
-                                icon = {
-                                    val badgeCount = if (dest == FluxDestination.Receive) pendingIncoming.size
-                                    else if (dest == FluxDestination.Send) queuedItems.size else 0
-                                    if (badgeCount > 0) {
-                                        BadgedBox(badge = { Badge { Text(badgeCount.toString()) } }) {
-                                            Icon(
-                                                if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes),
-                                            )
-                                        }
-                                    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = if (!useRail && showBottomChrome) 86.dp else 12.dp),
+                    )
+                },
+            ) { innerPadding ->
+                Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    if (useRail && showBottomChrome) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxHeight(),
+                        ) {
+                            Spacer(Modifier.width(4.dp))
+                            FluxDestination.all.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTab(dest.route) },
+                                    icon = {
                                         Icon(
                                             if (selected) dest.selectedIcon else dest.unselectedIcon,
                                             contentDescription = stringResource(dest.labelRes),
                                         )
-                                    }
-                                },
-                                label = { Text(stringResource(dest.labelRes), maxLines = 1) },
-                                modifier = Modifier.testTag(dest.testTag),
-                            )
+                                    },
+                                    label = { Text(stringResource(dest.labelRes)) },
+                                    modifier = Modifier.testTag(dest.testTag),
+                                )
+                            }
                         }
                     }
-                }
-            },
-        ) { innerPadding ->
-            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                if (useRail && showBottomChrome) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.fillMaxHeight(),
-                    ) {
-                        Spacer(Modifier.width(4.dp))
-                        FluxDestination.all.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTab(dest.route) },
-                                icon = {
-                                    Icon(
-                                        if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes),
-                                    )
-                                },
-                                label = { Text(stringResource(dest.labelRes)) },
-                                modifier = Modifier.testTag(dest.testTag),
-                            )
-                        }
-                    }
-                }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = FluxDestination.Receive.route,
-                        enterTransition = { fadeIn() },
-                        exitTransition = { fadeOut() },
-                    ) {
-                        composable(FluxDestination.Receive.route) {
-                            ReceiveScreen(
-                                viewModel = fluxViewModel,
-                                settings = settings,
-                                fingerprint = fingerprint,
-                                localIp = localIp,
-                                activePort = activePort,
-                                isServerRunning = isServerRunning,
-                                serverError = serverError,
-                                pendingRequests = pendingIncoming,
-                                activeTransfers = activeTransfers,
-                                onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
-                                onOpenReceiveViaLink = { navController.navigate(ROUTE_RECEIVE_LINK) },
-                            )
-                        }
-                        composable(FluxDestination.Send.route) {
-                            SendScreen(
-                                viewModel = fluxViewModel,
-                                settings = settings,
-                                localIp = localIp,
-                                activePort = activePort,
-                                queuedItems = queuedItems,
-                                peers = peers,
-                                trustedPeers = trustedPeers,
-                                isAddingManual = isAddingManual,
-                            )
-                        }
-                        composable(FluxDestination.Settings.route) {
-                            SettingsScreen(
-                                viewModel = fluxViewModel,
-                                settings = settings,
-                                activePort = activePort,
-                                isServerRunning = isServerRunning,
-                            )
-                        }
-                        composable(ROUTE_RECEIVE_LINK) {
-                            ReceiveViaLinkScreen(
-                                viewModel = fluxViewModel,
-                                settings = settings,
-                                fingerprint = fingerprint,
-                                localIp = localIp,
-                                activePort = activePort,
-                                onBack = { navController.popBackStack() },
-                            )
-                        }
-                        composable(ROUTE_HISTORY) {
-                            HistoryScreen(
-                                viewModel = fluxViewModel,
-                                records = history,
-                                onBack = { navController.popBackStack() },
-                            )
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = FluxDestination.Receive.route,
+                            enterTransition = { fadeIn() },
+                            exitTransition = { fadeOut() },
+                        ) {
+                            composable(FluxDestination.Receive.route) {
+                                ReceiveScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    fingerprint = fingerprint,
+                                    localIp = localIp,
+                                    activePort = activePort,
+                                    isServerRunning = isServerRunning,
+                                    serverError = serverError,
+                                    pendingRequests = pendingIncoming,
+                                    activeTransfers = activeTransfers,
+                                    onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
+                                    onOpenReceiveViaLink = { navController.navigate(ROUTE_RECEIVE_LINK) },
+                                )
+                            }
+                            composable(FluxDestination.Send.route) {
+                                SendScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    localIp = localIp,
+                                    activePort = activePort,
+                                    queuedItems = queuedItems,
+                                    peers = peers,
+                                    trustedPeers = trustedPeers,
+                                    isAddingManual = isAddingManual,
+                                )
+                            }
+                            composable(FluxDestination.Settings.route) {
+                                SettingsScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    activePort = activePort,
+                                    isServerRunning = isServerRunning,
+                                )
+                            }
+                            composable(ROUTE_RECEIVE_LINK) {
+                                ReceiveViaLinkScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    fingerprint = fingerprint,
+                                    localIp = localIp,
+                                    activePort = activePort,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable(ROUTE_HISTORY) {
+                                HistoryScreen(
+                                    viewModel = fluxViewModel,
+                                    records = history,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            if (!useRail && showBottomChrome) {
+                FloatingSpringBottomBar(
+                    destinations = FluxDestination.all,
+                    currentRoute = currentRoute,
+                    badgeCountFor = { dest ->
+                        when (dest) {
+                            FluxDestination.Receive -> pendingIncoming.size
+                            FluxDestination.Send -> queuedItems.size
+                            else -> 0
+                        }
+                    },
+                    onSelect = { route -> navigateTab(route) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

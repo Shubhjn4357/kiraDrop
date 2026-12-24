@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.feedback.FeedbackCue
 import com.example.core.feedback.FeedbackManager
 import com.example.core.files.FileUtils
+import com.example.core.files.FolderZipHelper
 import com.example.core.model.AccentPalette
 import com.example.core.model.ActiveTransfer
 import com.example.core.model.FluxSettings
@@ -24,6 +25,9 @@ import com.example.core.network.SendOutcome
 import com.example.core.network.TransferClient
 import com.example.core.protocol.DevicePlatform
 import com.example.core.security.TlsIdentityManager
+import com.example.core.service.ReceiveModeBus
+import com.example.core.service.ReceiveQuickTileService
+import com.example.core.service.TransferController
 import com.example.core.service.TransferForegroundService
 import com.example.data.FluxDatabase
 import com.example.data.SettingsRepository
@@ -155,6 +159,27 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
             server.start(effectiveServerSettings(initial), fp) { _queuedItems.value }
             discoveryEngine.start(effectiveServerSettings(initial), fp)
+            ReceiveQuickTileService.syncStored(getApplication(), true)
+
+            ReceiveModeBus.onToggleRequested = { active ->
+                viewModelScope.launch {
+                    if (active && !server.isRunning.value) {
+                        val eff = effectiveServerSettings(settings.value)
+                        server.start(eff, _fingerprint.value) { _queuedItems.value }
+                        discoveryEngine.start(eff, _fingerprint.value)
+                        showBanner("Receive mode active on port ${eff.port}")
+                    } else if (!active && server.isRunning.value) {
+                        server.stop()
+                        discoveryEngine.stop()
+                        showBanner("Receive mode paused from Quick Settings")
+                    }
+                }
+            }
+            TransferController.onCancelAllCallback = {
+                _activeTransfers.value.values
+                    .filter { it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED }
+                    .forEach { TransferController.cancel(it.id) }
+            }
 
             settingsRepo.settingsFlow.collect { updated ->
                 feedback.soundEnabled = updated.soundFeedbackEnabled
@@ -171,6 +196,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        ReceiveModeBus.onToggleRequested = null
+        TransferController.onCancelAllCallback = null
         TransferForegroundService.stop(getApplication())
         discoveryEngine.stop()
         server.stop()
@@ -217,12 +244,93 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         if (server.isRunning.value) {
             server.stop()
             discoveryEngine.stop()
+            ReceiveQuickTileService.syncStored(getApplication(), false)
             showBanner("Server stopped")
         } else {
             val eff = effectiveServerSettings(settings.value)
             server.start(eff, _fingerprint.value) { _queuedItems.value }
             discoveryEngine.start(eff, _fingerprint.value)
+            ReceiveQuickTileService.syncStored(getApplication(), true)
             showBanner("Server started on port ${eff.port}")
+        }
+    }
+
+    fun toggleTransferPause(transferId: String) {
+        feedback.play(FeedbackCue.TAP)
+        val pausedNow = TransferController.togglePause(transferId)
+        _activeTransfers.update { map ->
+            val current = map[transferId] ?: return@update map
+            map + (transferId to current.copy(status = if (pausedNow) TransferStatus.PAUSED else TransferStatus.IN_PROGRESS))
+        }
+    }
+
+    fun cancelTransfer(transferId: String) {
+        feedback.play(FeedbackCue.TAP)
+        TransferController.cancel(transferId)
+        _activeTransfers.update { map ->
+            val current = map[transferId] ?: return@update map
+            map + (transferId to current.copy(status = TransferStatus.CANCELLED, errorMessage = "Cancelled"))
+        }
+        val stillActive = _activeTransfers.value.values.any {
+            it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED
+        }
+        if (!stillActive) TransferForegroundService.stop(getApplication())
+    }
+
+    fun addFolderAsZip(treeUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            showBanner("Zipping folder for transfer…")
+            val item = FolderZipHelper.zipFolderTree(getApplication(), treeUri)
+            if (item != null) {
+                _queuedItems.update { it + item }
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Zipped & queued ${item.name}")
+            } else {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Folder is empty or unreadable")
+            }
+        }
+    }
+
+    fun pushClipboardToPeer(peer: PeerDevice, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            showBanner("Clipboard is empty")
+            return
+        }
+        val item = QueuedItem(
+            id = UUID.randomUUID().toString(),
+            name = "clipboard_${System.currentTimeMillis() % 10000}.txt",
+            mimeType = "text/plain",
+            sizeBytes = clean.toByteArray(Charsets.UTF_8).size.toLong(),
+            kind = QueuedItemKind.TEXT,
+            textPayload = clean,
+        )
+        feedback.play(FeedbackCue.SEND_START)
+        viewModelScope.launch {
+            val outcome = transferClient.sendItems(
+                peer = peer,
+                items = listOf(item),
+                settings = settings.value,
+                selfFingerprint = _fingerprint.value,
+                pin = null,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = { t ->
+                    upsertActiveTransfer(t)
+                    if (settings.value.saveToHistory) recordHistory(t, peer.deviceType.displayLabel, clean)
+                },
+            )
+            when (outcome) {
+                is SendOutcome.Success -> {
+                    feedback.play(FeedbackCue.SUCCESS)
+                    showBanner("Pushed clipboard to ${peer.alias}")
+                }
+                is SendOutcome.PinRequired -> _pinPrompt.value = PinPromptState(peer, listOf(item))
+                is SendOutcome.Failed -> {
+                    feedback.play(FeedbackCue.ERROR)
+                    showBanner(outcome.message)
+                }
+            }
         }
     }
 
@@ -445,17 +553,18 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             updated
         }
         val activeList = snapshot.values.filter {
-            it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PENDING_APPROVAL
+            it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED || it.status == TransferStatus.PENDING_APPROVAL
         }
         if (activeList.isNotEmpty()) {
             val totalBytes = activeList.sumOf { it.totalBytes }.coerceAtLeast(1L)
             val doneBytes = activeList.sumOf { it.transferredBytes }
             val percent = ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
             val first = activeList.first()
+            val paused = activeList.all { it.status == TransferStatus.PAUSED }
             val dir = if (first.direction == TransferDirection.SEND) "Sending" else "Receiving"
             val title = if (activeList.size == 1) "$dir ${first.fileName}" else "$dir ${activeList.size} files"
-            val detail = "${first.peerAlias} · $percent%"
-            TransferForegroundService.update(getApplication(), title, detail, percent)
+            val detail = if (paused) "Paused · $percent%" else "${first.peerAlias} · $percent%"
+            TransferForegroundService.update(getApplication(), title, detail, percent, paused = paused)
         } else {
             TransferForegroundService.stop(getApplication())
         }

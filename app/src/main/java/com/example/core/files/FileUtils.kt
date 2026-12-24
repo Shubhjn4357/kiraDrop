@@ -65,6 +65,21 @@ object FileUtils {
     }
 
     data class SavedFileResult(val uriString: String, val sha256: String, val bytesWritten: Long)
+    data class ChunkResult(val totalReceived: Long, val finalized: SavedFileResult?)
+
+    fun categorySubfolder(mimeType: String, fileName: String): String {
+        val m = mimeType.lowercase()
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when {
+            m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "gif", "heic") -> "Photos"
+            m.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm", "avi") -> "Videos"
+            m.startsWith("audio/") || ext in setOf("mp3", "m4a", "wav", "ogg", "flac") -> "Audio"
+            ext == "apk" || m == "application/vnd.android.package-archive" -> "APKs"
+            ext in setOf("zip", "rar", "7z", "tar", "gz") -> "Archives"
+            m.startsWith("text/") || ext in setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv") -> "Docs"
+            else -> ""
+        }
+    }
 
     fun saveIncomingStream(
         context: Context,
@@ -75,6 +90,7 @@ object FileUtils {
         onProgress: (Long) -> Unit,
     ): SavedFileResult {
         val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "kiradrop_${System.currentTimeMillis()}" }
+        val subfolder = categorySubfolder(mimeType, safeName)
         val md = MessageDigest.getInstance("SHA-256")
         val dis = DigestInputStream(inputStream, md)
         val buffer = ByteArray(64 * 1024)
@@ -102,10 +118,12 @@ object FileUtils {
         }
 
         val savedUri: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relPath = if (subfolder.isNotEmpty()) "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop/$subfolder"
+            else "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop"
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop")
+                put(MediaStore.Downloads.RELATIVE_PATH, relPath)
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -123,12 +141,13 @@ object FileUtils {
                 throw e
             }
         } else {
-            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "kiraDrop").apply { mkdirs() }
+            val base = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "kiraDrop")
+            val dir = (if (subfolder.isNotEmpty()) File(base, subfolder) else base).apply { mkdirs() }
             var dest = File(dir, safeName)
             if (dest.exists()) {
-                val base = safeName.substringBeforeLast('.')
+                val stem = safeName.substringBeforeLast('.')
                 val ext = safeName.substringAfterLast('.', "")
-                dest = File(dir, "${base}_${System.currentTimeMillis()}" + if (ext.isNotEmpty()) ".$ext" else "")
+                dest = File(dir, "${stem}_${System.currentTimeMillis()}" + if (ext.isNotEmpty()) ".$ext" else "")
             }
             FileOutputStream(dest).use { out -> copyWithProgress(out) }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest).toString()
@@ -136,6 +155,50 @@ object FileUtils {
 
         val shaHex = md.digest().joinToString("") { "%02x".format(it) }
         return SavedFileResult(uriString = savedUri, sha256 = shaHex, bytesWritten = total)
+    }
+
+    /**
+     * Stages a resumable byte-range chunk in cacheDir/partial_uploads and finalizes into Downloads/kiraDrop
+     * once offset + written reaches totalSize.
+     */
+    fun saveResumableChunk(
+        context: Context,
+        chunkKey: String,
+        fileName: String,
+        mimeType: String,
+        inputStream: InputStream,
+        offset: Long,
+        chunkLength: Long,
+        totalSize: Long,
+        onProgress: (Long) -> Unit,
+    ): ChunkResult {
+        val stagingDir = File(context.cacheDir, "partial_uploads").apply { mkdirs() }
+        val safeKey = chunkKey.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val partFile = File(stagingDir, "$safeKey.part")
+        var written = 0L
+        val buffer = ByteArray(64 * 1024)
+        java.io.RandomAccessFile(partFile, "rw").use { raf ->
+            raf.seek(offset.coerceAtLeast(0L))
+            while (chunkLength <= 0L || written < chunkLength) {
+                val toRead = if (chunkLength > 0L) minOf(buffer.size.toLong(), chunkLength - written).toInt() else buffer.size
+                if (toRead <= 0) break
+                val read = inputStream.read(buffer, 0, toRead)
+                if (read == -1) break
+                raf.write(buffer, 0, read)
+                written += read
+                onProgress(offset + written)
+            }
+        }
+        val receivedSoFar = maxOf(partFile.length(), offset + written)
+        return if (totalSize > 0L && receivedSoFar >= totalSize) {
+            val saved = java.io.FileInputStream(partFile).use { fis ->
+                saveIncomingStream(context, fileName, mimeType, fis, totalSize) { }
+            }
+            partFile.delete()
+            ChunkResult(totalReceived = totalSize, finalized = saved)
+        } else {
+            ChunkResult(totalReceived = receivedSoFar, finalized = null)
+        }
     }
 
     fun saveBitmapToCacheAndGetUri(context: Context, bitmap: Bitmap, prefix: String = "fluxdrop_ai"): Uri {

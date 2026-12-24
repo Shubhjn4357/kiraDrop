@@ -13,6 +13,7 @@ import com.example.core.model.TransferStatus
 import com.example.core.protocol.FluxProtocol
 import com.example.core.protocol.LocalSendJsonCodec
 import com.example.core.security.TlsCertificateFactory
+import com.example.core.service.TransferController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -148,7 +149,9 @@ class TransferClient(private val context: Context) {
         onTransferFinished: (ActiveTransfer) -> Unit,
     ): Boolean {
         val transferId = "$sessionId:${item.id}"
+        TransferController.resetForNewTransfer(transferId)
         val startMs = System.currentTimeMillis()
+        val encrypted = peer.protocol == "https"
         var active = ActiveTransfer(
             id = transferId,
             sessionId = sessionId,
@@ -161,14 +164,35 @@ class TransferClient(private val context: Context) {
             totalBytes = item.sizeBytes,
             status = TransferStatus.IN_PROGRESS,
             localUri = item.uriString,
+            isEncrypted = encrypted,
             startedAtMs = startMs,
         )
         onTransferUpdate(active)
 
-        val uploadUrl = "${peer.baseUrl}${FluxProtocol.PATH_UPLOAD}" +
+        val baseUploadUrl = "${peer.baseUrl}${FluxProtocol.PATH_UPLOAD}" +
             "?sessionId=${URLEncoder.encode(sessionId, "UTF-8")}" +
             "&fileId=${URLEncoder.encode(item.id, "UTF-8")}" +
             "&token=${URLEncoder.encode(token, "UTF-8")}"
+
+        // Resumable 2 MB chunked upload for large files (> 4 MB) so brief Wi-Fi drops recover smoothly
+        val chunkThreshold = 4L * 1024L * 1024L
+        val chunkSize = 2L * 1024L * 1024L
+        if (item.kind == QueuedItemKind.FILE && item.sizeBytes > chunkThreshold && item.uriString != null) {
+            val chunkOutcome = uploadChunkedWithResume(
+                peerClient = peerClient,
+                baseUploadUrl = baseUploadUrl,
+                item = item,
+                chunkSize = chunkSize,
+                transferId = transferId,
+                startMs = startMs,
+                initialActive = active,
+                onTransferUpdate = onTransferUpdate,
+                onTransferFinished = onTransferFinished,
+            )
+            if (chunkOutcome != null) return chunkOutcome
+        }
+
+        val uploadUrl = baseUploadUrl
 
         val body: RequestBody = if (item.kind == QueuedItemKind.TEXT) {
             val bytes = item.textPayload.orEmpty().toByteArray(Charsets.UTF_8)
@@ -242,5 +266,102 @@ class TransferClient(private val context: Context) {
             )
             false
         }
+    }
+
+    /**
+     * Uploads large files in resumable chunks with 3x retry per chunk and cooperative Pause/Cancel.
+     * Returns null only if the remote peer is a legacy LocalSend client that doesn't acknowledge chunk JSON.
+     */
+    private fun uploadChunkedWithResume(
+        peerClient: OkHttpClient,
+        baseUploadUrl: String,
+        item: QueuedItem,
+        chunkSize: Long,
+        transferId: String,
+        startMs: Long,
+        initialActive: ActiveTransfer,
+        onTransferUpdate: (ActiveTransfer) -> Unit,
+        onTransferFinished: (ActiveTransfer) -> Unit,
+    ): Boolean? {
+        val uri = Uri.parse(item.uriString)
+        val totalSize = item.sizeBytes
+        var active = initialActive
+        var offset = 0L
+        val chunkBuf = ByteArray(chunkSize.toInt())
+
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            while (offset < totalSize) {
+                if (TransferController.isPaused(transferId)) {
+                    active = active.copy(status = TransferStatus.PAUSED, speedBytesPerSec = 0L)
+                    onTransferUpdate(active)
+                    TransferController.awaitIfPausedBlocking(transferId)
+                }
+                if (TransferController.isCancelled(transferId)) {
+                    onTransferFinished(active.copy(status = TransferStatus.CANCELLED, errorMessage = "Cancelled"))
+                    return false
+                }
+                val wanted = minOf(chunkSize, totalSize - offset).toInt()
+                var filled = 0
+                while (filled < wanted) {
+                    val r = stream.read(chunkBuf, filled, wanted - filled)
+                    if (r == -1) break
+                    filled += r
+                }
+                if (filled <= 0) break
+
+                val chunkUrl = "$baseUploadUrl&offset=$offset&totalSize=$totalSize&chunked=1"
+                val chunkBody = chunkBuf.toRequestBody(item.mimeType.toMediaType(), 0, filled)
+                var succeeded = false
+                var lastErr: String? = null
+
+                for (attempt in 1..3) {
+                    if (TransferController.isCancelled(transferId)) {
+                        onTransferFinished(active.copy(status = TransferStatus.CANCELLED, errorMessage = "Cancelled"))
+                        return false
+                    }
+                    val respPair = runCatching {
+                        val req = Request.Builder().url(chunkUrl).post(chunkBody).build()
+                        peerClient.newCall(req).execute().use { resp ->
+                            resp.code to resp.body?.string().orEmpty()
+                        }
+                    }.getOrNull()
+
+                    if (respPair != null && respPair.first in 200..299) {
+                        val bodyText = respPair.second
+                        if (offset == 0L && !bodyText.contains("received")) {
+                            // Peer does not speak chunked protocol — fall back to standard single-POST
+                            return null
+                        }
+                        succeeded = true
+                        break
+                    }
+                    lastErr = respPair?.let { "HTTP ${it.first}" } ?: "Network drop"
+                    if (attempt < 3) Thread.sleep(350L * attempt)
+                }
+
+                if (!succeeded) {
+                    onTransferFinished(active.copy(status = TransferStatus.FAILED, errorMessage = "Chunk retry failed: $lastErr"))
+                    return false
+                }
+
+                offset += filled
+                val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                active = active.copy(
+                    transferredBytes = offset,
+                    speedBytesPerSec = (offset / elapsedSec).toLong(),
+                    status = TransferStatus.IN_PROGRESS,
+                )
+                onTransferUpdate(active)
+            }
+        }
+
+        onTransferFinished(
+            active.copy(
+                transferredBytes = maxOf(totalSize, offset),
+                status = TransferStatus.COMPLETED,
+            ),
+        )
+        return true
     }
 }

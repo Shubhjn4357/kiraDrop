@@ -3,7 +3,10 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,21 +19,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -51,6 +62,7 @@ import com.example.core.files.FileUtils
 import com.example.core.model.FluxSettings
 import com.example.ui.components.PairingMatrixCode
 import com.example.ui.viewmodel.FluxDropViewModel
+import java.net.URLEncoder
 
 @Composable
 fun ReceiveViaLinkScreen(
@@ -66,7 +78,9 @@ fun ReceiveViaLinkScreen(
     val context = LocalContext.current
     val scheme = if (settings.useHttps) "https" else "http"
     val linkUrl = "$scheme://$localIp:$activePort"
+    val isHotspotIp = localIp.startsWith("192.168.43.") || localIp.startsWith("192.168.49.")
     var showQrDialog by remember { mutableStateOf(false) }
+    var showHotspotQr by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var pinDraft by remember(settings.receivePin) { mutableStateOf(settings.receivePin) }
 
@@ -80,6 +94,7 @@ fun ReceiveViaLinkScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 620.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             // Top bar
@@ -93,29 +108,31 @@ fun ReceiveViaLinkScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Receive via link",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 6.dp),
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
             Text(
                 text = "Open this link in your browser:",
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
-            // Warm capsule URL bar matching reference Screenshot_20261224-182625
+            // Rounded URL bar capsule with Copy / QR / Open actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -151,15 +168,57 @@ fun ReceiveViaLinkScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            // Optional TLS warning banner for mobile browsers prompting on self-signed certs
+            AnimatedVisibility(visible = settings.useHttps) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Browser TLS prompt notice",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Mobile browsers may warn about self-signed HTTPS certs. Tap HTTP below for zero-prompt browser sharing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                viewModel.updateUseHttps(false)
+                                viewModel.showBanner("Switched to HTTP for easy browser access")
+                            },
+                            modifier = Modifier.testTag("tls_switch_http_button"),
+                        ) {
+                            Text("Use HTTP")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
 
             CheckboxOptionRow(
-                label = "Encryption",
+                label = "Encryption (TLS 1.2–1.3)",
                 checked = settings.useHttps,
                 onCheckedChange = {
                     viewModel.updateUseHttps(it)
-                    if (it) viewModel.showBanner("HTTPS/TLS 1.2–1.3 socket encryption enabled (self-signed cert).")
-                    else viewModel.showBanner("HTTP mode enabled (easiest for browsers without cert prompt).")
+                    if (it) viewModel.showBanner("HTTPS/TLS 1.2–1.3 socket encryption enabled.")
+                    else viewModel.showBanner("HTTP mode enabled (no browser cert warning).")
                 },
                 testTag = "link_encryption_checkbox",
             )
@@ -175,41 +234,114 @@ fun ReceiveViaLinkScreen(
                 label = "Require PIN",
                 checked = settings.requirePin,
                 onCheckedChange = { checked ->
-                    if (checked) {
-                        showPinDialog = true
-                    } else {
-                        viewModel.updateRequirePin(false)
-                    }
+                    if (checked) showPinDialog = true
+                    else viewModel.updateRequirePin(false)
                 },
                 testTag = "link_pin_checkbox",
             )
+
+            Spacer(Modifier.height(18.dp))
+
+            // Wi-Fi Direct / Hotspot Router-Free QR Pairing Card
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WifiTethering,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Direct / Hotspot Mode (No Router)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = if (isHotspotIp) "Hotspot active at $localIp — scan QR to pair directly."
+                                else "Turn on Mobile Hotspot or Wi-Fi Direct, let the other phone join, then scan the QR.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).testTag("open_hotspot_settings_button"),
+                        ) {
+                            Text("Hotspot")
+                        }
+                        Button(
+                            onClick = { showHotspotQr = true },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).testTag("show_direct_qr_button"),
+                        ) {
+                            Text("Pairing QR")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
         }
     }
 
-    if (showQrDialog) {
+    if (showQrDialog || showHotspotQr) {
+        val encodedAlias = remember(settings.deviceAlias) {
+            runCatching { URLEncoder.encode(settings.deviceAlias, "UTF-8") }.getOrDefault(settings.deviceAlias)
+        }
+        val payload = if (showHotspotQr) {
+            "kiradrop://pair?url=$linkUrl&fp=${fingerprint.take(16)}&alias=$encodedAlias"
+        } else {
+            linkUrl
+        }
         AlertDialog(
-            onDismissRequest = { showQrDialog = false },
+            onDismissRequest = { showQrDialog = false; showHotspotQr = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Scan to connect") },
+            title = { Text(if (showHotspotQr) "Direct Pairing QR" else "Scan to open Web Portal") },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    PairingMatrixCode(
-                        payload = "$linkUrl|$fingerprint",
-                        modifier = Modifier.size(196.dp),
-                    )
+                    PairingMatrixCode(payload = payload, modifier = Modifier.size(196.dp))
                     Text(
                         text = linkUrl,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    if (showHotspotQr) {
+                        Text(
+                            text = "Ensure the other device is connected to your phone's hotspot or same Wi-Fi Direct group.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showQrDialog = false }) { Text("Close") }
+                TextButton(onClick = { showQrDialog = false; showHotspotQr = false }) { Text("Close") }
             },
         )
     }
@@ -218,21 +350,21 @@ fun ReceiveViaLinkScreen(
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Set Receive PIN") },
+            title = { Text("Require PIN") },
             text = {
                 OutlinedTextField(
                     value = pinDraft,
                     onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
                     label = { Text("4–6 digit PIN") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("link_pin_input"),
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.updateReceivePin(pinDraft)
-                        viewModel.updateRequirePin(pinDraft.isNotBlank())
+                        viewModel.updateRequirePin(pinDraft.length >= 4)
                         showPinDialog = false
                     },
                     enabled = pinDraft.length >= 4,
@@ -255,26 +387,33 @@ private fun CheckboxOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(horizontal = 4.dp, vertical = 14.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
         )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(
-                checkedColor = MaterialTheme.colorScheme.primary,
-                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
-                uncheckedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
-            ),
-            modifier = Modifier.padding(start = 10.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }

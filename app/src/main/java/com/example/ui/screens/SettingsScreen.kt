@@ -375,7 +375,7 @@ fun SettingsScreen(
             // Branded footer matching Screenshot_20261224-182556
             item(key = "brand_footer") {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 28.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 112.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

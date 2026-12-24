@@ -47,4 +47,24 @@ class ExampleRobolectricTest {
         assertTrue(clientFactory.defaultCipherSuites.isNotEmpty())
         assertTrue(trustManager.acceptedIssuers.isEmpty())
     }
+
+    @Test
+    fun `smart subfolder sorting and transfer controller work cleanly`() {
+        assertEquals("Photos", com.example.core.files.FileUtils.categorySubfolder("image/jpeg", "pic.jpg"))
+        assertEquals("Videos", com.example.core.files.FileUtils.categorySubfolder("video/mp4", "clip.mp4"))
+        assertEquals("Docs", com.example.core.files.FileUtils.categorySubfolder("application/pdf", "report.pdf"))
+        assertEquals("APKs", com.example.core.files.FileUtils.categorySubfolder("application/octet-stream", "app.apk"))
+        assertEquals("Archives", com.example.core.files.FileUtils.categorySubfolder("application/zip", "folder.zip"))
+
+        val id = "test-transfer-1"
+        com.example.core.service.TransferController.resetForNewTransfer(id)
+        assertTrue(!com.example.core.service.TransferController.isPaused(id))
+        assertTrue(com.example.core.service.TransferController.togglePause(id))
+        assertTrue(com.example.core.service.TransferController.isPaused(id))
+        assertTrue(!com.example.core.service.TransferController.togglePause(id))
+        com.example.core.service.TransferController.cancel(id)
+        assertTrue(com.example.core.service.TransferController.isCancelled(id))
+        com.example.core.service.TransferController.resetForNewTransfer(id)
+        assertTrue(!com.example.core.service.TransferController.isCancelled(id))
+    }
 }

@@ -101,6 +101,7 @@ enum class TransferDirection { SEND, RECEIVE }
 enum class TransferStatus {
     PENDING_APPROVAL,
     IN_PROGRESS,
+    PAUSED,
     COMPLETED,
     FAILED,
     CANCELLED,
@@ -124,6 +125,7 @@ data class ActiveTransfer(
     val errorMessage: String? = null,
     val localUri: String? = null,
     val sha256: String? = null,
+    val isEncrypted: Boolean = false,
     val startedAtMs: Long = System.currentTimeMillis(),
 ) {
     val progress: Float

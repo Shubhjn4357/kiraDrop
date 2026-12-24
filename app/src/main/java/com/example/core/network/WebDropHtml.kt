@@ -1,9 +1,9 @@
 package com.example.core.network
 
 /**
- * Self-contained responsive HTML/CSS/JS Web Drop portal served directly by FluxDrop.
- * Enables iOS, macOS, Windows, Linux, and Chromebooks to share or download files over LAN
- * using only a web browser — zero client installation required.
+ * Self-contained responsive HTML/CSS/JS Web Drop portal served directly by kiraDrop.
+ * Features auto dark/light theme matching, drag-and-drop highlighting, instant photo thumbnails,
+ * and live XHR upload progress bars with MB/s speed readout.
  */
 object WebDropHtml {
     fun build(deviceAlias: String, fingerprintShort: String): String = """
@@ -14,39 +14,56 @@ object WebDropHtml {
 <meta name="viewport" content="width=device-width,initial-scale=1.0" />
 <title>kiraDrop · $deviceAlias</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    --bg: #1c1914; --card: #24201a; --surface: #2c261f; --border: #3a3329;
+    --text: #f5efe6; --muted: #b8aa97; --accent: #e5c384; --accent-ink: #241b0c;
+    --fp-bg: #332a1d; --input-bg: #181511;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f1e9; --card: #fffdf9; --surface: #f1e9dc; --border: #e0d4c2;
+      --text: #221c15; --muted: #6e604f; --accent: #9a6f28; --accent-ink: #ffffff;
+      --fp-bg: #efe2c9; --input-bg: #faf5ed;
+    }
+  }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { margin: 0; background: #1c1914; color: #f5efe6; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 16px; }
-  .card { width: 100%; max-width: 560px; background: #24201a; border: 1px solid #3a3329; border-radius: 22px; padding: 24px; margin-bottom: 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
+  body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 16px; }
+  .card { width: 100%; max-width: 560px; background: var(--card); border: 1px solid var(--border); border-radius: 24px; padding: 24px; margin-bottom: 18px; box-shadow: 0 18px 42px rgba(0,0,0,0.18); }
   .brand { display: flex; align-items: center; gap: 10px; }
-  .dot { width: 12px; height: 12px; border-radius: 99px; background: #e5c384; box-shadow: 0 0 12px #e5c384; }
+  .dot { width: 12px; height: 12px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
   h1 { font-size: 24px; margin: 0; letter-spacing: -0.3px; }
-  .sub { color: #b8aa97; font-size: 13px; margin-top: 6px; }
-  .fp { display: inline-block; margin-top: 10px; font-family: monospace; font-size: 11px; color: #e5c384; background: #332a1d; padding: 4px 10px; border-radius: 999px; }
-  .dropzone { margin-top: 18px; border: 1.5px dashed #e5c38477; border-radius: 16px; padding: 28px 16px; text-align: center; cursor: pointer; background: #2c261f; transition: 0.2s; }
-  .dropzone:hover { border-color: #e5c384; background: #362e24; }
-  button { margin-top: 14px; width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 15px; font-weight: 600; background: #e5c384; color: #241b0c; cursor: pointer; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .fp { display: inline-block; margin-top: 10px; font-family: monospace; font-size: 11px; color: var(--accent); background: var(--fp-bg); padding: 4px 10px; border-radius: 999px; }
+  .dropzone { margin-top: 18px; border: 1.5px dashed var(--accent); border-radius: 18px; padding: 28px 16px; text-align: center; cursor: pointer; background: var(--surface); transition: 0.2s; }
+  .dropzone.drag { transform: scale(1.015); box-shadow: 0 0 0 3px rgba(229,195,132,0.35); }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+  .bar-wrap { margin-top: 12px; height: 8px; background: var(--surface); border-radius: 99px; overflow: hidden; display: none; }
+  .bar-fill { height: 100%; width: 0%; background: var(--accent); border-radius: 99px; transition: width 0.12s linear; }
+  button { margin-top: 14px; width: 100%; border: 0; border-radius: 999px; padding: 14px; font-size: 15px; font-weight: 600; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
-  .status { margin-top: 12px; font-size: 13px; color: #e5c384; min-height: 20px; }
-  .file-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: #2c261f; margin-top: 8px; }
-  .file-row a { color: #e5c384; text-decoration: none; font-weight: 600; font-size: 13px; }
-  .pin-input { width: 100%; margin-top: 10px; padding: 11px 14px; border-radius: 12px; border: 1px solid #3a3329; background: #181511; color: #f5efe6; font-size: 14px; }
-  .footer { font-size: 12px; color: #8c7e6d; text-align: center; }
+  .status { margin-top: 12px; font-size: 13px; color: var(--accent); min-height: 20px; }
+  .file-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface); margin-top: 8px; }
+  .file-row a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; }
+  .pin-input { width: 100%; margin-top: 10px; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 14px; }
+  .footer { font-size: 12px; color: var(--muted); text-align: center; }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="brand"><div class="dot"></div><h1>kiraDrop Web Portal</h1></div>
-    <div class="sub">Connected directly over local Wi-Fi to <strong>$deviceAlias</strong></div>
+    <div class="sub">Direct Wi-Fi transfer with <strong>$deviceAlias</strong> · auto-matches light/dark mode</div>
     <div class="fp">SHA-256 · $fingerprintShort</div>
-    <div class="dropzone" onclick="document.getElementById('picker').click()">
+    <div id="dropzone" class="dropzone" onclick="document.getElementById('picker').click()">
       <div style="font-size:15px;font-weight:600">Select or Drop Files to Send</div>
-      <div style="font-size:12px;color:#94a3b8;margin-top:6px">Photos, videos, PDFs, ZIPs, docs — multi-file supported</div>
+      <div class="sub">Photos, videos, PDFs, ZIPs, docs — multi-file supported</div>
       <input id="picker" type="file" multiple style="display:none" />
     </div>
-    <input id="pin" class="pin-input" type="text" placeholder="Optional 6-digit PIN (if enabled on phone)" maxlength="6" />
+    <div id="thumbs" class="thumbs"></div>
+    <input id="pin" class="pin-input" type="text" placeholder="Optional 4–6 digit PIN (if enabled on phone)" maxlength="6" />
     <div id="picked" class="sub"></div>
-    <button id="sendBtn" onclick="uploadFiles()">Beam Files to Device</button>
+    <div id="barWrap" class="bar-wrap"><div id="barFill" class="bar-fill"></div></div>
+    <button id="sendBtn" onclick="uploadFiles()">Send Files to Device</button>
     <div id="status" class="status"></div>
   </div>
   <div class="card">
@@ -56,17 +73,49 @@ object WebDropHtml {
   <div class="footer">kiraDrop · By @Shubhjn4357 · LocalSend v2 Compatible</div>
 <script>
 const picker = document.getElementById('picker');
+const dropzone = document.getElementById('dropzone');
 const picked = document.getElementById('picked');
+const thumbs = document.getElementById('thumbs');
+const barWrap = document.getElementById('barWrap');
+const barFill = document.getElementById('barFill');
 const statusEl = document.getElementById('status');
-picker.addEventListener('change', () => {
-  picked.textContent = picker.files.length ? picker.files.length + ' file(s) ready' : '';
-});
+let selectedFiles = [];
+
+function showSelection(files) {
+  selectedFiles = Array.from(files || []);
+  picked.textContent = selectedFiles.length ? selectedFiles.length + ' file(s) ready' : '';
+  thumbs.innerHTML = '';
+  selectedFiles.slice(0, 8).forEach(f => {
+    if (f.type && f.type.startsWith('image/')) {
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = URL.createObjectURL(f);
+      thumbs.appendChild(img);
+    }
+  });
+}
+
+picker.addEventListener('change', () => showSelection(picker.files));
+['dragenter','dragover'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add('drag'); }));
+['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+dropzone.addEventListener('drop', e => showSelection(e.dataTransfer.files));
+
+function xhrUpload(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error('HTTP ' + xhr.status));
+    xhr.onerror = () => reject(new Error('Network dropped'));
+    xhr.send(file);
+  });
+}
+
 async function uploadFiles() {
-  if (!picker.files.length) { statusEl.textContent = 'Pick at least one file first.'; return; }
+  if (!selectedFiles.length) { statusEl.textContent = 'Pick or drop at least one file first.'; return; }
   const btn = document.getElementById('sendBtn'); btn.disabled = true;
   const filesMap = {};
-  const list = Array.from(picker.files);
-  list.forEach((f, idx) => {
+  selectedFiles.forEach((f, idx) => {
     const id = 'web-' + Date.now() + '-' + idx;
     filesMap[id] = { id, fileName: f.name, size: f.size, fileType: f.type || 'application/octet-stream' };
   });
@@ -79,23 +128,31 @@ async function uploadFiles() {
       body: JSON.stringify({ info: { alias: 'Web Browser', version: '2.0', deviceModel: navigator.platform || 'Browser', deviceType: 'web', fingerprint: 'web-' + Math.random().toString(36).slice(2) }, files: filesMap })
     });
     if (prep.status === 401) { statusEl.textContent = 'PIN required or incorrect.'; btn.disabled = false; return; }
-    if (!prep.ok) { statusEl.textContent = 'Transfer declined or rejected (' + prep.status + ').'; btn.disabled = false; return; }
+    if (!prep.ok) { statusEl.textContent = 'Transfer declined (' + prep.status + ').'; btn.disabled = false; return; }
     const data = await prep.json();
     const ids = Object.keys(filesMap);
+    barWrap.style.display = 'block';
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
-      statusEl.textContent = 'Sending ' + (i + 1) + '/' + ids.length + ': ' + list[i].name;
-      await fetch('/api/localsend/v2/upload?sessionId=' + encodeURIComponent(data.sessionId) + '&fileId=' + encodeURIComponent(id) + '&token=' + encodeURIComponent(data.files[id]), {
-        method: 'POST', body: list[i]
+      const f = selectedFiles[i];
+      const t0 = Date.now();
+      const url = '/api/localsend/v2/upload?sessionId=' + encodeURIComponent(data.sessionId) + '&fileId=' + encodeURIComponent(id) + '&token=' + encodeURIComponent(data.files[id]);
+      await xhrUpload(url, f, (loaded, total) => {
+        const pct = Math.round((loaded / total) * 100);
+        const mbps = ((loaded / 1048576) / Math.max(0.1, (Date.now() - t0) / 1000)).toFixed(1);
+        barFill.style.width = pct + '%';
+        statusEl.textContent = 'Sending ' + (i + 1) + '/' + ids.length + ' · ' + pct + '% (' + mbps + ' MB/s)';
       });
     }
-    statusEl.textContent = 'All ' + ids.length + ' file(s) transferred successfully!';
-    picker.value = ''; picked.textContent = '';
+    barFill.style.width = '100%';
+    statusEl.textContent = 'All ' + ids.length + ' file(s) transferred!';
+    selectedFiles = []; picker.value = ''; picked.textContent = ''; thumbs.innerHTML = '';
   } catch (err) {
-    statusEl.textContent = 'Connection error: ' + err.message;
+    statusEl.textContent = 'Error: ' + err.message;
   }
   btn.disabled = false;
 }
+
 async function loadShared() {
   try {
     const res = await fetch('/api/fluxdrop/files');

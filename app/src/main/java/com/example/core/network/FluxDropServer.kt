@@ -19,6 +19,7 @@ import com.example.core.protocol.DiscoveryChannel
 import com.example.core.protocol.FluxProtocol
 import com.example.core.protocol.LocalSendJsonCodec
 import com.example.core.security.TlsCertificateFactory
+import com.example.core.service.TransferController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -370,7 +371,32 @@ class FluxDropServer(
         }
 
         val transferId = "$sessionId:$fileId"
+        val offset = query["offset"]?.toLongOrNull() ?: -1L
+        val totalSize = query["totalSize"]?.toLongOrNull() ?: meta.size
+        val isChunked = offset >= 0L && totalSize > 0L
         val startMs = System.currentTimeMillis()
+        if (offset <= 0L) TransferController.resetForNewTransfer(transferId)
+
+        if (TransferController.isCancelled(transferId)) {
+            val cancelled = ActiveTransfer(
+                id = transferId,
+                sessionId = sessionId,
+                fileId = fileId,
+                fileName = meta.fileName,
+                mimeType = meta.mimeType,
+                peerAlias = session.request.senderAlias,
+                peerIp = senderIp,
+                direction = TransferDirection.RECEIVE,
+                totalBytes = maxOf(totalSize, contentLength),
+                status = TransferStatus.CANCELLED,
+                isEncrypted = currentSettings.useHttps,
+                startedAtMs = startMs,
+            )
+            onTransferCompleted(cancelled, null)
+            sendResponse(out, 499, "Client Closed Request", "application/json", """{"error":"Cancelled"}""".toByteArray())
+            return
+        }
+
         var current = ActiveTransfer(
             id = transferId,
             sessionId = sessionId,
@@ -380,11 +406,59 @@ class FluxDropServer(
             peerAlias = session.request.senderAlias,
             peerIp = senderIp,
             direction = TransferDirection.RECEIVE,
-            totalBytes = if (contentLength > 0) contentLength else meta.size,
+            totalBytes = maxOf(totalSize, contentLength),
+            transferredBytes = offset.coerceAtLeast(0L),
             status = TransferStatus.IN_PROGRESS,
+            isEncrypted = currentSettings.useHttps,
             startedAtMs = startMs,
         )
         onTransferUpdate(current)
+
+        if (isChunked) {
+            runCatching {
+                val res = FileUtils.saveResumableChunk(
+                    context = context,
+                    chunkKey = "${sessionId}_$fileId",
+                    fileName = meta.fileName,
+                    mimeType = meta.mimeType,
+                    inputStream = input,
+                    offset = offset,
+                    chunkLength = contentLength,
+                    totalSize = totalSize,
+                ) { totalWritten ->
+                    val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
+                    current = current.copy(
+                        transferredBytes = totalWritten,
+                        speedBytesPerSec = ((totalWritten - offset).coerceAtLeast(0L) / elapsedSec).toLong(),
+                        status = if (TransferController.isPaused(transferId)) TransferStatus.PAUSED else TransferStatus.IN_PROGRESS,
+                    )
+                    onTransferUpdate(current)
+                }
+                val saved = res.finalized
+                if (saved != null) {
+                    val checksumMatch = meta.sha256.isNullOrBlank() || meta.sha256.equals(saved.sha256, ignoreCase = true)
+                    current = current.copy(
+                        transferredBytes = saved.bytesWritten,
+                        totalBytes = maxOf(current.totalBytes, saved.bytesWritten),
+                        status = if (checksumMatch) TransferStatus.COMPLETED else TransferStatus.FAILED,
+                        localUri = saved.uriString,
+                        sha256 = saved.sha256,
+                        errorMessage = if (checksumMatch) null else "SHA-256 checksum mismatch",
+                    )
+                    onTransferCompleted(current, meta.preview)
+                    val ack = """{"received":${res.totalReceived},"complete":true}"""
+                    sendResponse(out, 200, "OK", "application/json", ack.toByteArray())
+                } else {
+                    val ack = """{"received":${res.totalReceived},"complete":false}"""
+                    sendResponse(out, 200, "OK", "application/json", ack.toByteArray())
+                }
+            }.onFailure { e ->
+                current = current.copy(status = TransferStatus.FAILED, errorMessage = e.localizedMessage)
+                onTransferUpdate(current)
+                sendResponse(out, 500, "Internal Server Error", "application/json", """{"error":"Chunk save failed"}""".toByteArray())
+            }
+            return
+        }
 
         runCatching {
             val saved = FileUtils.saveIncomingStream(

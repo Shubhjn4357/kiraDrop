@@ -120,7 +120,7 @@ fun SendScreen(
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        if (uri != null) viewModel.showBanner("Folder selected — use File picker to queue individual files inside it.")
+        if (uri != null) viewModel.addFolderAsZip(uri)
     }
 
     val launchableApps = remember(showAppsDialog) {
@@ -368,12 +368,17 @@ fun SendScreen(
                     ReferencePeerCard(
                         peer = peer,
                         onClick = { viewModel.sendToPeer(peer) },
+                        onPushClipboard = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            viewModel.pushClipboardToPeer(peer, clipText)
+                        },
                         onToggleFavourite = { viewModel.toggleTrustPeer(peer) },
                     )
                 }
             }
 
-            item { Spacer(Modifier.height(12.dp)) }
+            item { Spacer(Modifier.height(104.dp)) }
         }
     }
 
@@ -624,6 +629,7 @@ private fun SelectionGridTile(
 private fun ReferencePeerCard(
     peer: PeerDevice,
     onClick: () -> Unit,
+    onPushClipboard: () -> Unit,
     onToggleFavourite: () -> Unit,
 ) {
     val icon = when (peer.deviceType) {
@@ -644,7 +650,7 @@ private fun ReferencePeerCard(
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(34.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -656,7 +662,19 @@ private fun ReferencePeerCard(
                     Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Text(peer.channel.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
+                    if (peer.protocol == "https") {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
+                            Text("TLS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                    }
                 }
+            }
+            IconButton(onClick = onPushClipboard, modifier = Modifier.testTag("push_clipboard_button")) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = "Push clipboard",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             IconButton(onClick = onToggleFavourite) {
                 Icon(

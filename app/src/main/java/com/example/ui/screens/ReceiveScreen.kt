@@ -29,7 +29,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -189,8 +192,10 @@ fun ReceiveScreen(
                 }
             }
 
-            // Live transfers progress (shown only when active)
-            val visibleTransfers = activeTransfers.filter { it.status == TransferStatus.IN_PROGRESS }
+            // Live transfers progress with Pause/Resume, Cancel, MB/s speed & TLS Verified badge
+            val visibleTransfers = activeTransfers.filter {
+                it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED
+            }
             AnimatedVisibility(visible = visibleTransfers.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -199,23 +204,52 @@ fun ReceiveScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     visibleTransfers.take(3).forEach { t ->
+                        val isPaused = t.status == TransferStatus.PAUSED
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(t.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        if (t.speedBytesPerSec > 0) formatSpeed(t.speedBytesPerSec) else "${(t.progress * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(t.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            if (t.isEncrypted) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.VerifiedUser,
+                                                    contentDescription = "TLS encrypted",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (isPaused) "Paused · ${(t.progress * 100).toInt()}%"
+                                            else if (t.speedBytesPerSec > 0) "${formatSpeed(t.speedBytesPerSec)} · ${(t.progress * 100).toInt()}%"
+                                            else "${(t.progress * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.toggleTransferPause(t.id) },
+                                        modifier = Modifier.testTag("transfer_pause_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                            contentDescription = if (isPaused) "Resume transfer" else "Pause transfer",
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.cancelTransfer(t.id) },
+                                        modifier = Modifier.testTag("transfer_cancel_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Cancel transfer")
+                                    }
                                 }
                                 LinearProgressIndicator(
                                     progress = { t.progress },
@@ -229,14 +263,14 @@ fun ReceiveScreen(
 
             Spacer(Modifier.weight(1.15f))
 
-            // Outlined "Receive via link" pill button matching reference screenshot
+            // Outlined "Receive via link" pill button floating cleanly above the floating dock
             OutlinedButton(
                 onClick = onOpenReceiveViaLink,
                 shape = CircleShape,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                 modifier = Modifier
-                    .padding(bottom = 26.dp)
+                    .padding(bottom = 104.dp)
                     .testTag("receive_via_link_button"),
             ) {
                 Icon(

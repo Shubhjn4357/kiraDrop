@@ -1,0 +1,400 @@
+package com.example.core.network
+
+import android.util.Log
+import com.example.core.model.FluxSettings
+import com.example.core.model.MeshChatMessage
+import com.example.core.model.PeerDevice
+import com.example.core.protocol.FluxProtocol
+import com.example.core.security.MeshCrypto
+import com.example.core.security.TlsCertificateFactory
+import com.example.core.security.TlsIdentityManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.util.Collections
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "MeshChatEngine"
+
+/**
+ * 100% offline LAN mesh chat engine combining UDP multicast broadcast,
+ * HTTP/TLS multi-hop gossip relay, ECDH P-256 + AES-256-GCM E2E encryption,
+ * store-and-forward offline queueing, and shared LAN clipboard sync.
+ */
+class MeshChatEngine(
+    private val meshCrypto: MeshCrypto,
+    private val peersProvider: () -> List<PeerDevice>,
+    private val onMessageReceived: (MeshChatMessage) -> Unit,
+    private val onClipboardReceived: (senderAlias: String, text: String) -> Unit = { _, _ -> },
+    private val onEnqueueOffline: (msgId: String, targetFp: String, rawJson: String) -> Unit = { _, _, _ -> },
+    private val onSaveIncomingAttachment: (type: String, base64Data: String) -> String? = { _, _ -> null },
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var multicastSocket: MulticastSocket? = null
+    private var listenJob: Job? = null
+
+    private val seenIds = Collections.synchronizedSet(LinkedHashSet<String>(256))
+
+    private val httpClient: OkHttpClient by lazy {
+        val (sslFactory, trustManager) = TlsCertificateFactory.createLanClientTls()
+        OkHttpClient.Builder()
+            .sslSocketFactory(sslFactory, trustManager)
+            .hostnameVerifier(TlsCertificateFactory.lanHostnameVerifier)
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(2200, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var selfFingerprint: String = ""
+
+    @Volatile
+    private var currentSettings: FluxSettings = FluxSettings()
+
+    fun start(settings: FluxSettings, fingerprint: String) {
+        currentSettings = settings
+        selfFingerprint = fingerprint
+        if (listenJob?.isActive == true) return
+        listenJob = scope.launch {
+            runCatching {
+                val socket = MulticastSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(FluxProtocol.MESH_CHAT_PORT))
+                    joinGroup(InetAddress.getByName(settings.multicastAddress.ifBlank { FluxProtocol.MULTICAST_GROUP }))
+                }
+                multicastSocket = socket
+                val buf = ByteArray(16 * 1024)
+                while (isActive) {
+                    val packet = DatagramPacket(buf, buf.size)
+                    socket.receive(packet)
+                    val senderIp = packet.address.hostAddress ?: continue
+                    if (senderIp in TlsIdentityManager.getLocalIpv4Addresses()) continue
+                    val raw = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
+                    handleIncomingPacket(raw, senderIp)
+                }
+            }.onFailure { e ->
+                if (isActive) Log.w(TAG, "Mesh multicast stopped: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun updateSettings(settings: FluxSettings, fingerprint: String) {
+        currentSettings = settings
+        selfFingerprint = fingerprint
+    }
+
+    fun stop() {
+        listenJob?.cancel()
+        listenJob = null
+        runCatching { multicastSocket?.close() }
+        multicastSocket = null
+    }
+
+    fun sendMessage(
+        text: String,
+        targetFingerprint: String = "",
+        attachmentType: String = "",
+        attachmentBase64: String = "",
+        attachmentLocalPath: String = "",
+        attachmentDurationSec: Int = 0,
+        expiresInSec: Long = 0L,
+        burnAfterRead: Boolean = false,
+    ): MeshChatMessage {
+        val cleanText = text.trim().take(1500)
+        val peers = peersProvider()
+        val targetPeer = if (targetFingerprint.isNotBlank()) {
+            peers.firstOrNull { it.fingerprint == targetFingerprint }
+        } else null
+        val isPendingOffline = targetFingerprint.isNotBlank() && targetPeer == null
+
+        val plainEnvelope = if (attachmentType.isNotBlank() && attachmentBase64.isNotBlank()) {
+            JSONObject().apply {
+                put("text", cleanText)
+                put("attType", attachmentType)
+                put("attData", attachmentBase64)
+                put("attDur", attachmentDurationSec)
+            }.toString()
+        } else {
+            cleanText
+        }
+
+        val encrypted = if (targetPeer != null && targetPeer.meshPublicKey.isNotBlank()) {
+            meshCrypto.encryptForPeer(plainEnvelope, targetPeer.meshPublicKey)
+        } else null
+
+        val nowMs = System.currentTimeMillis()
+        val expiresAtMs = if (expiresInSec > 0L) nowMs + expiresInSec * 1000L else 0L
+
+        val msg = MeshChatMessage(
+            msgId = UUID.randomUUID().toString(),
+            senderAlias = currentSettings.deviceAlias,
+            senderFingerprint = selfFingerprint,
+            senderIp = TlsIdentityManager.primaryLocalIp(),
+            text = cleanText,
+            timestampMs = nowMs,
+            hopCount = 0,
+            isOutgoing = true,
+            targetFingerprint = targetFingerprint,
+            isEncrypted = encrypted != null,
+            isPending = isPendingOffline,
+            attachmentType = attachmentType,
+            attachmentPath = attachmentLocalPath,
+            attachmentDurationSec = attachmentDurationSec,
+            expiresAtMs = expiresAtMs,
+            burnAfterRead = burnAfterRead,
+        )
+        markSeen(msg.msgId)
+        val payload = encodePacket(
+            kind = "CHAT",
+            msg = msg,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+            encrypted = encrypted,
+            attachmentBase64 = if (encrypted == null) attachmentBase64 else "",
+            expiresInSec = expiresInSec,
+        )
+        if (isPendingOffline) {
+            onEnqueueOffline(msg.msgId, targetFingerprint, payload)
+        } else {
+            scope.launch {
+                broadcastUdp(payload)
+                relayHttp(payload, excludeIp = "", targetFingerprint = targetFingerprint)
+            }
+        }
+        return msg
+    }
+
+    fun broadcastClipboard(text: String) {
+        val clean = text.trim().take(2000)
+        if (clean.isEmpty()) return
+        val msgId = UUID.randomUUID().toString()
+        markSeen(msgId)
+        val payload = JSONObject().apply {
+            put("kind", "CLIPBOARD")
+            put("msgId", msgId)
+            put("senderAlias", currentSettings.deviceAlias)
+            put("senderFingerprint", selfFingerprint)
+            put("senderPubKey", meshCrypto.publicKeyBase64)
+            put("text", clean)
+            put("timestampMs", System.currentTimeMillis())
+            put("ttl", 2)
+            put("hopCount", 0)
+        }.toString()
+        scope.launch {
+            broadcastUdp(payload)
+            relayHttp(payload, excludeIp = "", targetFingerprint = "")
+        }
+    }
+
+    suspend fun deliverQueuedPacket(peer: PeerDevice, rawJson: String): Boolean {
+        return runCatching {
+            val body = rawJson.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url("${peer.baseUrl}${FluxProtocol.PATH_MESH_CHAT}")
+                .post(body)
+                .build()
+            httpClient.newCall(req).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Entrypoint for packets arriving via UDP multicast or HTTP/TLS POST /api/kiradrop/mesh-chat
+     */
+    fun handleIncomingPacket(rawJson: String, senderIp: String): Boolean {
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return false
+        val msgId = obj.optString("msgId").takeIf { it.isNotBlank() } ?: return false
+        if (!markSeen(msgId)) return false
+
+        val originFp = obj.optString("senderFingerprint")
+        if (originFp.isNotBlank() && originFp == selfFingerprint) return false
+
+        val kind = obj.optString("kind", "CHAT")
+        val ttl = obj.optInt("ttl", 1)
+        val hopCount = obj.optInt("hopCount", 0).coerceAtLeast(0)
+        val targetFp = obj.optString("targetFingerprint", "")
+        val isForMe = targetFp.isBlank() || targetFp == selfFingerprint
+
+        if (isForMe) {
+            val senderAlias = obj.optString("senderAlias", "Mesh Node").take(32)
+            if (kind == "CLIPBOARD") {
+                val clip = obj.optString("text").trim().take(2000)
+                if (clip.isNotEmpty() && currentSettings.sharedClipboardSync) {
+                    onClipboardReceived(senderAlias, clip)
+                }
+            } else {
+                val encObj = obj.optJSONObject("enc")
+                val senderPubKey = obj.optString("senderPubKey", "")
+                    .ifBlank { peersProvider().firstOrNull { it.fingerprint == originFp }?.meshPublicKey.orEmpty() }
+                val (rawContent, wasEncrypted) = if (encObj != null && senderPubKey.isNotBlank()) {
+                    val dec = meshCrypto.decryptFromPeer(
+                        ciphertextB64 = encObj.optString("ct"),
+                        ivB64 = encObj.optString("iv"),
+                        peerPublicKeyB64 = senderPubKey,
+                    )
+                    if (dec != null) dec to true else "[Encrypted message — key unavailable]" to true
+                } else {
+                    obj.optString("text").trim().take(1500) to false
+                }
+                var plainText = rawContent
+                var attType = obj.optString("attType", "")
+                var attData = obj.optString("attData", "")
+                var attDur = obj.optInt("attDur", 0)
+                if (wasEncrypted && rawContent.startsWith("{")) {
+                    val inner = runCatching { JSONObject(rawContent) }.getOrNull()
+                    if (inner != null && inner.has("attType")) {
+                        plainText = inner.optString("text", "")
+                        attType = inner.optString("attType", "")
+                        attData = inner.optString("attData", "")
+                        attDur = inner.optInt("attDur", 0)
+                    }
+                }
+                val savedPath = if (attType.isNotBlank() && attData.isNotBlank()) {
+                    onSaveIncomingAttachment(attType, attData).orEmpty()
+                } else ""
+                val expiresInSec = obj.optLong("expiresInSec", 0L).coerceAtLeast(0L)
+                val burnAfterRead = obj.optBoolean("burnAfterRead", false)
+                val nowMs = System.currentTimeMillis()
+                val expiresAtMs = if (expiresInSec > 0L) nowMs + expiresInSec * 1000L else 0L
+
+                if (plainText.isNotEmpty() || savedPath.isNotEmpty()) {
+                    onMessageReceived(
+                        MeshChatMessage(
+                            msgId = msgId,
+                            senderAlias = senderAlias,
+                            senderFingerprint = originFp,
+                            senderIp = senderIp,
+                            text = plainText,
+                            timestampMs = obj.optLong("timestampMs", nowMs),
+                            hopCount = hopCount,
+                            isOutgoing = false,
+                            targetFingerprint = targetFp,
+                            isEncrypted = wasEncrypted,
+                            isPending = false,
+                            attachmentType = attType,
+                            attachmentPath = savedPath,
+                            attachmentDurationSec = attDur,
+                            expiresAtMs = expiresAtMs,
+                            burnAfterRead = burnAfterRead,
+                        )
+                    )
+                }
+            }
+        }
+
+        // Relay across the mesh (even encrypted envelopes we cannot read!) if hops remain
+        if (ttl > 1 && hopCount < FluxProtocol.MESH_MAX_TTL) {
+            val forwarded = obj.apply {
+                put("ttl", ttl - 1)
+                put("hopCount", hopCount + 1)
+            }.toString()
+            scope.launch {
+                broadcastUdp(forwarded)
+                relayHttp(forwarded, excludeIp = senderIp, targetFingerprint = targetFp)
+            }
+        }
+        return true
+    }
+
+    private fun markSeen(msgId: String): Boolean {
+        synchronized(seenIds) {
+            if (seenIds.contains(msgId)) return false
+            if (seenIds.size > 400) {
+                val first = seenIds.iterator()
+                repeat(100) {
+                    if (first.hasNext()) {
+                        first.next()
+                        first.remove()
+                    }
+                }
+            }
+            seenIds.add(msgId)
+            return true
+        }
+    }
+
+    private fun encodePacket(
+        kind: String,
+        msg: MeshChatMessage,
+        ttl: Int,
+        encrypted: MeshCrypto.EncryptedPayload?,
+        attachmentBase64: String = "",
+        expiresInSec: Long = 0L,
+    ): String = JSONObject().apply {
+        put("kind", kind)
+        put("msgId", msg.msgId)
+        put("senderAlias", msg.senderAlias)
+        put("senderFingerprint", msg.senderFingerprint)
+        put("senderPubKey", meshCrypto.publicKeyBase64)
+        put("timestampMs", msg.timestampMs)
+        put("ttl", ttl)
+        put("hopCount", msg.hopCount)
+        put("targetFingerprint", msg.targetFingerprint)
+        if (expiresInSec > 0L) put("expiresInSec", expiresInSec)
+        if (msg.burnAfterRead) put("burnAfterRead", true)
+        if (encrypted != null) {
+            put("enc", JSONObject().apply {
+                put("ct", encrypted.ciphertextB64)
+                put("iv", encrypted.ivB64)
+            })
+        } else {
+            put("text", msg.text)
+            if (msg.attachmentType.isNotBlank() && attachmentBase64.isNotBlank()) {
+                put("attType", msg.attachmentType)
+                put("attData", attachmentBase64)
+                put("attDur", msg.attachmentDurationSec)
+            }
+        }
+    }.toString()
+
+    private fun broadcastUdp(payload: String) {
+        runCatching {
+            val groupAddr = currentSettings.multicastAddress.ifBlank { FluxProtocol.MULTICAST_GROUP }
+            val bytes = payload.toByteArray(Charsets.UTF_8)
+            val packet = DatagramPacket(
+                bytes,
+                bytes.size,
+                InetAddress.getByName(groupAddr),
+                FluxProtocol.MESH_CHAT_PORT,
+            )
+            val sock = multicastSocket
+            if (sock != null && !sock.isClosed) {
+                sock.send(packet)
+            } else {
+                MulticastSocket().use { it.send(packet) }
+            }
+        }.onFailure { Log.w(TAG, "Mesh UDP send skipped: ${it.localizedMessage}") }
+    }
+
+    private fun relayHttp(payload: String, excludeIp: String, targetFingerprint: String) {
+        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val peers = peersProvider().filter { peer ->
+            peer.ip != excludeIp && peer.ip.isNotBlank()
+        }
+        val ordered = if (targetFingerprint.isNotBlank()) {
+            peers.sortedByDescending { it.fingerprint == targetFingerprint }.take(6)
+        } else {
+            peers.take(12)
+        }
+        ordered.forEach { peer ->
+            runCatching {
+                val req = Request.Builder()
+                    .url("${peer.baseUrl}${FluxProtocol.PATH_MESH_CHAT}")
+                    .post(body)
+                    .build()
+                httpClient.newCall(req).execute().close()
+            }
+        }
+    }
+}

@@ -76,7 +76,7 @@ fun FloatingSpringBottomBar(
             tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 360.dp)
+                .widthIn(max = 400.dp)
                 .height(66.dp),
         ) {
             BoxWithConstraints(

@@ -44,8 +44,10 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +100,7 @@ fun SendScreen(
     trustedPeers: List<TrustedPeerEntity>,
     isAddingManual: Boolean,
     modifier: Modifier = Modifier,
+    selectedSwarmIds: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
@@ -364,10 +367,50 @@ fun SendScreen(
                     }
                 }
             } else {
+                if (settings.sendMode == SendMode.MULTIPLE) {
+                    item(key = "swarm_broadcast_bar") {
+                        val selectedPeers = peers.filter { it.id in selectedSwarmIds }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (selectedPeers.isEmpty()) "Swarm Mode · Select devices"
+                                    else "${selectedPeers.size} device(s) selected",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { viewModel.sendToPeersSwarm(selectedPeers) },
+                                    enabled = selectedPeers.isNotEmpty() && queuedItems.isNotEmpty(),
+                                    modifier = Modifier.testTag("swarm_broadcast_button"),
+                                ) {
+                                    Text("Broadcast (${selectedPeers.size})")
+                                }
+                            }
+                        }
+                    }
+                }
                 items(peers, key = { it.id }) { peer ->
+                    val isSwarmMode = settings.sendMode == SendMode.MULTIPLE
+                    val isSelected = peer.id in selectedSwarmIds
                     ReferencePeerCard(
                         peer = peer,
-                        onClick = { viewModel.sendToPeer(peer) },
+                        isSwarmMode = isSwarmMode,
+                        isSwarmSelected = isSelected,
+                        onClick = {
+                            if (isSwarmMode) viewModel.toggleSwarmPeerSelection(peer.id)
+                            else viewModel.sendToPeer(peer)
+                        },
                         onPushClipboard = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -390,14 +433,14 @@ fun SendScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Enter the target device's IP address on your Wi-Fi (e.g. 192.168.1.42).",
+                        "Enter an IP address (e.g. 192.168.1.42) or paste a kiradrop://pair?... QR link.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = manualIpText,
                         onValueChange = { manualIpText = it },
-                        label = { Text("IP Address[:Port]") },
+                        label = { Text("IP[:Port] or Pairing Link") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("manual_ip_input"),
                     )
@@ -465,19 +508,40 @@ fun SendScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         trustedPeers.forEach { fav ->
-                            Row(
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(fav.alias, style = MaterialTheme.typography.bodyLarge)
-                                    Text("${fav.lastIp}:${fav.lastPort}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                IconButton(onClick = { viewModel.untrustPeer(fav.fingerprint) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_remove_item))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(fav.alias, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${fav.lastIp}:${fav.lastPort} · ${fav.fingerprint.take(8)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            if (fav.autoAccept) "Auto-accept: ON" else "Auto-accept: Tap to enable",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (fav.autoAccept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { viewModel.setPeerAutoAccept(fav.fingerprint, !fav.autoAccept) }
+                                                .padding(vertical = 2.dp),
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.untrustPeer(fav.fingerprint) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_remove_item))
+                                    }
                                 }
                             }
                         }
@@ -628,6 +692,8 @@ private fun SelectionGridTile(
 @Composable
 private fun ReferencePeerCard(
     peer: PeerDevice,
+    isSwarmMode: Boolean,
+    isSwarmSelected: Boolean,
     onClick: () -> Unit,
     onPushClipboard: () -> Unit,
     onToggleFavourite: () -> Unit,
@@ -640,7 +706,16 @@ private fun ReferencePeerCard(
     }
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isSwarmMode && isSwarmSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (isSwarmMode && isSwarmSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -652,6 +727,12 @@ private fun ReferencePeerCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isSwarmMode) {
+                Checkbox(
+                    checked = isSwarmSelected,
+                    onCheckedChange = { onClick() },
+                )
+            }
             Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(34.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(peer.alias, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -665,6 +746,16 @@ private fun ReferencePeerCard(
                     if (peer.protocol == "https") {
                         Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
                             Text("TLS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                    }
+                    if (peer.meshPublicKey.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)) {
+                            Text("E2E", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                    }
+                    if (peer.latencyMs > 0) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            Text("${peer.latencyMs}ms", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                 }

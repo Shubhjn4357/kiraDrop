@@ -30,8 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
@@ -76,13 +78,16 @@ import com.example.ui.components.FilePreviewDialog
 import com.example.ui.components.FloatingSpringBottomBar
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LaunchSplashScreen
+import com.example.ui.screens.MeshChatScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ReceiveScreen
 import com.example.ui.screens.ReceiveViaLinkScreen
 import com.example.ui.screens.SendScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.FluxDropTheme
 import com.example.ui.viewmodel.FluxDropViewModel
+import java.util.Locale
 
 sealed class FluxDestination(
     val route: String,
@@ -93,17 +98,19 @@ sealed class FluxDestination(
 ) {
     data object Receive : FluxDestination("receive", R.string.nav_receive, Icons.Rounded.Wifi, Icons.Outlined.Wifi, "nav_receive")
     data object Send : FluxDestination("send", R.string.nav_send, Icons.AutoMirrored.Rounded.Send, Icons.AutoMirrored.Outlined.Send, "nav_send")
+    data object Mesh : FluxDestination("mesh", R.string.nav_mesh, Icons.Rounded.Hub, Icons.Outlined.Hub, "nav_mesh")
     data object Settings : FluxDestination("settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
 
     companion object {
         // Computed getter avoids Kotlin sealed-class static init returning nulls.
         val all: List<FluxDestination>
-            get() = listOf(Receive, Send, Settings)
+            get() = listOf(Receive, Send, Mesh, Settings)
     }
 }
 
 private const val ROUTE_RECEIVE_LINK = "receive_via_link"
 private const val ROUTE_HISTORY = "history"
+private const val ROUTE_VAULT = "vault"
 
 private enum class AppLaunchStage { SPLASH, ONBOARDING, MAIN }
 
@@ -126,6 +133,25 @@ class MainActivity : ComponentActivity() {
                 pendingShareIntent?.let { incoming ->
                     consumeShareIntent(incoming, fluxViewModel)
                     pendingShareIntent = null
+                }
+            }
+
+            // Apply runtime locale override cleanly when the user selects a specific language
+            val activeLocaleCode = settings.language.code
+            LaunchedEffect(activeLocaleCode, settingsLoaded) {
+                if (!settingsLoaded) return@LaunchedEffect
+                val targetLocale = if (activeLocaleCode == "system") {
+                    android.content.res.Resources.getSystem().configuration.locales.get(0) ?: Locale.getDefault()
+                } else {
+                    Locale.forLanguageTag(activeLocaleCode)
+                }
+                val current = resources.configuration.locales.get(0)
+                if (current?.language != targetLocale.language) {
+                    Locale.setDefault(targetLocale)
+                    val cfg = android.content.res.Configuration(resources.configuration)
+                    cfg.setLocale(targetLocale)
+                    @Suppress("DEPRECATION")
+                    resources.updateConfiguration(cfg, resources.displayMetrics)
                 }
             }
 
@@ -189,6 +215,12 @@ class MainActivity : ComponentActivity() {
                 }
                 if (!uris.isNullOrEmpty()) viewModel.addPickedUris(uris)
             }
+            Intent.ACTION_VIEW -> {
+                val dataStr = intent.dataString.orEmpty()
+                if (dataStr.startsWith("kiradrop://pair", ignoreCase = true)) {
+                    viewModel.handlePairingLink(dataStr)
+                }
+            }
         }
     }
 }
@@ -202,6 +234,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val showBottomChrome = currentRoute in setOf(
         FluxDestination.Receive.route,
         FluxDestination.Send.route,
+        FluxDestination.Mesh.route,
         FluxDestination.Settings.route,
     )
 
@@ -212,6 +245,17 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val queuedItems by fluxViewModel.queuedItems.collectAsStateWithLifecycle()
     val peers by fluxViewModel.discoveredPeers.collectAsStateWithLifecycle()
     val trustedPeers by fluxViewModel.trustedPeers.collectAsStateWithLifecycle()
+    val meshMessages by fluxViewModel.meshMessages.collectAsStateWithLifecycle()
+    val pendingMeshQueue by fluxViewModel.pendingMeshQueue.collectAsStateWithLifecycle()
+    val bleNearbyCount by fluxViewModel.bleNearbyCount.collectAsStateWithLifecycle()
+    val selectedSwarmIds by fluxViewModel.selectedSwarmIds.collectAsStateWithLifecycle()
+    val isRecordingVoice by fluxViewModel.isRecordingVoice.collectAsStateWithLifecycle()
+    val playingVoicePath by fluxViewModel.playingVoicePath.collectAsStateWithLifecycle()
+    val vaultItems by fluxViewModel.vaultItems.collectAsStateWithLifecycle()
+    val wifiDirectState by fluxViewModel.wifiDirectState.collectAsStateWithLifecycle()
+    val unreadMeshCount by fluxViewModel.unreadMeshCount.collectAsStateWithLifecycle()
+    val speedHistory by fluxViewModel.speedHistory.collectAsStateWithLifecycle()
+    val visibilityRemainingSec by fluxViewModel.visibilityRemainingSec.collectAsStateWithLifecycle()
     val isAddingManual by fluxViewModel.isAddingManualPeer.collectAsStateWithLifecycle()
     val isServerRunning by fluxViewModel.isServerRunning.collectAsStateWithLifecycle()
     val serverError by fluxViewModel.serverError.collectAsStateWithLifecycle()
@@ -320,6 +364,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     serverError = serverError,
                                     pendingRequests = pendingIncoming,
                                     activeTransfers = activeTransfers,
+                                    speedHistory = speedHistory,
+                                    visibilityRemainingSec = visibilityRemainingSec,
                                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                                     onOpenReceiveViaLink = { navController.navigate(ROUTE_RECEIVE_LINK) },
                                 )
@@ -334,6 +380,21 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     peers = peers,
                                     trustedPeers = trustedPeers,
                                     isAddingManual = isAddingManual,
+                                    selectedSwarmIds = selectedSwarmIds,
+                                )
+                            }
+                            composable(FluxDestination.Mesh.route) {
+                                MeshChatScreen(
+                                    viewModel = fluxViewModel,
+                                    messages = meshMessages,
+                                    peers = peers,
+                                    selfAlias = settings.deviceAlias,
+                                    pendingQueueCount = pendingMeshQueue.size,
+                                    bleNearbyCount = bleNearbyCount,
+                                    sharedClipboardEnabled = settings.sharedClipboardSync,
+                                    trustedPeers = trustedPeers,
+                                    isRecordingVoice = isRecordingVoice,
+                                    playingVoicePath = playingVoicePath,
                                 )
                             }
                             composable(FluxDestination.Settings.route) {
@@ -342,6 +403,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     settings = settings,
                                     activePort = activePort,
                                     isServerRunning = isServerRunning,
+                                    onOpenVault = { navController.navigate(ROUTE_VAULT) },
                                 )
                             }
                             composable(ROUTE_RECEIVE_LINK) {
@@ -351,6 +413,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     fingerprint = fingerprint,
                                     localIp = localIp,
                                     activePort = activePort,
+                                    wifiDirectState = wifiDirectState,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
@@ -358,6 +421,14 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                 HistoryScreen(
                                     viewModel = fluxViewModel,
                                     records = history,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable(ROUTE_VAULT) {
+                                VaultScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    vaultItems = vaultItems,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
@@ -374,6 +445,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                         when (dest) {
                             FluxDestination.Receive -> pendingIncoming.size
                             FluxDestination.Send -> queuedItems.size
+                            FluxDestination.Mesh -> unreadMeshCount
                             else -> 0
                         }
                     },

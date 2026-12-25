@@ -4,9 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.files.FileUtils
 import com.example.core.model.FluxSettings
+import com.example.core.network.WifiDirectGroupState
+import com.example.core.network.WifiDirectManager
 import com.example.ui.components.PairingMatrixCode
 import com.example.ui.viewmodel.FluxDropViewModel
 import java.net.URLEncoder
@@ -73,16 +79,27 @@ fun ReceiveViaLinkScreen(
     activePort: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    wifiDirectState: WifiDirectGroupState = WifiDirectGroupState(),
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scheme = if (settings.useHttps) "https" else "http"
-    val linkUrl = "$scheme://$localIp:$activePort"
-    val isHotspotIp = localIp.startsWith("192.168.43.") || localIp.startsWith("192.168.49.")
+    val effectiveIp = if (wifiDirectState.isActive && wifiDirectState.groupOwnerIp.isNotBlank()) {
+        wifiDirectState.groupOwnerIp
+    } else localIp
+    val linkUrl = "$scheme://$effectiveIp:$activePort"
+    val isHotspotIp = effectiveIp.startsWith("192.168.43.") || effectiveIp.startsWith("192.168.49.")
     var showQrDialog by remember { mutableStateOf(false) }
     var showHotspotQr by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var pinDraft by remember(settings.receivePin) { mutableStateOf(settings.receivePin) }
+
+    val p2pPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        if (grants.values.all { it }) viewModel.startWifiDirectGroup()
+        else viewModel.showBanner("Nearby Wi-Fi permission needed for Wi-Fi Direct")
+    }
 
     Box(
         modifier = modifier
@@ -298,6 +315,61 @@ fun ReceiveViaLinkScreen(
                         ) {
                             Text("Pairing QR")
                         }
+                    }
+                    // Automatic Wi-Fi Direct Group Negotiation
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Wi-Fi Direct: ${wifiDirectState.statusMessage}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (wifiDirectState.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (wifiDirectState.networkName.isNotBlank()) {
+                                Text(
+                                    text = "SSID: ${wifiDirectState.networkName}" +
+                                        if (wifiDirectState.passphrase.isNotBlank()) " · Pass: ${wifiDirectState.passphrase}" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (wifiDirectState.isActive) {
+                                        viewModel.stopWifiDirectGroup()
+                                    } else {
+                                        val needed = WifiDirectManager.requiredPermissions()
+                                        val missing = needed.any {
+                                            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                                        }
+                                        if (missing) p2pPermissionLauncher.launch(needed)
+                                        else viewModel.startWifiDirectGroup()
+                                    }
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().testTag("wifi_direct_toggle_button"),
+                            ) {
+                                Text(if (wifiDirectState.isActive) "Stop Wi-Fi Direct Group" else "Start Wi-Fi Direct Group")
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isNotBlank()) viewModel.handlePairingLink(clip)
+                            else viewModel.showBanner("Copy a kiradrop://pair link first")
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().testTag("paste_pairing_link_button"),
+                    ) {
+                        Text("Pair from Copied Link")
                     }
                 }
             }

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#E5C687" />
+  <link rel="manifest" href="manifest.json" />
+  <title>kiraDrop Web Companion</title>
+  <style>
+    :root { color-scheme: dark; --bg:#18140F; --card:#231D16; --gold:#E5C687; --text:#F3EDE2; --muted:#B8AD9E; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+    .card { width:100%; max-width:440px; background:var(--card); border-radius:24px; padding:28px; border:1px solid rgba(229,198,135,.18); }
+    h1 { margin:0 0 8px; color:var(--gold); font-size:26px; }
+    p { color:var(--muted); font-size:14px; line-height:1.5; margin:0 0 18px; }
+    input { width:100%; padding:14px 16px; border-radius:14px; border:1px solid rgba(229,198,135,.28); background:#1B1610; color:var(--text); font-size:15px; margin-bottom:12px; }
+    button { width:100%; padding:14px; border:none; border-radius:999px; background:var(--gold); color:#1B1610; font-weight:700; font-size:15px; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>kiraDrop Web</h1>
+    <p>Open <strong>Receive → Receive via link</strong> on your Android phone and enter the local address shown below to open the LAN drop portal.</p>
+    <input id="host" type="url" placeholder="http://192.168.1.42:53317" value="http://192.168.1." />
+    <button onclick="openPortal()">Connect to Phone</button>
+  </main>
+  <script>
+    function openPortal() {
+      const raw = document.getElementById('host').value.trim();
+      if (!raw) return;
+      const target = /^https?:\/\//i.test(raw) ? raw : 'http://' + raw;
+      window.location.href = target;
+    }
+  </script>
+</body>
+</html>

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +68,7 @@ import com.example.core.model.formatBytes
 import com.example.core.model.formatSpeed
 import com.example.core.security.TlsIdentityManager
 import com.example.ui.components.FluxDropEmblem
+import com.example.ui.components.SpeedSparkline
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -82,6 +84,8 @@ fun ReceiveScreen(
     serverError: String?,
     pendingRequests: List<IncomingTransferRequest>,
     activeTransfers: List<ActiveTransfer>,
+    speedHistory: Map<String, List<Long>> = emptyMap(),
+    visibilityRemainingSec: Int = 0,
     onOpenHistory: () -> Unit,
     onOpenReceiveViaLink: () -> Unit,
     modifier: Modifier = Modifier,
@@ -164,6 +168,48 @@ fun ReceiveScreen(
                 ),
                 color = if (isServerRunning) MaterialTheme.colorScheme.onBackground else StatusError,
             )
+
+            // Timed privacy visibility pill (1-tap to start/cancel 10-min countdown)
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = CircleShape,
+                color = if (visibilityRemainingSec > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        if (visibilityRemainingSec > 0) {
+                            viewModel.updateVisibilityTimer(0)
+                            viewModel.showBanner("Visibility timer cancelled — always on")
+                        } else {
+                            viewModel.updateVisibilityTimer(10)
+                            viewModel.showBanner("Visible for 10 min, then auto-pauses")
+                        }
+                    }
+                    .testTag("visibility_timer_chip"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = null,
+                        tint = if (visibilityRemainingSec > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (visibilityRemainingSec > 0) {
+                            val mm = visibilityRemainingSec / 60
+                            val ss = visibilityRemainingSec % 60
+                            String.format("Visible · %02d:%02d", mm, ss)
+                        } else "Visible for 10 min",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (visibilityRemainingSec > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             if (serverError != null) {
                 Spacer(Modifier.height(10.dp))
@@ -255,6 +301,13 @@ fun ReceiveScreen(
                                     progress = { t.progress },
                                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                                 )
+                                val samples = speedHistory[t.id].orEmpty()
+                                if (samples.size >= 2) {
+                                    SpeedSparkline(
+                                        samplesBytesPerSec = samples,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }

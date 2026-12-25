@@ -1,0 +1,43 @@
+plugins {
+    kotlin("jvm") version "2.1.20"
+    application
+}
+
+group = "com.emptysol.kiradrop"
+version = System.getenv("KIRADROP_VERSION") ?: "2.0.0"
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+application {
+    mainClass.set("com.emptysol.kiradrop.desktop.MainKt")
+}
+
+dependencies {
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+tasks.register<Jar>("fatJar") {
+    archiveBaseName.set("kiradrop-desktop")
+    archiveClassifier.set("all")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes["Main-Class"] = "com.emptysol.kiradrop.desktop.MainKt"
+    }
+    from(sourceSets.main.get().output)
+    dependsOn(configurations.runtimeClasspath)
+    from({
+        configurations.runtimeClasspath.get()
+            .filter { it.name.endsWith("jar") }
+            .map { zipTree(it) }
+    })
+}

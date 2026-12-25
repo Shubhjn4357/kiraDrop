@@ -20,10 +20,16 @@ object FluxProtocol {
     const val PATH_UPLOAD = "/api/localsend/v2/upload"
     const val PATH_CANCEL = "/api/localsend/v2/cancel"
 
-    // FluxDrop extended Web Drop portal paths
+    // FluxDrop extended Web Drop portal & mesh paths
     const val PATH_WEB_ROOT = "/"
     const val PATH_WEB_FILES = "/api/fluxdrop/files"
     const val PATH_WEB_DOWNLOAD = "/api/fluxdrop/download"
+    const val PATH_WEB_DOWNLOAD_ALL = "/api/fluxdrop/download-all"
+    const val PATH_MESH_CHAT = "/api/kiradrop/mesh-chat"
+
+    // Offline LAN mesh chat multicast port (separate from LocalSend v2 discovery port)
+    const val MESH_CHAT_PORT = 53318
+    const val MESH_MAX_TTL = 3
 
     // mDNS / DNS-SD service types
     const val NSD_TYPE_FLUXDROP = "_fluxdrop._tcp."

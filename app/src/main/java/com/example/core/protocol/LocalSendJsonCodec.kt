@@ -22,6 +22,7 @@ object LocalSendJsonCodec {
         protocol: String,
         announcement: Boolean = true,
         download: Boolean = true,
+        meshPubKey: String = "",
     ): String = JSONObject().apply {
         put("alias", alias)
         put("version", FluxProtocol.PROTOCOL_VERSION)
@@ -33,6 +34,7 @@ object LocalSendJsonCodec {
         put("download", download)
         put("announcement", announcement)
         put("announce", announcement)
+        if (meshPubKey.isNotBlank()) put("meshPubKey", meshPubKey)
     }.toString()
 
     fun buildInfoJson(
@@ -41,6 +43,7 @@ object LocalSendJsonCodec {
         deviceType: DevicePlatform,
         fingerprint: String,
         download: Boolean = true,
+        meshPubKey: String = "",
     ): String = JSONObject().apply {
         put("alias", alias)
         put("version", FluxProtocol.PROTOCOL_VERSION)
@@ -48,6 +51,7 @@ object LocalSendJsonCodec {
         put("deviceType", deviceType.protocolValue)
         put("fingerprint", fingerprint)
         put("download", download)
+        if (meshPubKey.isNotBlank()) put("meshPubKey", meshPubKey)
     }.toString()
 
     fun parsePeerJson(
@@ -66,6 +70,7 @@ object LocalSendJsonCodec {
         val protocol = obj.optString("protocol", "http").lowercase().takeIf { it == "http" || it == "https" } ?: "http"
         val version = obj.optString("version", "2.0")
         val download = obj.optBoolean("download", false)
+        val meshPubKey = obj.optString("meshPubKey", "")
         PeerDevice(
             id = fingerprint,
             alias = alias,
@@ -79,6 +84,7 @@ object LocalSendJsonCodec {
             version = version,
             lastSeenMs = System.currentTimeMillis(),
             supportsDownload = download,
+            meshPublicKey = meshPubKey,
         )
     }.getOrNull()
 

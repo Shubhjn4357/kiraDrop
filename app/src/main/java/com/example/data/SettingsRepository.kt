@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AccentPalette
+import com.example.core.model.AppLanguage
 import com.example.core.model.FluxSettings
+import com.example.core.model.ReceiveChime
 import com.example.core.model.SendMode
 import com.example.core.model.ThemePreference
 import com.example.core.protocol.DevicePlatform
@@ -32,6 +34,8 @@ class SettingsRepository(private val context: Context) {
         val QUICK_SAVE_FAVS = booleanPreferencesKey("quick_save_favs")
         val REQUIRE_PIN = booleanPreferencesKey("require_pin")
         val RECEIVE_PIN = stringPreferencesKey("receive_pin")
+        val DEST_LABEL = stringPreferencesKey("custom_destination_label")
+        val DEST_URI = stringPreferencesKey("custom_destination_uri")
         val SAVE_GALLERY = booleanPreferencesKey("save_gallery")
         val AUTO_FINISH = booleanPreferencesKey("auto_finish")
         val SAVE_HISTORY = booleanPreferencesKey("save_history")
@@ -48,6 +52,14 @@ class SettingsRepository(private val context: Context) {
         val THEME = stringPreferencesKey("theme_preference")
         val ACCENT = stringPreferencesKey("accent_palette")
         val SEND_MODE = stringPreferencesKey("send_mode")
+        val LANGUAGE = stringPreferencesKey("app_language")
+        val RECEIVE_CHIME = stringPreferencesKey("receive_chime")
+        val VISIBILITY_TIMER_MIN = intPreferencesKey("visibility_timer_minutes")
+        val AUTO_CLEANUP_ZIPS = booleanPreferencesKey("auto_cleanup_temp_zips")
+        val SHARED_CLIPBOARD = booleanPreferencesKey("shared_clipboard_sync")
+        val BLE_DISCOVERY = booleanPreferencesKey("ble_discovery_enabled")
+        val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
+        val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
         val FINGERPRINT = stringPreferencesKey("device_fingerprint")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -65,6 +77,12 @@ class SettingsRepository(private val context: Context) {
         val sendMode = runCatching {
             SendMode.valueOf(prefs[Keys.SEND_MODE] ?: SendMode.SINGLE.name)
         }.getOrDefault(SendMode.SINGLE)
+        val language = runCatching {
+            AppLanguage.valueOf(prefs[Keys.LANGUAGE] ?: AppLanguage.SYSTEM.name)
+        }.getOrDefault(AppLanguage.SYSTEM)
+        val chime = runCatching {
+            ReceiveChime.valueOf(prefs[Keys.RECEIVE_CHIME] ?: ReceiveChime.CRYSTAL.name)
+        }.getOrDefault(ReceiveChime.CRYSTAL)
 
         FluxSettings(
             deviceAlias = prefs[Keys.ALIAS]?.takeIf { it.isNotBlank() } ?: LocalSendJsonCodec.generateFriendlyAlias(),
@@ -76,6 +94,8 @@ class SettingsRepository(private val context: Context) {
             quickSaveFavourites = prefs[Keys.QUICK_SAVE_FAVS] ?: false,
             requirePin = prefs[Keys.REQUIRE_PIN] ?: false,
             receivePin = prefs[Keys.RECEIVE_PIN].orEmpty(),
+            destinationLabel = prefs[Keys.DEST_LABEL]?.takeIf { it.isNotBlank() } ?: "(Downloads)",
+            customDestinationUri = prefs[Keys.DEST_URI].orEmpty(),
             saveMediaToGallery = prefs[Keys.SAVE_GALLERY] ?: true,
             autoFinish = prefs[Keys.AUTO_FINISH] ?: false,
             saveToHistory = prefs[Keys.SAVE_HISTORY] ?: true,
@@ -92,6 +112,14 @@ class SettingsRepository(private val context: Context) {
             themePreference = theme,
             accentPalette = accent,
             sendMode = sendMode,
+            language = language,
+            receiveChime = chime,
+            visibilityTimerMinutes = (prefs[Keys.VISIBILITY_TIMER_MIN] ?: 0).coerceIn(0, 120),
+            autoCleanupTempZips = prefs[Keys.AUTO_CLEANUP_ZIPS] ?: true,
+            sharedClipboardSync = prefs[Keys.SHARED_CLIPBOARD] ?: false,
+            bleDiscoveryEnabled = prefs[Keys.BLE_DISCOVERY] ?: false,
+            vaultPinHash = prefs[Keys.VAULT_PIN_HASH].orEmpty(),
+            vaultPinSalt = prefs[Keys.VAULT_PIN_SALT].orEmpty(),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
@@ -133,6 +161,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateReceivePin(pin: String) {
         context.fluxSettingsDataStore.edit { it[Keys.RECEIVE_PIN] = pin.filter(Char::isDigit).take(6) }
     }
+    suspend fun updateCustomDestination(uri: String, label: String) {
+        context.fluxSettingsDataStore.edit {
+            it[Keys.DEST_URI] = uri
+            it[Keys.DEST_LABEL] = label.ifBlank { "(Downloads)" }
+        }
+    }
     suspend fun updateSaveGallery(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.SAVE_GALLERY] = v } }
     suspend fun updateAutoFinish(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.AUTO_FINISH] = v } }
     suspend fun updateSaveHistory(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.SAVE_HISTORY] = v } }
@@ -149,5 +183,17 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateTheme(t: ThemePreference) { context.fluxSettingsDataStore.edit { it[Keys.THEME] = t.name } }
     suspend fun updateAccent(a: AccentPalette) { context.fluxSettingsDataStore.edit { it[Keys.ACCENT] = a.name } }
     suspend fun updateSendMode(m: SendMode) { context.fluxSettingsDataStore.edit { it[Keys.SEND_MODE] = m.name } }
+    suspend fun updateLanguage(lang: AppLanguage) { context.fluxSettingsDataStore.edit { it[Keys.LANGUAGE] = lang.name } }
+    suspend fun updateReceiveChime(chime: ReceiveChime) { context.fluxSettingsDataStore.edit { it[Keys.RECEIVE_CHIME] = chime.name } }
+    suspend fun updateVisibilityTimer(minutes: Int) { context.fluxSettingsDataStore.edit { it[Keys.VISIBILITY_TIMER_MIN] = minutes.coerceIn(0, 120) } }
+    suspend fun updateAutoCleanupZips(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.AUTO_CLEANUP_ZIPS] = v } }
+    suspend fun updateSharedClipboard(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.SHARED_CLIPBOARD] = v } }
+    suspend fun updateBleDiscovery(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.BLE_DISCOVERY] = v } }
+    suspend fun updateVaultPin(hash: String, salt: String) {
+        context.fluxSettingsDataStore.edit {
+            it[Keys.VAULT_PIN_HASH] = hash
+            it[Keys.VAULT_PIN_SALT] = salt
+        }
+    }
     suspend fun setOnboardingCompleted(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = v } }
 }

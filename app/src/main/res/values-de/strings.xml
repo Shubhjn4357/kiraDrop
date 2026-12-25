@@ -1,0 +1,21 @@
+<resources>
+    <string name="nav_receive">Empfangen</string>
+    <string name="nav_send">Senden</string>
+    <string name="nav_mesh">Mesh</string>
+    <string name="nav_settings">Einstellungen</string>
+    <string name="receive_via_link">Über Link empfangen</string>
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_general">Allgemein</string>
+    <string name="settings_receive">Empfangen</string>
+    <string name="settings_send">Senden</string>
+    <string name="settings_network">Netzwerk</string>
+    <string name="settings_other">Sonstiges</string>
+    <string name="settings_language">Sprache</string>
+    <string name="settings_chime">Empfangston</string>
+    <string name="settings_visibility_timer">Sichtbarkeits-Timer</string>
+    <string name="mesh_chat_title">Mesh-Chat</string>
+    <string name="mesh_chat_hint">Nachricht an alle Knoten…</string>
+    <string name="history_title">Verlauf</string>
+    <string name="nearby_devices">Geräte in der Nähe</string>
+    <string name="selection_title">Auswahl</string>
+</resources>

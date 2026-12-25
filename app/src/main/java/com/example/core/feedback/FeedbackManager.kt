@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.example.core.model.ReceiveChime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,11 +24,12 @@ enum class FeedbackCue {
     INCOMING_REQUEST,
     SUCCESS,
     ERROR,
+    MESH_MESSAGE,
 }
 
 /**
- * Provides optional synthesized AudioTrack chimes and tactile haptic pulses.
- * Zero bundled audio files needed — crisp harmonic sine tones with smooth envelopes.
+ * Provides optional synthesized AudioTrack chimes (with user-selectable receive tones)
+ * and tactile haptic pulses. Zero bundled audio files needed.
  */
 class FeedbackManager(context: Context) {
     private val appContext = context.applicationContext
@@ -38,6 +40,9 @@ class FeedbackManager(context: Context) {
 
     @Volatile
     var hapticEnabled: Boolean = true
+
+    @Volatile
+    var receiveChime: ReceiveChime = ReceiveChime.CRYSTAL
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -50,10 +55,17 @@ class FeedbackManager(context: Context) {
 
     fun play(cue: FeedbackCue) {
         if (hapticEnabled) triggerHaptic(cue)
-        if (soundEnabled) {
+        if (soundEnabled && !(cue == FeedbackCue.INCOMING_REQUEST && receiveChime == ReceiveChime.SILENT)) {
             scope.launch {
-                runCatching { playToneSequence(cue) }
+                runCatching { playToneSequence(cue, receiveChime) }
             }
+        }
+    }
+
+    fun previewChime(chime: ReceiveChime) {
+        if (chime == ReceiveChime.SILENT) return
+        scope.launch {
+            runCatching { playToneSequence(FeedbackCue.INCOMING_REQUEST, chime) }
         }
     }
 
@@ -69,6 +81,7 @@ class FeedbackManager(context: Context) {
                     FeedbackCue.INCOMING_REQUEST -> VibrationEffect.createWaveform(longArrayOf(0, 35, 60, 55), -1)
                     FeedbackCue.SUCCESS -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
                     FeedbackCue.ERROR -> VibrationEffect.createWaveform(longArrayOf(0, 50, 45, 50, 45, 70), -1)
+                    FeedbackCue.MESH_MESSAGE -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
                 }
                 v.vibrate(effect)
             } else {
@@ -78,15 +91,22 @@ class FeedbackManager(context: Context) {
         }
     }
 
-    private fun playToneSequence(cue: FeedbackCue) {
+    private fun playToneSequence(cue: FeedbackCue, chime: ReceiveChime) {
         val sampleRate = 24000
         val notes: List<Pair<Double, Int>> = when (cue) {
             FeedbackCue.TAP -> listOf(780.0 to 35)
             FeedbackCue.DISCOVER -> listOf(587.3 to 70, 880.0 to 90)
             FeedbackCue.SEND_START -> listOf(523.3 to 60, 784.0 to 80)
-            FeedbackCue.INCOMING_REQUEST -> listOf(659.3 to 90, 987.8 to 110, 1318.5 to 120)
+            FeedbackCue.INCOMING_REQUEST -> when (chime) {
+                ReceiveChime.CRYSTAL -> listOf(659.3 to 90, 987.8 to 110, 1318.5 to 120)
+                ReceiveChime.PULSE -> listOf(440.0 to 70, 554.4 to 70, 659.3 to 130)
+                ReceiveChime.SOFT_BELL -> listOf(523.3 to 160, 784.0 to 200)
+                ReceiveChime.RETRO_PING -> listOf(880.0 to 55, 1174.7 to 95)
+                ReceiveChime.SILENT -> return
+            }
             FeedbackCue.SUCCESS -> listOf(523.3 to 80, 659.3 to 80, 1046.5 to 160)
             FeedbackCue.ERROR -> listOf(311.1 to 110, 233.1 to 160)
+            FeedbackCue.MESH_MESSAGE -> listOf(740.0 to 55, 987.8 to 75)
         }
         val gapSamples = (sampleRate * 0.015).toInt()
         val pcmChunks = notes.map { (freq, durMs) ->

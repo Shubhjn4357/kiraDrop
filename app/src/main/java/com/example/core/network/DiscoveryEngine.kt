@@ -50,6 +50,7 @@ private const val TAG = "DiscoveryEngine"
  */
 class DiscoveryEngine(
     context: Context,
+    private val meshPublicKeyProvider: () -> String = { "" },
     private val onNewPeer: (PeerDevice) -> Unit,
 ) {
     private val appContext = context.applicationContext
@@ -274,6 +275,7 @@ class DiscoveryEngine(
                 protocol = if (s.useHttps) "https" else "http",
                 announcement = true,
                 download = s.webPortalEnabled,
+                meshPubKey = meshPublicKeyProvider(),
             )
             val bytes = json.toByteArray(Charsets.UTF_8)
             val group = InetAddress.getByName(FluxProtocol.MULTICAST_GROUP)
@@ -300,6 +302,7 @@ class DiscoveryEngine(
                     protocol = if (s.useHttps) "https" else "http",
                     announcement = false,
                     download = s.webPortalEnabled,
+                    meshPubKey = meshPublicKeyProvider(),
                 ).toRequestBody("application/json".toMediaType())
                 val request = Request.Builder()
                     .url("${peer.baseUrl}${FluxProtocol.PATH_REGISTER}")
@@ -322,6 +325,7 @@ class DiscoveryEngine(
             protocol = activeProto,
             announcement = false,
             download = s.webPortalEnabled,
+            meshPubKey = meshPublicKeyProvider(),
         ).toRequestBody("application/json".toMediaType())
 
         val candidates = listOf(
@@ -331,15 +335,18 @@ class DiscoveryEngine(
             "http://$ip:$port${FluxProtocol.PATH_INFO}",
         )
         for (url in candidates) {
+            val t0 = System.currentTimeMillis()
             val result = runCatching {
                 val reqBuilder = Request.Builder().url(url)
                 if (url.endsWith("/register")) reqBuilder.post(body) else reqBuilder.get()
                 httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
+                    val rtt = (System.currentTimeMillis() - t0).toInt().coerceAtLeast(1)
                     val text = resp.body?.string().orEmpty()
                     if (text.isBlank()) return@use null
                     val inferredProto = if (url.startsWith("https://")) "https" else "http"
-                    LocalSendJsonCodec.parsePeerJson(text, ip, channel, selfFingerprint)?.copy(protocol = inferredProto)
+                    LocalSendJsonCodec.parsePeerJson(text, ip, channel, selfFingerprint)
+                        ?.copy(protocol = inferredProto, latencyMs = rtt)
                 }
             }.getOrNull()
             if (result != null) {

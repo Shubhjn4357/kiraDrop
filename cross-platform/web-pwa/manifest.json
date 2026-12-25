@@ -1,0 +1,9 @@
+{
+  "name": "kiraDrop Web Companion",
+  "short_name": "kiraDrop",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#18140F",
+  "theme_color": "#E5C687",
+  "description": "Connect to any nearby kiraDrop phone over local Wi-Fi — zero internet, zero accounts."
+}

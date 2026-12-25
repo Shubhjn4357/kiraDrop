@@ -1,0 +1,163 @@
+name: Build Other Platforms (Linux, Windows, macOS, Web PWA)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "cross-platform/**"
+      - ".github/workflows/build-other-platforms.yml"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach cross-platform bundles"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build Desktop (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: Linux-x64
+            pkg_type: app-image
+            archive_ext: tar.gz
+          - os: windows-latest
+            label: Windows-x64
+            pkg_type: app-image
+            archive_ext: zip
+          - os: macos-latest
+            label: macOS-arm64
+            pkg_type: app-image
+            archive_ext: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Determine version
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v2.0.${GITHUB_RUN_NUMBER}"
+          fi
+          CLEAN_VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Test & build portable fat JAR
+        working-directory: cross-platform
+        env:
+          KIRADROP_VERSION: ${{ steps.ver.outputs.version }}
+        run: gradle test fatJar --no-daemon
+
+      - name: Package native runtime bundle with jpackage (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          JAR_FILE=$(ls cross-platform/build/libs/kiradrop-desktop-*-all.jar | head -n 1)
+          JAR_NAME=$(basename "$JAR_FILE")
+          mkdir -p dist-in dist-out
+          cp "$JAR_FILE" "dist-in/$JAR_NAME"
+          jpackage \
+            --type "${{ matrix.pkg_type }}" \
+            --name "kiraDrop" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-out \
+            --app-version "2.0.0" || true
+          mkdir -p release-assets
+          if [ -d "dist-out/kiraDrop" ] || [ -d "dist-out/kiraDrop.app" ]; then
+            tar -czf "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.tar.gz" -C dist-out .
+          else
+            cp "$JAR_FILE" "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+          fi
+
+      - name: Package native runtime bundle with jpackage (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $jar = Get-ChildItem cross-platform/build/libs/kiradrop-desktop-*-all.jar | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist-in, dist-out, release-assets | Out-Null
+          Copy-Item $jar.FullName dist-in/$($jar.Name)
+          jpackage `
+            --type app-image `
+            --name "kiraDrop" `
+            --input dist-in `
+            --main-jar $jar.Name `
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" `
+            --dest dist-out `
+            --app-version "2.0.0"
+          if (Test-Path dist-out/kiraDrop) {
+            Compress-Archive -Path dist-out/kiraDrop -DestinationPath "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.zip" -Force
+          } else {
+            Copy-Item $jar.FullName "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+          }
+
+      - name: Upload platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}
+          path: release-assets/*
+          retention-days: 30
+
+      - name: Attach artifact to GitHub Release (on tags / manual dispatch)
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          files: release-assets/*
+
+  build-web-pwa:
+    name: Package Web Drop PWA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package static PWA bundle
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+              TAG="${GITHUB_REF#refs/tags/}"
+            else
+              TAG="v2.0.${GITHUB_RUN_NUMBER}"
+            fi
+          fi
+          tar -czf "release-assets/kiradrop-web-pwa-${TAG}.tar.gz" -C cross-platform/web-pwa .
+
+      - name: Upload Web PWA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiradrop-web-pwa
+          path: release-assets/*
+          retention-days: 30

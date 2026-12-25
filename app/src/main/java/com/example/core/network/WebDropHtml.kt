@@ -3,16 +3,26 @@ package com.example.core.network
 /**
  * Self-contained responsive HTML/CSS/JS Web Drop portal served directly by kiraDrop.
  * Features auto dark/light theme matching, drag-and-drop highlighting, instant photo thumbnails,
- * and live XHR upload progress bars with MB/s speed readout.
+ * safe HTML escaping, batch ZIP download, and live XHR upload progress bars with MB/s speed readout.
  */
 object WebDropHtml {
-    fun build(deviceAlias: String, fingerprintShort: String): String = """
+    private fun escapeAttr(raw: String): String =
+        raw.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;")
+
+    fun build(deviceAlias: String, fingerprintShort: String): String {
+        val safeAlias = escapeAttr(deviceAlias)
+        val safeFp = escapeAttr(fingerprintShort)
+        return """
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-<title>kiraDrop · $deviceAlias</title>
+<title>kiraDrop · $safeAlias</title>
 <style>
   :root {
     --bg: #1c1914; --card: #24201a; --surface: #2c261f; --border: #3a3329;
@@ -40,11 +50,14 @@ object WebDropHtml {
   .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
   .bar-wrap { margin-top: 12px; height: 8px; background: var(--surface); border-radius: 99px; overflow: hidden; display: none; }
   .bar-fill { height: 100%; width: 0%; background: var(--accent); border-radius: 99px; transition: width 0.12s linear; }
-  button { margin-top: 14px; width: 100%; border: 0; border-radius: 999px; padding: 14px; font-size: 15px; font-weight: 600; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button, .zip-btn { margin-top: 14px; width: 100%; border: 0; border-radius: 999px; padding: 14px; font-size: 15px; font-weight: 600; background: var(--accent); color: var(--accent-ink); cursor: pointer; display: block; text-align: center; text-decoration: none; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .zip-btn { background: var(--surface); color: var(--accent); border: 1px solid var(--border); margin-top: 12px; display: none; }
   .status { margin-top: 12px; font-size: 13px; color: var(--accent); min-height: 20px; }
+  .shared-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .file-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface); margin-top: 8px; }
-  .file-row a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; }
+  .file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 13px; flex-shrink: 0; }
   .pin-input { width: 100%; margin-top: 10px; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 14px; }
   .footer { font-size: 12px; color: var(--muted); text-align: center; }
 </style>
@@ -52,8 +65,8 @@ object WebDropHtml {
 <body>
   <div class="card">
     <div class="brand"><div class="dot"></div><h1>kiraDrop Web Portal</h1></div>
-    <div class="sub">Direct Wi-Fi transfer with <strong>$deviceAlias</strong> · auto-matches light/dark mode</div>
-    <div class="fp">SHA-256 · $fingerprintShort</div>
+    <div class="sub">Direct Wi-Fi transfer with <strong>$safeAlias</strong> · auto-matches light/dark mode</div>
+    <div class="fp">SHA-256 · $safeFp</div>
     <div id="dropzone" class="dropzone" onclick="document.getElementById('picker').click()">
       <div style="font-size:15px;font-weight:600">Select or Drop Files to Send</div>
       <div class="sub">Photos, videos, PDFs, ZIPs, docs — multi-file supported</div>
@@ -67,8 +80,12 @@ object WebDropHtml {
     <div id="status" class="status"></div>
   </div>
   <div class="card">
-    <div style="font-weight:600;font-size:16px">Files Shared by $deviceAlias</div>
+    <div class="shared-head">
+      <div style="font-weight:600;font-size:16px">Files Shared by $safeAlias</div>
+      <span id="sharedCount" class="sub" style="margin-top:0"></span>
+    </div>
     <div id="sharedList" class="sub">Checking available files…</div>
+    <a id="zipAllBtn" class="zip-btn" href="/api/fluxdrop/download-all">Download All as ZIP</a>
   </div>
   <div class="footer">kiraDrop · By @Shubhjn4357 · LocalSend v2 Compatible</div>
 <script>
@@ -79,7 +96,13 @@ const thumbs = document.getElementById('thumbs');
 const barWrap = document.getElementById('barWrap');
 const barFill = document.getElementById('barFill');
 const statusEl = document.getElementById('status');
+const zipAllBtn = document.getElementById('zipAllBtn');
+const sharedCount = document.getElementById('sharedCount');
 let selectedFiles = [];
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 
 function showSelection(files) {
   selectedFiles = Array.from(files || []);
@@ -121,7 +144,7 @@ async function uploadFiles() {
   });
   const pin = document.getElementById('pin').value.trim();
   const q = pin ? '?pin=' + encodeURIComponent(pin) : '';
-  statusEl.textContent = 'Waiting for approval on ' + '$deviceAlias' + '…';
+  statusEl.textContent = 'Waiting for approval on ' + '$safeAlias' + '…';
   try {
     const prep = await fetch('/api/localsend/v2/prepare-upload' + q, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -158,8 +181,15 @@ async function loadShared() {
     const res = await fetch('/api/fluxdrop/files');
     const items = await res.json();
     const host = document.getElementById('sharedList');
-    if (!items.length) { host.textContent = 'Queue files on the phone to download them here.'; return; }
-    host.innerHTML = items.map(f => '<div class="file-row"><span>' + f.name + '</span><a href="/api/fluxdrop/download?id=' + encodeURIComponent(f.id) + '">Download</a></div>').join('');
+    if (!items.length) {
+      sharedCount.textContent = '';
+      zipAllBtn.style.display = 'none';
+      host.textContent = 'Queue files on the phone to download them here.';
+      return;
+    }
+    sharedCount.textContent = items.length + ' file(s)';
+    zipAllBtn.style.display = items.length > 1 ? 'block' : 'none';
+    host.innerHTML = items.map(f => '<div class="file-row"><span>' + esc(f.name) + '</span><a href="/api/fluxdrop/download?id=' + encodeURIComponent(f.id) + '">Download</a></div>').join('');
   } catch (_) {}
 }
 loadShared(); setInterval(loadShared, 5000);
@@ -167,4 +197,5 @@ loadShared(); setInterval(loadShared, 5000);
 </body>
 </html>
 """.trimIndent()
+    }
 }

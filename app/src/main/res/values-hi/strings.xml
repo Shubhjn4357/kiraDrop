@@ -1,0 +1,21 @@
+<resources>
+    <string name="nav_receive">प्राप्त करें</string>
+    <string name="nav_send">भेजें</string>
+    <string name="nav_mesh">मेश</string>
+    <string name="nav_settings">सेटिंग्स</string>
+    <string name="receive_via_link">लिंक से प्राप्त करें</string>
+    <string name="settings_title">सेटिंग्स</string>
+    <string name="settings_general">सामान्य</string>
+    <string name="settings_receive">प्राप्त करें</string>
+    <string name="settings_send">भेजें</string>
+    <string name="settings_network">नेटवर्क</string>
+    <string name="settings_other">अन्य</string>
+    <string name="settings_language">भाषा</string>
+    <string name="settings_chime">प्राप्त ध्वनि</string>
+    <string name="settings_visibility_timer">दृश्यता टाइमर</string>
+    <string name="mesh_chat_title">मेश चैट</string>
+    <string name="mesh_chat_hint">आस-पास के नोड्स को संदेश भेजें…</string>
+    <string name="history_title">इतिहास</string>
+    <string name="nearby_devices">आस-पास के डिवाइस</string>
+    <string name="selection_title">चयन</string>
+</resources>

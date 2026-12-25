@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,8 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.model.AccentPalette
+import com.example.core.model.AppLanguage
 import com.example.core.model.FluxSettings
+import com.example.core.model.ReceiveChime
 import com.example.core.model.ThemePreference
+import com.example.core.model.VisibilityTimerOption
 import com.example.core.protocol.DevicePlatform
 import com.example.ui.components.FluxDropEmblem
 import com.example.ui.components.ReferenceCapsuleSwitch
@@ -67,6 +78,7 @@ fun SettingsScreen(
     activePort: Int,
     isServerRunning: Boolean,
     modifier: Modifier = Modifier,
+    onOpenVault: () -> Unit = {},
 ) {
     var showAliasDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -79,9 +91,39 @@ fun SettingsScreen(
     var portDraft by remember(settings.port) { mutableStateOf(settings.port.toString()) }
     var multicastDraft by remember(settings.multicastAddress) { mutableStateOf(settings.multicastAddress) }
 
+    val context = LocalContext.current
     var themeMenuOpen by remember { mutableStateOf(false) }
     var colorMenuOpen by remember { mutableStateOf(false) }
+    var langMenuOpen by remember { mutableStateOf(false) }
+    var chimeMenuOpen by remember { mutableStateOf(false) }
+    var timerMenuOpen by remember { mutableStateOf(false) }
     var typeMenuOpen by remember { mutableStateOf(false) }
+
+    val destinationPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val label = treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Custom folder" } ?: "Custom folder"
+            viewModel.updateCustomDestination(treeUri.toString(), label)
+        }
+    }
+
+    val blePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val allGranted = grants.values.all { it }
+        if (allGranted) {
+            viewModel.updateBleDiscovery(true)
+        } else {
+            viewModel.showBanner("Bluetooth permission required for BLE discovery beacon")
+        }
+    }
 
     Box(
         modifier = modifier
@@ -142,6 +184,40 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingRow(label = stringResource(R.string.settings_language)) {
+                        Box {
+                            PillDropdownButton(
+                                text = settings.language.label,
+                                onClick = { langMenuOpen = true },
+                                testTag = "settings_language_dropdown",
+                            )
+                            DropdownMenu(expanded = langMenuOpen, onDismissRequest = { langMenuOpen = false }) {
+                                AppLanguage.entries.forEach { lang ->
+                                    DropdownMenuItem(
+                                        text = { Text(lang.label) },
+                                        onClick = { viewModel.updateLanguage(lang); langMenuOpen = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = stringResource(R.string.settings_chime)) {
+                        Box {
+                            PillDropdownButton(
+                                text = settings.receiveChime.label,
+                                onClick = { chimeMenuOpen = true },
+                                testTag = "settings_chime_dropdown",
+                            )
+                            DropdownMenu(expanded = chimeMenuOpen, onDismissRequest = { chimeMenuOpen = false }) {
+                                ReceiveChime.entries.forEach { ch ->
+                                    DropdownMenuItem(
+                                        text = { Text(ch.label) },
+                                        onClick = { viewModel.updateReceiveChime(ch); chimeMenuOpen = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SettingRow(label = "Sound feedback") {
                         ReferenceCapsuleSwitch(
                             checked = settings.soundFeedbackEnabled,
@@ -191,10 +267,44 @@ fun SettingsScreen(
                             },
                         )
                     }
+                    SettingRow(label = stringResource(R.string.settings_visibility_timer)) {
+                        Box {
+                            val currentOpt = VisibilityTimerOption.entries.firstOrNull {
+                                it.minutes == settings.visibilityTimerMinutes
+                            } ?: VisibilityTimerOption.ALWAYS
+                            PillDropdownButton(
+                                text = currentOpt.label,
+                                onClick = { timerMenuOpen = true },
+                                testTag = "settings_visibility_timer_dropdown",
+                            )
+                            DropdownMenu(expanded = timerMenuOpen, onDismissRequest = { timerMenuOpen = false }) {
+                                VisibilityTimerOption.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = { viewModel.updateVisibilityTimer(opt.minutes); timerMenuOpen = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SettingRow(label = "Destination") {
                         PillValueButton(
                             text = settings.destinationLabel,
-                            onClick = { viewModel.showBanner("Files save to Downloads/kiraDrop") },
+                            onClick = { destinationPicker.launch(null) },
+                            testTag = "settings_destination_button",
+                        )
+                    }
+                    SettingRow(label = "Auto-clean temp ZIPs") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.autoCleanupTempZips,
+                            onCheckedChange = { viewModel.updateAutoCleanupZips(it) },
+                        )
+                    }
+                    SettingRow(label = "Clean temp cache") {
+                        PillValueButton(
+                            text = "Clean now",
+                            onClick = { viewModel.cleanupTempZipsNow() },
+                            testTag = "settings_cleanup_cache_button",
                         )
                     }
                     SettingRow(label = "Save media to gallery") {
@@ -279,6 +389,37 @@ fun SettingsScreen(
                             testTag = "settings_alias_button",
                         )
                     }
+                    SettingRow(label = "Shared LAN clipboard sync") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.sharedClipboardSync,
+                            onCheckedChange = { viewModel.updateSharedClipboard(it) },
+                            testTag = "settings_shared_clipboard_switch",
+                        )
+                    }
+                    SettingRow(label = "BLE discovery beacon") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.bleDiscoveryEnabled,
+                            onCheckedChange = { enabled ->
+                                if (!enabled) {
+                                    viewModel.updateBleDiscovery(false)
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    val perms = arrayOf(
+                                        Manifest.permission.BLUETOOTH_SCAN,
+                                        Manifest.permission.BLUETOOTH_ADVERTISE,
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                    )
+                                    val missing = perms.any {
+                                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                                    }
+                                    if (missing) blePermissionLauncher.launch(perms)
+                                    else viewModel.updateBleDiscovery(true)
+                                } else {
+                                    viewModel.updateBleDiscovery(true)
+                                }
+                            },
+                            testTag = "settings_ble_beacon_switch",
+                        )
+                    }
                     AnimatedVisibility(visible = settings.advancedSettingsVisible) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SettingRow(label = "Device type") {
@@ -333,6 +474,13 @@ fun SettingsScreen(
             // Other group
             item(key = "other") {
                 SettingsGroupCard(title = "Other") {
+                    SettingRow(label = "Encrypted Vault") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenVault,
+                            testTag = "settings_open_vault_button",
+                        )
+                    }
                     SettingRow(label = "About kiraDrop") {
                         PillValueButton(text = "Open", onClick = { showAboutDialog = true })
                     }

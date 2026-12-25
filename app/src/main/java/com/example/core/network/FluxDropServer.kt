@@ -62,6 +62,10 @@ class FluxDropServer(
     private val onIncomingPrompt: () -> Unit,
     private val onTransferUpdate: (ActiveTransfer) -> Unit,
     private val onTransferCompleted: (ActiveTransfer, String?) -> Unit,
+    private val onMeshChatPacket: (String, String) -> Unit = { _, _ -> },
+    private val isTrustedAutoAccept: (String) -> Boolean = { false },
+    private val isTrustedPeer: (String) -> Boolean = { false },
+    private val meshPublicKeyProvider: () -> String = { "" },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
@@ -233,6 +237,11 @@ class FluxDropServer(
                         }
                         sendResponse(out, 200, "OK", "application/json", arr.toString().toByteArray(Charsets.UTF_8))
                     }
+                    method == "POST" && path == FluxProtocol.PATH_MESH_CHAT -> {
+                        val body = readBytes(input, contentLength).toString(Charsets.UTF_8)
+                        if (body.isNotBlank()) onMeshChatPacket(body, senderIp)
+                        sendResponse(out, 200, "OK", "application/json", """{"ok":true}""".toByteArray())
+                    }
                     method == "GET" && path == FluxProtocol.PATH_WEB_DOWNLOAD && currentSettings.webPortalEnabled -> {
                         val id = query["id"]
                         val item = sharedQueueProvider().firstOrNull { it.id == id }
@@ -240,6 +249,14 @@ class FluxDropServer(
                             sendResponse(out, 404, "Not Found", "text/plain", "File not found".toByteArray())
                         } else {
                             streamQueuedItem(out, item)
+                        }
+                    }
+                    method == "GET" && path == FluxProtocol.PATH_WEB_DOWNLOAD_ALL && currentSettings.webPortalEnabled -> {
+                        val items = sharedQueueProvider()
+                        if (items.isEmpty()) {
+                            sendResponse(out, 404, "Not Found", "text/plain", "No queued files".toByteArray())
+                        } else {
+                            streamQueuedItemsAsZip(out, items)
                         }
                     }
                     else -> sendResponse(out, 404, "Not Found", "application/json", """{"error":"Not found"}""".toByteArray())
@@ -258,6 +275,7 @@ class FluxDropServer(
             deviceType = s.deviceType,
             fingerprint = selfFingerprint,
             download = s.webPortalEnabled,
+            meshPubKey = meshPublicKeyProvider(),
         )
         sendResponse(out, 200, "OK", "application/json", json.toByteArray(Charsets.UTF_8))
     }
@@ -325,7 +343,12 @@ class FluxDropServer(
             )
         }
 
-        val accepted: Boolean = if (s.quickSave) {
+        val trustedFp = request.senderFingerprint
+        val autoAcceptByPeer = trustedFp.isNotBlank() && (
+            isTrustedAutoAccept(trustedFp) ||
+                (s.quickSaveFavourites && isTrustedPeer(trustedFp))
+            )
+        val accepted: Boolean = if (s.quickSave || autoAcceptByPeer) {
             true
         } else {
             val deferred = CompletableDeferred<Boolean>()
@@ -425,6 +448,7 @@ class FluxDropServer(
                     offset = offset,
                     chunkLength = contentLength,
                     totalSize = totalSize,
+                    customTreeUri = currentSettings.customDestinationUri,
                 ) { totalWritten ->
                     val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
                     current = current.copy(
@@ -467,6 +491,7 @@ class FluxDropServer(
                 mimeType = meta.mimeType,
                 inputStream = input,
                 expectedBytes = if (contentLength > 0) contentLength else meta.size,
+                customTreeUri = currentSettings.customDestinationUri,
             ) { written ->
                 val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
                 current = current.copy(
@@ -526,6 +551,46 @@ class FluxDropServer(
             stream.copyTo(out, 64 * 1024)
             out.flush()
         }
+    }
+
+    private fun streamQueuedItemsAsZip(out: OutputStream, items: List<QueuedItem>) {
+        val headers = buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            append("Content-Type: application/zip\r\n")
+            append("Content-Disposition: attachment; filename=\"kiraDrop_bundle.zip\"\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        out.write(headers.toByteArray(Charsets.UTF_8))
+        val usedNames = mutableSetOf<String>()
+        java.util.zip.ZipOutputStream(out).use { zos ->
+            items.forEach { item ->
+                runCatching {
+                    val baseName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "file" }
+                    var entryName = baseName
+                    var suffix = 1
+                    while (!usedNames.add(entryName)) {
+                        val stem = baseName.substringBeforeLast('.')
+                        val ext = baseName.substringAfterLast('.', "")
+                        entryName = if (ext.isNotEmpty()) "${stem}_$suffix.$ext" else "${baseName}_$suffix"
+                        suffix++
+                    }
+                    zos.putNextEntry(java.util.zip.ZipEntry(entryName))
+                    if (item.kind == QueuedItemKind.TEXT) {
+                        zos.write(item.textPayload.orEmpty().toByteArray(Charsets.UTF_8))
+                    } else {
+                        val uri = item.uriString?.let(Uri::parse)
+                        if (uri != null) {
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                stream.copyTo(zos, 32 * 1024)
+                            }
+                        }
+                    }
+                    zos.closeEntry()
+                }
+            }
+            zos.finish()
+        }
+        out.flush()
     }
 
     private fun sendResponse(

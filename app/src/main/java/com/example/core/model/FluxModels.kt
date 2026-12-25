@@ -25,6 +25,56 @@ enum class SendMode(val label: String) {
     VIA_LINK("Send via link"),
 }
 
+enum class AppLanguage(val code: String, val label: String) {
+    SYSTEM("system", "System"),
+    ENGLISH("en", "English"),
+    HINDI("hi", "हिन्दी"),
+    SPANISH("es", "Español"),
+    FRENCH("fr", "Français"),
+    GERMAN("de", "Deutsch"),
+}
+
+enum class ReceiveChime(val label: String) {
+    CRYSTAL("Crystal"),
+    PULSE("Pulse"),
+    SOFT_BELL("Soft Bell"),
+    RETRO_PING("Retro Ping"),
+    SILENT("Silent"),
+}
+
+enum class VisibilityTimerOption(val minutes: Int, val label: String) {
+    ALWAYS(0, "Always on"),
+    FIVE_MIN(5, "5 min"),
+    TEN_MIN(10, "10 min"),
+    THIRTY_MIN(30, "30 min"),
+}
+
+enum class EphemeralTimer(val seconds: Long, val label: String) {
+    OFF(0L, "Off"),
+    ONE_HOUR(3600L, "1 hour"),
+    ONE_DAY(86400L, "24 hours"),
+    BURN_AFTER_READ(-1L, "Burn"),
+}
+
+data class MeshChatMessage(
+    val msgId: String,
+    val senderAlias: String,
+    val senderFingerprint: String,
+    val senderIp: String,
+    val text: String,
+    val timestampMs: Long,
+    val hopCount: Int = 0,
+    val isOutgoing: Boolean = false,
+    val targetFingerprint: String = "", // empty = all-mesh broadcast
+    val isEncrypted: Boolean = false,
+    val isPending: Boolean = false,
+    val attachmentType: String = "", // "", "VOICE", "IMAGE"
+    val attachmentPath: String = "",
+    val attachmentDurationSec: Int = 0,
+    val expiresAtMs: Long = 0L,
+    val burnAfterRead: Boolean = false,
+)
+
 data class FluxSettings(
     val deviceAlias: String = "Pulse Node",
     val deviceType: DevicePlatform = DevicePlatform.MOBILE,
@@ -36,6 +86,7 @@ data class FluxSettings(
     val requirePin: Boolean = false,
     val receivePin: String = "",
     val destinationLabel: String = "(Downloads)",
+    val customDestinationUri: String = "",
     val saveMediaToGallery: Boolean = true,
     val autoFinish: Boolean = false,
     val saveToHistory: Boolean = true,
@@ -52,6 +103,14 @@ data class FluxSettings(
     val themePreference: ThemePreference = ThemePreference.DARK,
     val accentPalette: AccentPalette = AccentPalette.AMBER,
     val sendMode: SendMode = SendMode.SINGLE,
+    val language: AppLanguage = AppLanguage.SYSTEM,
+    val receiveChime: ReceiveChime = ReceiveChime.CRYSTAL,
+    val visibilityTimerMinutes: Int = 0,
+    val autoCleanupTempZips: Boolean = true,
+    val sharedClipboardSync: Boolean = false,
+    val bleDiscoveryEnabled: Boolean = false,
+    val vaultPinHash: String = "",
+    val vaultPinSalt: String = "",
     val onboardingCompleted: Boolean = false,
 ) {
     val shortTag: String
@@ -72,6 +131,8 @@ data class PeerDevice(
     val lastSeenMs: Long = System.currentTimeMillis(),
     val isTrusted: Boolean = false,
     val supportsDownload: Boolean = false,
+    val meshPublicKey: String = "",
+    val latencyMs: Int = -1,
 ) {
     val baseUrl: String get() = "$protocol://$ip:$port"
     val shortTag: String

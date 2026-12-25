@@ -4,7 +4,13 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.example.core.files.HistoryCodec
+import com.example.core.protocol.PairingLinkParser
+import com.example.core.security.MeshCrypto
+import com.example.data.TransferRecordEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +28,7 @@ class ExampleRobolectricTest {
     @Test
     fun `destinations list has no nulls`() {
         val routes = FluxDestination.all.map { it.route }
-        assertEquals(listOf("receive", "send", "settings"), routes)
+        assertEquals(listOf("receive", "send", "mesh", "settings"), routes)
         assertTrue(routes.all { it.isNotBlank() })
     }
 
@@ -31,7 +37,6 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("launch_splash_screen").performClick()
         composeTestRule.waitForIdle()
-        // Wait briefly for DataStore to finish loading settings
         val hasOnboarding = composeTestRule.onAllNodesWithTag("onboarding_screen").fetchSemanticsNodes().isNotEmpty()
         val hasNav = composeTestRule.onAllNodesWithTag("nav_receive").fetchSemanticsNodes().isNotEmpty()
         val stillSplash = composeTestRule.onAllNodesWithTag("launch_splash_screen").fetchSemanticsNodes().isNotEmpty()
@@ -67,4 +72,100 @@ class ExampleRobolectricTest {
         com.example.core.service.TransferController.resetForNewTransfer(id)
         assertTrue(!com.example.core.service.TransferController.isCancelled(id))
     }
+
+    @Test
+    fun `pairing link parser and history json codec round trip`() {
+        val parsed = PairingLinkParser.parse("kiradrop://pair?url=https://192.168.43.1:53317&fp=abc123&alias=Pixel+9")
+        assertNotNull(parsed)
+        assertEquals("192.168.43.1", parsed?.host)
+        assertEquals(53317, parsed?.port)
+        assertEquals("https", parsed?.protocol)
+        assertEquals("abc123", parsed?.fingerprint)
+        assertEquals("Pixel 9", parsed?.alias)
+
+        val records = listOf(
+            TransferRecordEntity(
+                fileName = "demo.pdf",
+                mimeType = "application/pdf",
+                sizeBytes = 2048L,
+                direction = "SEND",
+                status = "COMPLETED",
+                peerAlias = "Laptop",
+                peerPlatform = "Windows / macOS",
+                peerIp = "192.168.1.50",
+            )
+        )
+        val json = HistoryCodec.encodeToJson(records)
+        val decoded = HistoryCodec.decodeFromJson(json)
+        assertEquals(1, decoded.size)
+        assertEquals("demo.pdf", decoded.first().fileName)
+        assertEquals("SEND", decoded.first().direction)
+    }
+
+    @Test
+    fun `mesh crypto ECDH P-256 AES-256-GCM encrypts and rejects wrong key`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sender = MeshCrypto(context)
+        val recipientKpg = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }
+        val recipientKp = recipientKpg.generateKeyPair()
+        val wrongKp = recipientKpg.generateKeyPair()
+
+        val recipientPubB64 = android.util.Base64.encodeToString(recipientKp.public.encoded, android.util.Base64.NO_WRAP)
+        val wrongPubB64 = android.util.Base64.encodeToString(wrongKp.public.encoded, android.util.Base64.NO_WRAP)
+
+        val secretMsg = "Hello encrypted kiraDrop mesh!"
+        val encrypted = sender.encryptForPeer(secretMsg, recipientPubB64)
+        assertNotNull(encrypted)
+
+        // Derive the exact same shared secret from the recipient's private key and sender's public key
+        val peerAgreement = javax.crypto.KeyAgreement.getInstance("ECDH")
+        peerAgreement.init(recipientKp.private)
+        peerAgreement.doPhase(sender.keyPair.public, true)
+        val shared = peerAgreement.generateSecret()
+        val aesKey = javax.crypto.spec.SecretKeySpec(
+            java.security.MessageDigest.getInstance("SHA-256").digest(shared + "kiradrop-mesh-e2e-v1".toByteArray()),
+            "AES",
+        )
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        val iv = android.util.Base64.decode(encrypted!!.ivB64, android.util.Base64.NO_WRAP)
+        val ct = android.util.Base64.decode(encrypted.ciphertextB64, android.util.Base64.NO_WRAP)
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, aesKey, javax.crypto.spec.GCMParameterSpec(128, iv))
+        val plaintext = String(cipher.doFinal(ct), Charsets.UTF_8)
+        assertEquals(secretMsg, plaintext)
+
+        // Decrypting with the wrong peer public key must fail cleanly (return null)
+        val failed = sender.decryptFromPeer(encrypted.ciphertextB64, encrypted.ivB64, wrongPubB64)
+        assertNull(failed)
+    }
+
+    @Test
+    fun `safety number is symmetric and encrypted vault round trips cleanly`() {
+        val kpg = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }
+        val pubA = android.util.Base64.encodeToString(kpg.generateKeyPair().public.encoded, android.util.Base64.NO_WRAP)
+        val pubB = android.util.Base64.encodeToString(kpg.generateKeyPair().public.encoded, android.util.Base64.NO_WRAP)
+        val snAB = MeshCrypto.computeSafetyNumber(pubA, pubB)
+        val snBA = MeshCrypto.computeSafetyNumber(pubB, pubA)
+        assertEquals(snAB, snBA)
+        assertEquals(60, snAB.replace(" ", "").length)
+        assertEquals(12, snAB.split(" ").size)
+
+        val (hash, salt) = com.example.core.security.EncryptedVaultManager.hashPin("4829")
+        assertTrue(com.example.core.security.EncryptedVaultManager.verifyPin("4829", hash, salt))
+        assertTrue(!com.example.core.security.EncryptedVaultManager.verifyPin("1234", hash, salt))
+
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vault = com.example.core.security.EncryptedVaultManager(context)
+        val secretBytes = "Top secret kiraDrop vault document".toByteArray(Charsets.UTF_8)
+        val saved = vault.encryptAndSave("secret.txt", "text/plain", secretBytes.size.toLong(), secretBytes.inputStream())
+        assertNotNull(saved)
+        val decrypted = vault.decryptBytes(saved!!.id)
+        assertEquals("Top secret kiraDrop vault document", decrypted?.toString(Charsets.UTF_8))
+        vault.deleteItem(saved.id)
+        assertNull(vault.decryptBytes(saved.id))
+    }
 }
+

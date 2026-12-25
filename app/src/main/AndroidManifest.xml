@@ -14,6 +14,23 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Optional transfer status notifications (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional Bluetooth LE discovery beacons (no location permission needed on Android 12+) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Optional voice walkie-talkie notes in offline mesh chat (requested at runtime) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Optional Wi-Fi Direct group negotiation (no location needed on Android 13+) -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
 
     <application
         android:allowBackup="true"
@@ -50,6 +67,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+
+            <!-- Instant deep-link pairing from camera-scanned kiradrop://pair QR codes -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="pair"
+                    android:scheme="kiradrop" />
+            </intent-filter>
         </activity>
 
         <!-- Keeps large local transfers active when switching apps or locking screen -->
@@ -69,6 +96,20 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Home-screen widget for 1-tap Receive toggle & quick open -->
+        <receiver
+            android:name=".core.service.ReceiveWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.emptysol.kiradrop.ACTION_WIDGET_TOGGLE_RECEIVE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/kiradrop_widget_info" />
+        </receiver>
 
         <!-- Secure sharing of saved & generated files with external apps / Quick Share -->
         <provider

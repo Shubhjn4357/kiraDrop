@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +26,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,6 +87,14 @@ fun HistoryScreen(
     var filter by remember { mutableStateOf(HistoryFilter.ALL) }
     val timeFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) viewModel.exportHistoryJson(uri) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) viewModel.importHistoryJson(uri) }
+
     val filtered = remember(records, query, filter) {
         records.filter { rec ->
             val matchFilter = when (filter) {
@@ -119,9 +131,17 @@ fun HistoryScreen(
                         }
                         Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp))
                     }
-                    if (records.isNotEmpty()) {
-                        TextButton(onClick = { viewModel.clearHistory() }, modifier = Modifier.testTag("clear_history_button")) {
-                            Text("Clear")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.testTag("import_history_button")) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Import history JSON")
+                        }
+                        if (records.isNotEmpty()) {
+                            IconButton(onClick = { exportLauncher.launch("kiradrop_history.json") }, modifier = Modifier.testTag("export_history_button")) {
+                                Icon(Icons.Rounded.Upload, contentDescription = "Export history JSON")
+                            }
+                            TextButton(onClick = { viewModel.clearHistory() }, modifier = Modifier.testTag("clear_history_button")) {
+                                Text("Clear")
+                            }
                         }
                     }
                 }

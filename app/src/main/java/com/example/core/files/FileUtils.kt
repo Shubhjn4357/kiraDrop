@@ -81,12 +81,29 @@ object FileUtils {
         }
     }
 
+    fun cleanupTempZips(context: Context): Long {
+        var freed = 0L
+        listOf("folder_zips", "partial_uploads").forEach { name ->
+            val dir = File(context.cacheDir, name)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        val len = file.length()
+                        if (file.delete()) freed += len
+                    }
+                }
+            }
+        }
+        return freed
+    }
+
     fun saveIncomingStream(
         context: Context,
         fileName: String,
         mimeType: String,
         inputStream: InputStream,
         expectedBytes: Long,
+        customTreeUri: String = "",
         onProgress: (Long) -> Unit,
     ): SavedFileResult {
         val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "kiradrop_${System.currentTimeMillis()}" }
@@ -115,6 +132,32 @@ object FileUtils {
             }
             out.flush()
             onProgress(total)
+        }
+
+        // Try user-chosen persistable SAF folder first
+        if (customTreeUri.isNotBlank()) {
+            val safSaved = runCatching {
+                val tree = Uri.parse(customTreeUri)
+                val parentId = android.provider.DocumentsContract.getTreeDocumentId(tree)
+                val parentDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
+                val docUri = android.provider.DocumentsContract.createDocument(
+                    context.contentResolver,
+                    parentDoc,
+                    mimeType.ifBlank { "application/octet-stream" },
+                    safeName,
+                ) ?: return@runCatching null
+                context.contentResolver.openOutputStream(docUri)?.use { out -> copyWithProgress(out) }
+                    ?: run {
+                        android.provider.DocumentsContract.deleteDocument(context.contentResolver, docUri)
+                        return@runCatching null
+                    }
+                docUri.toString()
+            }.getOrNull()
+            if (safSaved != null) {
+                val shaHex = md.digest().joinToString("") { "%02x".format(it) }
+                return SavedFileResult(uriString = safSaved, sha256 = shaHex, bytesWritten = total)
+            }
+            // Fall through to standard Downloads/kiraDrop if SAF permission expired or disk unavailable
         }
 
         val savedUri: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -170,6 +213,7 @@ object FileUtils {
         offset: Long,
         chunkLength: Long,
         totalSize: Long,
+        customTreeUri: String = "",
         onProgress: (Long) -> Unit,
     ): ChunkResult {
         val stagingDir = File(context.cacheDir, "partial_uploads").apply { mkdirs() }
@@ -192,7 +236,7 @@ object FileUtils {
         val receivedSoFar = maxOf(partFile.length(), offset + written)
         return if (totalSize > 0L && receivedSoFar >= totalSize) {
             val saved = java.io.FileInputStream(partFile).use { fis ->
-                saveIncomingStream(context, fileName, mimeType, fis, totalSize) { }
+                saveIncomingStream(context, fileName, mimeType, fis, totalSize, customTreeUri) { }
             }
             partFile.delete()
             ChunkResult(totalReceived = totalSize, finalized = saved)

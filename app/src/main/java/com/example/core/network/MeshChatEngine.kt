@@ -117,8 +117,10 @@ class MeshChatEngine(
         attachmentDurationSec: Int = 0,
         expiresInSec: Long = 0L,
         burnAfterRead: Boolean = false,
+        channelName: String = "",
     ): MeshChatMessage {
         val cleanText = text.trim().take(1500)
+        val cleanChannel = channelName.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(24)
         val peers = peersProvider()
         val targetPeer = if (targetFingerprint.isNotBlank()) {
             peers.firstOrNull { it.fingerprint == targetFingerprint }
@@ -160,6 +162,7 @@ class MeshChatEngine(
             attachmentDurationSec = attachmentDurationSec,
             expiresAtMs = expiresAtMs,
             burnAfterRead = burnAfterRead,
+            channelName = cleanChannel,
         )
         markSeen(msg.msgId)
         val payload = encodePacket(
@@ -383,6 +386,7 @@ class MeshChatEngine(
                             attachmentDurationSec = attDur,
                             expiresAtMs = expiresAtMs,
                             burnAfterRead = burnAfterRead,
+                            channelName = obj.optString("channel", "").trim().lowercase().take(24),
                         )
                     )
                     // Send delivery/read ack back to sender
@@ -442,6 +446,7 @@ class MeshChatEngine(
         put("ttl", ttl)
         put("hopCount", msg.hopCount)
         put("targetFingerprint", msg.targetFingerprint)
+        if (msg.channelName.isNotBlank()) put("channel", msg.channelName)
         if (expiresInSec > 0L) put("expiresInSec", expiresInSec)
         if (msg.burnAfterRead) put("burnAfterRead", true)
         if (encrypted != null) {

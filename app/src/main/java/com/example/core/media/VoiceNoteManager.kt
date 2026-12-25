@@ -143,6 +143,31 @@ class VoiceNoteManager(private val context: Context) {
         }
     }
 
+    fun sampleAmplitude(): Float {
+        if (!_isRecording.value) return 0f
+        return runCatching {
+            val raw = recorder?.maxAmplitude ?: 0
+            (raw / 28_000f).coerceIn(0.08f, 1f)
+        }.getOrDefault(0.15f)
+    }
+
+    fun samplePlaybackProgress(): Float {
+        val p = player ?: return 0f
+        return runCatching {
+            if (!p.isPlaying) return@runCatching 0f
+            val dur = p.duration.coerceAtLeast(1)
+            (p.currentPosition.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+        }.getOrDefault(0f)
+    }
+
+    fun seekTo(fraction: Float) {
+        val p = player ?: return
+        runCatching {
+            val target = (p.duration * fraction.coerceIn(0f, 1f)).toInt()
+            p.seekTo(target)
+        }
+    }
+
     fun stopPlayback() {
         runCatching {
             player?.stop()

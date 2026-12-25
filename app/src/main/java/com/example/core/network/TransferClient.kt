@@ -126,6 +126,7 @@ class TransferClient(private val context: Context) {
                             item = item,
                             sessionId = sessionId,
                             token = token,
+                            bandwidthCapMbps = settings.bandwidthCapMbps,
                             onTransferUpdate = onTransferUpdate,
                             onTransferFinished = onTransferFinished,
                         )
@@ -145,6 +146,7 @@ class TransferClient(private val context: Context) {
         item: QueuedItem,
         sessionId: String,
         token: String,
+        bandwidthCapMbps: Int,
         onTransferUpdate: (ActiveTransfer) -> Unit,
         onTransferFinished: (ActiveTransfer) -> Unit,
     ): Boolean {
@@ -185,6 +187,7 @@ class TransferClient(private val context: Context) {
                 chunkSize = chunkSize,
                 transferId = transferId,
                 startMs = startMs,
+                bandwidthCapMbps = bandwidthCapMbps,
                 initialActive = active,
                 onTransferUpdate = onTransferUpdate,
                 onTransferFinished = onTransferFinished,
@@ -218,6 +221,7 @@ class TransferClient(private val context: Context) {
                             if (read == -1) break
                             sink.write(buffer, 0, read)
                             sent += read
+                            throttleForBandwidthCap(sent, startMs, bandwidthCapMbps)
                             val now = System.currentTimeMillis()
                             if (now - lastEmit > 120L) {
                                 val elapsed = ((now - startMs).coerceAtLeast(100L)) / 1000.0
@@ -279,6 +283,7 @@ class TransferClient(private val context: Context) {
         chunkSize: Long,
         transferId: String,
         startMs: Long,
+        bandwidthCapMbps: Int,
         initialActive: ActiveTransfer,
         onTransferUpdate: (ActiveTransfer) -> Unit,
         onTransferFinished: (ActiveTransfer) -> Unit,
@@ -309,6 +314,7 @@ class TransferClient(private val context: Context) {
                     filled += r
                 }
                 if (filled <= 0) break
+                throttleForBandwidthCap(offset + filled, startMs, bandwidthCapMbps)
 
                 val chunkUrl = "$baseUploadUrl&offset=$offset&totalSize=$totalSize&chunked=1"
                 val chunkBody = chunkBuf.toRequestBody(item.mimeType.toMediaType(), 0, filled)
@@ -363,5 +369,16 @@ class TransferClient(private val context: Context) {
             ),
         )
         return true
+    }
+
+    private fun throttleForBandwidthCap(bytesSent: Long, startMs: Long, capMbps: Int) {
+        if (capMbps <= 0 || bytesSent <= 0L) return
+        val bytesPerSec = capMbps.toLong() * 1024L * 1024L
+        val expectedElapsedMs = (bytesSent * 1000L) / bytesPerSec
+        val actualElapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        val sleepMs = (expectedElapsedMs - actualElapsedMs).coerceAtMost(500L)
+        if (sleepMs > 8L) {
+            runCatching { Thread.sleep(sleepMs) }
+        }
     }
 }

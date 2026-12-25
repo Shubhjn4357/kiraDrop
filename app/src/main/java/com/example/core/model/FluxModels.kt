@@ -62,6 +62,101 @@ enum class VaultBackupSchedule(val intervalHours: Long, val label: String) {
     WEEKLY(168L, "Weekly"),
 }
 
+enum class DuplicateFileAction(val label: String) {
+    KEEP_BOTH("Keep both"),
+    SKIP("Skip duplicates"),
+    REPLACE("Replace older"),
+}
+
+enum class BandwidthCapOption(val mbps: Int, val label: String) {
+    UNLIMITED(0, "Unlimited"),
+    MB_5(5, "5 MB/s"),
+    MB_15(15, "15 MB/s"),
+    MB_40(40, "40 MB/s"),
+}
+
+enum class HistoryRetentionOption(val days: Int, val label: String) {
+    NEVER(0, "Keep forever"),
+    DAYS_7(7, "7 days"),
+    DAYS_30(30, "30 days"),
+    DAYS_90(90, "90 days"),
+}
+
+enum class AppLockTimeoutOption(val seconds: Int, val label: String) {
+    IMMEDIATE(0, "Immediately"),
+    SEC_30(30, "30 sec"),
+    MIN_1(60, "1 min"),
+    MIN_5(300, "5 min"),
+}
+
+enum class AutoSortMode(val label: String) {
+    OFF("Single folder"),
+    BY_TYPE("By file type"),
+    BY_SENDER("By sender"),
+}
+
+enum class SoundTheme(val label: String) {
+    CLASSIC("Classic"),
+    SOFT("Soft"),
+    SCI_FI("Sci-Fi"),
+    RETRO("Retro"),
+}
+
+enum class SplitChunkOption(val sizeMb: Int, val label: String) {
+    OFF(0, "Off"),
+    MB_25(25, "25 MB parts"),
+    MB_50(50, "50 MB parts"),
+    MB_100(100, "100 MB parts"),
+    MB_250(250, "250 MB parts"),
+}
+
+data class QuickSnippet(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val body: String,
+)
+
+data class PeerCustomLabel(
+    val nickname: String = "",
+    val emoji: String = "",
+    val pinned: Boolean = false,
+    val autoAcceptOverride: Boolean? = null,
+    val bypassQuietHours: Boolean = false,
+)
+
+data class ScheduledDrop(
+    val id: String = UUID.randomUUID().toString(),
+    val peerFingerprint: String,
+    val peerAlias: String,
+    val peerIp: String,
+    val peerPort: Int = 53317,
+    val items: List<QueuedItem>,
+    val triggerAtMs: Long = 0L,
+    val sendWhenOnline: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+data class ExpiringShareLink(
+    val token: String,
+    val label: String,
+    val items: List<QueuedItem>,
+    val maxDownloads: Int = 1, // 0 = unlimited
+    val downloadsUsed: Int = 0,
+    val expiresAtMs: Long,
+    val createdAtMs: Long = System.currentTimeMillis(),
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs >= expiresAtMs || (maxDownloads > 0 && downloadsUsed >= maxDownloads)
+}
+
+data class FailedTransferBatch(
+    val id: String = UUID.randomUUID().toString(),
+    val peer: PeerDevice,
+    val items: List<QueuedItem>,
+    val errorMessage: String,
+    val failedAtMs: Long = System.currentTimeMillis(),
+)
+
 data class MeshChatMessage(
     val msgId: String,
     val senderAlias: String,
@@ -79,6 +174,7 @@ data class MeshChatMessage(
     val attachmentDurationSec: Int = 0,
     val expiresAtMs: Long = 0L,
     val burnAfterRead: Boolean = false,
+    val channelName: String = "",
 )
 
 data class FluxSettings(
@@ -122,10 +218,53 @@ data class FluxSettings(
     val vaultBackupTargetAlias: String = "",
     val vaultBackupTargetUrl: String = "",
     val vaultBackupLastMs: Long = 0L,
+    val duplicateGuardAction: DuplicateFileAction = DuplicateFileAction.KEEP_BOTH,
+    val bandwidthCapMbps: Int = 0,
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStartHour: Int = 22,
+    val quietHoursEndHour: Int = 7,
+    val historyRetentionDays: Int = 0,
+    val sharedFolderEnabled: Boolean = false,
+    val sharedFolderUri: String = "",
+    val sharedFolderLabel: String = "",
+    val vaultBiometricEnabled: Boolean = false,
+    val peerCustomLabelsJson: String = "{}",
+    val appLockEnabled: Boolean = false,
+    val appLockPinHash: String = "",
+    val appLockPinSalt: String = "",
+    val appLockBiometricEnabled: Boolean = true,
+    val appLockTimeoutSeconds: Int = 0,
+    val scheduledDropsJson: String = "[]",
+    val pinnedMeshMsgIdsJson: String = "[]",
+    val autoSortMode: AutoSortMode = AutoSortMode.OFF,
+    val savedSnippetsJson: String = "[]",
+    val selfDestructTargetsJson: String = "{}",
+    val soundTheme: SoundTheme = SoundTheme.CLASSIC,
+    val splitChunkMb: Int = 0,
+    val watchFolderEnabled: Boolean = false,
+    val watchFolderUri: String = "",
+    val watchFolderLabel: String = "",
+    val watchFolderTargetFp: String = "",
+    val watchFolderTargetAlias: String = "",
+    val watchFolderTargetIp: String = "",
+    val watchFolderTargetPort: Int = 53317,
+    val watchFolderSeenJson: String = "[]",
+    val walkieAutoPlay: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
     val shortTag: String
         get() = "#${(deviceAlias.hashCode().let { if (it < 0) -it else it } % 9) + 1}"
+
+    fun isInQuietHours(currentHour24: Int): Boolean {
+        if (!quietHoursEnabled) return false
+        val start = quietHoursStartHour.coerceIn(0, 23)
+        val end = quietHoursEndHour.coerceIn(0, 23)
+        return if (start <= end) {
+            currentHour24 in start until end
+        } else {
+            currentHour24 >= start || currentHour24 < end
+        }
+    }
 }
 
 data class PeerDevice(

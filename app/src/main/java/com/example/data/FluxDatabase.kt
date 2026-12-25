@@ -67,6 +67,7 @@ data class MeshMessageEntity(
     val isEdited: Boolean = false,
     val isPinned: Boolean = false,
     val isRead: Boolean = false,
+    val channelName: String = "",
 )
 
 @Entity(tableName = "pending_mesh_queue")
@@ -85,6 +86,21 @@ data class PeerPreferenceEntity(
     val chimeName: String = "", // empty = global default ReceiveChime
 )
 
+@Entity(tableName = "mesh_channels")
+data class MeshChannelEntity(
+    @PrimaryKey val name: String,
+    val isMuted: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "clipboard_history")
+data class ClipboardSnippetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val senderAlias: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 @Dao
 interface TransferHistoryDao {
     @Query("SELECT * FROM transfer_history ORDER BY timestampMs DESC")
@@ -92,6 +108,9 @@ interface TransferHistoryDao {
 
     @Query("SELECT * FROM transfer_history ORDER BY timestampMs DESC")
     suspend fun getAllSnapshot(): List<TransferRecordEntity>
+
+    @Query("SELECT * FROM transfer_history WHERE sha256 = :sha256 AND direction = 'RECEIVE' AND status = 'COMPLETED' ORDER BY timestampMs DESC LIMIT 1")
+    suspend fun findReceivedBySha256(sha256: String): TransferRecordEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: TransferRecordEntity): Long
@@ -101,6 +120,9 @@ interface TransferHistoryDao {
 
     @Query("DELETE FROM transfer_history WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM transfer_history WHERE timestampMs < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long): Int
 
     @Query("DELETE FROM transfer_history")
     suspend fun clearAll()
@@ -196,6 +218,36 @@ interface PeerPreferenceDao {
     suspend fun delete(fingerprint: String)
 }
 
+@Dao
+interface MeshChannelDao {
+    @Query("SELECT * FROM mesh_channels ORDER BY createdAtMs ASC")
+    fun observeAll(): Flow<List<MeshChannelEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(channel: MeshChannelEntity)
+
+    @Query("UPDATE mesh_channels SET isMuted = :muted WHERE name = :name")
+    suspend fun setMuted(name: String, muted: Boolean)
+
+    @Query("DELETE FROM mesh_channels WHERE name = :name")
+    suspend fun delete(name: String)
+}
+
+@Dao
+interface ClipboardHistoryDao {
+    @Query("SELECT * FROM clipboard_history ORDER BY timestampMs DESC LIMIT 100")
+    fun observeAll(): Flow<List<ClipboardSnippetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(snippet: ClipboardSnippetEntity)
+
+    @Query("DELETE FROM clipboard_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM clipboard_history")
+    suspend fun clearAll()
+}
+
 private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE trusted_peers ADD COLUMN autoAccept INTEGER NOT NULL DEFAULT 0")
@@ -276,6 +328,31 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+private val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN channelName TEXT NOT NULL DEFAULT ''")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS mesh_channels (
+                name TEXT NOT NULL PRIMARY KEY,
+                isMuted INTEGER NOT NULL DEFAULT 0,
+                createdAtMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS clipboard_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                text TEXT NOT NULL,
+                senderAlias TEXT NOT NULL,
+                timestampMs INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         TransferRecordEntity::class,
@@ -283,8 +360,10 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
         MeshMessageEntity::class,
         PendingMeshPacketEntity::class,
         PeerPreferenceEntity::class,
+        MeshChannelEntity::class,
+        ClipboardSnippetEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class FluxDatabase : RoomDatabase() {
@@ -293,6 +372,8 @@ abstract class FluxDatabase : RoomDatabase() {
     abstract fun meshMessageDao(): MeshMessageDao
     abstract fun pendingMeshQueueDao(): PendingMeshQueueDao
     abstract fun peerPreferenceDao(): PeerPreferenceDao
+    abstract fun meshChannelDao(): MeshChannelDao
+    abstract fun clipboardHistoryDao(): ClipboardHistoryDao
 
     companion object {
         @Volatile
@@ -311,6 +392,7 @@ abstract class FluxDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -325,9 +407,14 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
     val meshMessages: Flow<List<MeshMessageEntity>> = database.meshMessageDao().observeAll()
     val pendingMeshQueue: Flow<List<PendingMeshPacketEntity>> = database.pendingMeshQueueDao().observeAll()
     val peerPreferences: Flow<List<PeerPreferenceEntity>> = database.peerPreferenceDao().observeAll()
+    val meshChannels: Flow<List<MeshChannelEntity>> = database.meshChannelDao().observeAll()
+    val clipboardHistory: Flow<List<ClipboardSnippetEntity>> = database.clipboardHistoryDao().observeAll()
 
     suspend fun getHistorySnapshot(): List<TransferRecordEntity> =
         database.transferHistoryDao().getAllSnapshot()
+
+    suspend fun findDuplicateBySha256(sha256: String): TransferRecordEntity? =
+        if (sha256.isBlank()) null else database.transferHistoryDao().findReceivedBySha256(sha256)
 
     suspend fun recordTransfer(entity: TransferRecordEntity) {
         database.transferHistoryDao().insert(entity)
@@ -339,6 +426,12 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
 
     suspend fun deleteTransfer(id: Long) {
         database.transferHistoryDao().deleteById(id)
+    }
+
+    suspend fun purgeHistoryOlderThanDays(days: Int): Int {
+        if (days <= 0) return 0
+        val cutoff = System.currentTimeMillis() - days.toLong() * 86_400_000L
+        return database.transferHistoryDao().deleteOlderThan(cutoff)
     }
 
     suspend fun clearHistory() {
@@ -424,5 +517,35 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
 
     suspend fun deletePeerPreference(fingerprint: String) {
         database.peerPreferenceDao().delete(fingerprint)
+    }
+
+    suspend fun createMeshChannel(name: String) {
+        val clean = name.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+        if (clean.isNotEmpty()) database.meshChannelDao().insertIgnore(MeshChannelEntity(name = clean))
+    }
+
+    suspend fun setMeshChannelMuted(name: String, muted: Boolean) {
+        database.meshChannelDao().setMuted(name, muted)
+    }
+
+    suspend fun deleteMeshChannel(name: String) {
+        database.meshChannelDao().delete(name)
+    }
+
+    suspend fun addClipboardSnippet(text: String, senderAlias: String) {
+        val clean = text.trim().take(2000)
+        if (clean.isNotEmpty()) {
+            database.clipboardHistoryDao().insert(
+                ClipboardSnippetEntity(text = clean, senderAlias = senderAlias.ifBlank { "This device" })
+            )
+        }
+    }
+
+    suspend fun deleteClipboardSnippet(id: Long) {
+        database.clipboardHistoryDao().deleteById(id)
+    }
+
+    suspend fun clearClipboardHistory() {
+        database.clipboardHistoryDao().clearAll()
     }
 }

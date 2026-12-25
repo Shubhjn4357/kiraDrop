@@ -87,6 +87,14 @@ object WebDropHtml {
     <div id="sharedList" class="sub">Checking available files…</div>
     <a id="zipAllBtn" class="zip-btn" href="/api/fluxdrop/download-all">Download All as ZIP</a>
   </div>
+  <div id="folderCard" class="card" style="display:none">
+    <div class="shared-head">
+      <div style="font-weight:600;font-size:16px" id="folderTitle">Shared Folder</div>
+      <span id="folderCount" class="sub" style="margin-top:0"></span>
+    </div>
+    <input id="folderSearch" class="pin-input" type="search" placeholder="Search files in shared folder…" oninput="loadSharedFolder()" />
+    <div id="folderList" class="sub" style="margin-top:8px"></div>
+  </div>
   <div class="footer">kiraDrop · By @Shubhjn4357 · LocalSend v2 Compatible</div>
 <script>
 const picker = document.getElementById('picker');
@@ -192,7 +200,23 @@ async function loadShared() {
     host.innerHTML = items.map(f => '<div class="file-row"><span>' + esc(f.name) + '</span><a href="/api/fluxdrop/download?id=' + encodeURIComponent(f.id) + '">Download</a></div>').join('');
   } catch (_) {}
 }
-loadShared(); setInterval(loadShared, 5000);
+async function loadSharedFolder() {
+  try {
+    const q = encodeURIComponent((document.getElementById('folderSearch').value || '').trim());
+    const res = await fetch('/api/kiradrop/shared-folder' + (q ? '?q=' + q : ''));
+    const data = await res.json();
+    const card = document.getElementById('folderCard');
+    if (!data.enabled) { card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    document.getElementById('folderTitle').textContent = data.label || 'Shared Folder';
+    const files = data.files || [];
+    document.getElementById('folderCount').textContent = files.length + ' file(s)';
+    const host = document.getElementById('folderList');
+    if (!files.length) { host.textContent = 'No matching files.'; return; }
+    host.innerHTML = files.map(f => '<div class="file-row"><span>' + esc(f.name) + '</span><a href="/api/kiradrop/shared-folder/download?name=' + encodeURIComponent(f.name) + '">Download</a></div>').join('');
+  } catch (_) {}
+}
+loadShared(); loadSharedFolder(); setInterval(() => { loadShared(); loadSharedFolder(); }, 5000);
 </script>
 </body>
 </html>

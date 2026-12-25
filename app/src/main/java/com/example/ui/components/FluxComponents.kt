@@ -37,11 +37,11 @@ import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -53,6 +53,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -388,7 +391,7 @@ fun fileCategoryIcon(mimeType: String, fileName: String = ""): ImageVector {
         lower.startsWith("audio/") -> Icons.Outlined.AudioFile
         lower.contains("pdf") || lower.startsWith("text/") -> Icons.Outlined.Description
         lower.contains("zip") || ext in setOf("zip", "rar", "7z", "tar", "gz") -> Icons.Outlined.FolderZip
-        else -> Icons.Outlined.InsertDriveFile
+        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 }
 
@@ -479,6 +482,53 @@ fun FilePreviewDialog(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                val ext = target.title.substringAfterLast('.', "").lowercase()
+                val isPdf = target.mimeType.contains("pdf", ignoreCase = true) || ext == "pdf"
+                val isReadableText = target.mimeType.startsWith("text/", ignoreCase = true) ||
+                    ext in setOf("md", "csv", "txt", "json", "log", "xml", "yml", "yaml")
+
+                val pdfBitmap = remember(target.uriString, isPdf) {
+                    if (isPdf && target.uriString != null) {
+                        runCatching {
+                            val uri = android.net.Uri.parse(target.uriString)
+                            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                                android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                                    if (renderer.pageCount <= 0) null
+                                    else renderer.openPage(0).use { page ->
+                                        val w = page.width.coerceIn(300, 1200)
+                                        val h = (page.height.toFloat() / page.width.coerceAtLeast(1) * w).toInt().coerceIn(300, 1600)
+                                        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                                        bmp.eraseColor(android.graphics.Color.WHITE)
+                                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        bmp
+                                    }
+                                }
+                            }
+                        }.getOrNull()
+                    } else null
+                }
+
+                val loadedText = remember(target.uriString, target.textContent, isReadableText) {
+                    if (!target.textContent.isNullOrBlank()) target.textContent
+                    else if (isReadableText && target.uriString != null) {
+                        runCatching {
+                            context.contentResolver.openInputStream(android.net.Uri.parse(target.uriString))?.use { stream ->
+                                val buf = ByteArray(16 * 1024)
+                                val read = stream.read(buf)
+                                if (read > 0) String(buf, 0, read, Charsets.UTF_8) else ""
+                            }
+                        }.getOrNull()
+                    } else null
+                }
+
+                val isZip = target.mimeType.contains("zip", ignoreCase = true) || ext == "zip"
+                val zipEntries = remember(target.uriString, isZip) {
+                    if (isZip && target.uriString != null) {
+                        com.example.core.files.MediaAndArchiveTools.listZipEntries(context, target.uriString)
+                    } else emptyList()
+                }
+                var zipExtractStatus by remember(target.uriString) { mutableStateOf<String?>(null) }
+
                 when {
                     target.mimeType.startsWith("image/") && target.uriString != null -> {
                         AsyncImage(
@@ -492,17 +542,112 @@ fun FilePreviewDialog(
                             contentScale = ContentScale.Fit,
                         )
                     }
-                    !target.textContent.isNullOrBlank() -> {
+                    pdfBitmap != null -> {
+                        androidx.compose.foundation.Image(
+                            bitmap = pdfBitmap.asImageBitmap(),
+                            contentDescription = "PDF preview: ${target.title}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 360.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                    isZip && zipEntries.isNotEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Archive contents (${zipEntries.size}${if (zipEntries.size >= 80) "+" else ""})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                zipEntries.forEach { entry ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = entry.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        )
+                                        if (!entry.isDirectory && entry.sizeBytes > 0L) {
+                                            Text(
+                                                text = formatBytes(entry.sizeBytes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (target.uriString != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val res = com.example.core.files.MediaAndArchiveTools.extractZipToCache(
+                                            context = context,
+                                            uriString = target.uriString,
+                                            archiveTitle = target.title,
+                                        )
+                                        zipExtractStatus = res.fold(
+                                            onSuccess = { dir ->
+                                                val count = dir.walkTopDown().count { it.isFile }
+                                                "Extracted $count file(s) to app cache"
+                                            },
+                                            onFailure = { err -> "Extract failed: ${err.localizedMessage}" },
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("zip_extract_button"),
+                                ) {
+                                    Text("Extract Archive")
+                                }
+                            }
+                            zipExtractStatus?.let { status ->
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                    !loadedText.isNullOrBlank() -> {
+                        val isMono = ext in setOf("csv", "json", "xml", "yml", "yaml", "log")
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 120.dp, max = 300.dp)
+                                .heightIn(min = 120.dp, max = 320.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainer)
                                 .padding(14.dp)
                                 .verticalScroll(rememberScrollState()),
                         ) {
-                            Text(target.textContent, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = loadedText,
+                                style = if (isMono) {
+                                    MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    )
+                                } else {
+                                    MaterialTheme.typography.bodyMedium
+                                },
+                            )
                         }
                     }
                     else -> {
@@ -553,7 +698,7 @@ fun FilePreviewDialog(
                             onClick = { FileUtils.openWithOtherApp(context, target.uriString, target.mimeType) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Open")
                         }

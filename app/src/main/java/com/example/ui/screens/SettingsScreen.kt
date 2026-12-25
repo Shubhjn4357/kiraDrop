@@ -26,10 +26,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -62,8 +66,15 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.model.AccentPalette
 import com.example.core.model.AppLanguage
+import com.example.core.model.AppLockTimeoutOption
+import com.example.core.model.AutoSortMode
+import com.example.core.model.BandwidthCapOption
+import com.example.core.model.DuplicateFileAction
 import com.example.core.model.FluxSettings
+import com.example.core.model.HistoryRetentionOption
 import com.example.core.model.ReceiveChime
+import com.example.core.model.SoundTheme
+import com.example.core.model.SplitChunkOption
 import com.example.core.model.ThemePreference
 import com.example.core.model.VisibilityTimerOption
 import com.example.core.protocol.DevicePlatform
@@ -81,15 +92,24 @@ fun SettingsScreen(
     hasLocalNetworkPermission: Boolean = true,
     onRequestLocalNetwork: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onOpenStorageBackup: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
+    onOpenRadar: () -> Unit = {},
+    onOpenSpeedTest: () -> Unit = {},
+    onOpenNfcSend: () -> Unit = {},
+    peers: List<com.example.core.model.PeerDevice> = emptyList(),
 ) {
     var showAliasDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showAppLockPinDialog by remember { mutableStateOf(false) }
     var showPortDialog by remember { mutableStateOf(false) }
     var showMulticastDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var aliasDraft by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
     var pinDraft by remember(settings.receivePin) { mutableStateOf(settings.receivePin) }
+    var appLockPinDraft by remember { mutableStateOf("") }
     var portDraft by remember(settings.port) { mutableStateOf(settings.port.toString()) }
     var multicastDraft by remember(settings.multicastAddress) { mutableStateOf(settings.multicastAddress) }
 
@@ -100,6 +120,16 @@ fun SettingsScreen(
     var chimeMenuOpen by remember { mutableStateOf(false) }
     var timerMenuOpen by remember { mutableStateOf(false) }
     var typeMenuOpen by remember { mutableStateOf(false) }
+    var duplicateMenuOpen by remember { mutableStateOf(false) }
+    var bandwidthMenuOpen by remember { mutableStateOf(false) }
+    var quietStartMenuOpen by remember { mutableStateOf(false) }
+    var quietEndMenuOpen by remember { mutableStateOf(false) }
+    var retentionMenuOpen by remember { mutableStateOf(false) }
+    var appLockTimeoutMenuOpen by remember { mutableStateOf(false) }
+    var autoSortMenuOpen by remember { mutableStateOf(false) }
+    var soundThemeMenuOpen by remember { mutableStateOf(false) }
+    var splitMenuOpen by remember { mutableStateOf(false) }
+    var showWatchTargetDialog by remember { mutableStateOf(false) }
 
     val destinationPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -113,6 +143,42 @@ fun SettingsScreen(
             }
             val label = treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Custom folder" } ?: "Custom folder"
             viewModel.updateCustomDestination(treeUri.toString(), label)
+        }
+    }
+
+    val sharedFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val label = treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Shared folder" } ?: "Shared folder"
+            viewModel.updateSharedFolder(treeUri.toString(), label, enabled = true)
+        }
+    }
+
+    val watchFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val label = treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Watch folder" } ?: "Watch folder"
+            viewModel.updateWatchFolderConfig(
+                uri = treeUri.toString(),
+                label = label,
+                enabled = settings.watchFolderTargetIp.isNotBlank(),
+                targetPeer = null,
+            )
+            if (settings.watchFolderTargetIp.isBlank()) showWatchTargetDialog = true
         }
     }
 
@@ -234,6 +300,26 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingRow(label = "Sound theme") {
+                        Box {
+                            PillDropdownButton(
+                                text = settings.soundTheme.label,
+                                onClick = { soundThemeMenuOpen = true },
+                                testTag = "settings_sound_theme_dropdown",
+                            )
+                            DropdownMenu(expanded = soundThemeMenuOpen, onDismissRequest = { soundThemeMenuOpen = false }) {
+                                SoundTheme.entries.forEach { theme ->
+                                    DropdownMenuItem(
+                                        text = { Text(theme.label) },
+                                        onClick = {
+                                            viewModel.updateSoundTheme(theme)
+                                            soundThemeMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SettingRow(label = "Sound feedback") {
                         ReferenceCapsuleSwitch(
                             checked = settings.soundFeedbackEnabled,
@@ -310,6 +396,26 @@ fun SettingsScreen(
                             testTag = "settings_destination_button",
                         )
                     }
+                    SettingRow(label = "Auto-sort received files") {
+                        Box {
+                            PillDropdownButton(
+                                text = settings.autoSortMode.label,
+                                onClick = { autoSortMenuOpen = true },
+                                testTag = "settings_auto_sort_dropdown",
+                            )
+                            DropdownMenu(expanded = autoSortMenuOpen, onDismissRequest = { autoSortMenuOpen = false }) {
+                                AutoSortMode.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(mode.label) },
+                                        onClick = {
+                                            viewModel.updateAutoSortMode(mode)
+                                            autoSortMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SettingRow(label = "Auto-clean temp ZIPs") {
                         ReferenceCapsuleSwitch(
                             checked = settings.autoCleanupTempZips,
@@ -347,6 +453,157 @@ fun SettingsScreen(
                             onCheckedChange = { viewModel.updateVerifyChecksums(it) },
                         )
                     }
+                    SettingRow(label = "Duplicate file guard") {
+                        Box {
+                            PillDropdownButton(
+                                text = settings.duplicateGuardAction.label,
+                                onClick = { duplicateMenuOpen = true },
+                                testTag = "settings_duplicate_guard_dropdown",
+                            )
+                            DropdownMenu(expanded = duplicateMenuOpen, onDismissRequest = { duplicateMenuOpen = false }) {
+                                DuplicateFileAction.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            viewModel.updateDuplicateGuardAction(opt)
+                                            duplicateMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = "Transfer speed cap") {
+                        Box {
+                            val currentCap = BandwidthCapOption.entries.firstOrNull {
+                                it.mbps == settings.bandwidthCapMbps
+                            } ?: BandwidthCapOption.UNLIMITED
+                            PillDropdownButton(
+                                text = currentCap.label,
+                                onClick = { bandwidthMenuOpen = true },
+                                testTag = "settings_bandwidth_cap_dropdown",
+                            )
+                            DropdownMenu(expanded = bandwidthMenuOpen, onDismissRequest = { bandwidthMenuOpen = false }) {
+                                BandwidthCapOption.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            viewModel.updateBandwidthCapMbps(opt.mbps)
+                                            bandwidthMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = "Quiet hours") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.quietHoursEnabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateQuietHours(
+                                    enabled = enabled,
+                                    startHour = settings.quietHoursStartHour,
+                                    endHour = settings.quietHoursEndHour,
+                                )
+                            },
+                            testTag = "settings_quiet_hours_switch",
+                        )
+                    }
+                    if (settings.quietHoursEnabled) {
+                        val hourChoices = listOf(0, 1, 2, 5, 6, 7, 8, 9, 12, 18, 20, 21, 22, 23)
+                        SettingRow(label = "Quiet hours window") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box {
+                                    PillDropdownButton(
+                                        text = "%02d:00".format(settings.quietHoursStartHour),
+                                        onClick = { quietStartMenuOpen = true },
+                                        testTag = "settings_quiet_start_dropdown",
+                                    )
+                                    DropdownMenu(expanded = quietStartMenuOpen, onDismissRequest = { quietStartMenuOpen = false }) {
+                                        hourChoices.forEach { hr ->
+                                            DropdownMenuItem(
+                                                text = { Text("%02d:00".format(hr)) },
+                                                onClick = {
+                                                    viewModel.updateQuietHours(true, hr, settings.quietHoursEndHour)
+                                                    quietStartMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                Box {
+                                    PillDropdownButton(
+                                        text = "%02d:00".format(settings.quietHoursEndHour),
+                                        onClick = { quietEndMenuOpen = true },
+                                        testTag = "settings_quiet_end_dropdown",
+                                    )
+                                    DropdownMenu(expanded = quietEndMenuOpen, onDismissRequest = { quietEndMenuOpen = false }) {
+                                        hourChoices.forEach { hr ->
+                                            DropdownMenuItem(
+                                                text = { Text("%02d:00".format(hr)) },
+                                                onClick = {
+                                                    viewModel.updateQuietHours(true, settings.quietHoursStartHour, hr)
+                                                    quietEndMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = "Auto-delete old history") {
+                        Box {
+                            val currentRet = HistoryRetentionOption.entries.firstOrNull {
+                                it.days == settings.historyRetentionDays
+                            } ?: HistoryRetentionOption.NEVER
+                            PillDropdownButton(
+                                text = currentRet.label,
+                                onClick = { retentionMenuOpen = true },
+                                testTag = "settings_retention_dropdown",
+                            )
+                            DropdownMenu(expanded = retentionMenuOpen, onDismissRequest = { retentionMenuOpen = false }) {
+                                HistoryRetentionOption.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            viewModel.updateHistoryRetentionDays(opt.days)
+                                            retentionMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = "Share folder over LAN") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.sharedFolderEnabled && settings.sharedFolderUri.isNotBlank(),
+                            onCheckedChange = { enabled ->
+                                if (enabled && settings.sharedFolderUri.isBlank()) {
+                                    sharedFolderPicker.launch(null)
+                                } else {
+                                    viewModel.setSharedFolderEnabled(enabled)
+                                }
+                            },
+                            testTag = "settings_shared_folder_switch",
+                        )
+                    }
+                    SettingRow(label = "Shared folder") {
+                        PillValueButton(
+                            text = settings.sharedFolderLabel.ifBlank { "Choose folder" },
+                            onClick = { sharedFolderPicker.launch(null) },
+                            testTag = "settings_shared_folder_pick",
+                        )
+                    }
+                    if (settings.sharedFolderUri.isNotBlank()) {
+                        SettingRow(label = "Stop sharing folder") {
+                            PillValueButton(
+                                text = "Clear",
+                                onClick = { viewModel.updateSharedFolder("", "", enabled = false) },
+                                testTag = "settings_shared_folder_clear",
+                            )
+                        }
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         SettingRow(label = "Transfer notifications") {
                             PillValueButton(
@@ -378,6 +635,53 @@ fun SettingsScreen(
                         ReferenceCapsuleSwitch(
                             checked = settings.createChecksums,
                             onCheckedChange = { viewModel.updateCreateChecksums(it) },
+                        )
+                    }
+                    SettingRow(label = "Split large files") {
+                        Box {
+                            val currentOpt = SplitChunkOption.entries.firstOrNull { it.sizeMb == settings.splitChunkMb }
+                                ?: SplitChunkOption.OFF
+                            PillDropdownButton(
+                                text = currentOpt.label,
+                                onClick = { splitMenuOpen = true },
+                                testTag = "settings_split_chunk_dropdown",
+                            )
+                            DropdownMenu(expanded = splitMenuOpen, onDismissRequest = { splitMenuOpen = false }) {
+                                SplitChunkOption.entries.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            viewModel.updateSplitChunkMb(opt.sizeMb)
+                                            splitMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingRow(label = "Watch-folder auto-sync") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.watchFolderEnabled && settings.watchFolderUri.isNotBlank(),
+                            onCheckedChange = { enabled ->
+                                if (enabled && settings.watchFolderUri.isBlank()) watchFolderPicker.launch(null)
+                                else if (enabled && settings.watchFolderTargetIp.isBlank()) showWatchTargetDialog = true
+                                else viewModel.setWatchFolderEnabled(enabled)
+                            },
+                            testTag = "settings_watch_folder_switch",
+                        )
+                    }
+                    SettingRow(label = "Watched folder") {
+                        PillValueButton(
+                            text = settings.watchFolderLabel.ifBlank { "Choose folder" },
+                            onClick = { watchFolderPicker.launch(null) },
+                            testTag = "settings_watch_folder_pick",
+                        )
+                    }
+                    SettingRow(label = "Auto-sync target") {
+                        PillValueButton(
+                            text = settings.watchFolderTargetAlias.ifBlank { "Choose device" },
+                            onClick = { showWatchTargetDialog = true },
+                            testTag = "settings_watch_target_pick",
                         )
                     }
                 }
@@ -517,12 +821,106 @@ fun SettingsScreen(
             // Other group
             item(key = "other") {
                 SettingsGroupCard(title = "Other") {
+                    SettingRow(label = "Transfer Analytics") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenStats,
+                            testTag = "settings_open_stats_button",
+                        )
+                    }
+                    SettingRow(label = "Device Radar") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenRadar,
+                            testTag = "settings_open_radar_button",
+                        )
+                    }
+                    SettingRow(label = "LAN Speed Test") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenSpeedTest,
+                            testTag = "settings_open_speedtest_button",
+                        )
+                    }
+                    SettingRow(label = "NFC Tap-to-Send") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenNfcSend,
+                            testTag = "settings_open_nfc_send_button",
+                        )
+                    }
+                    SettingRow(label = "Storage & Backup") {
+                        PillValueButton(
+                            text = "Open",
+                            onClick = onOpenStorageBackup,
+                            testTag = "settings_open_storage_backup_button",
+                        )
+                    }
                     SettingRow(label = "Encrypted Vault") {
                         PillValueButton(
                             text = "Open",
                             onClick = onOpenVault,
                             testTag = "settings_open_vault_button",
                         )
+                    }
+                    SettingRow(label = "App Lock (on launch)") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.appLockEnabled && settings.appLockPinHash.isNotBlank(),
+                            onCheckedChange = { enabled ->
+                                if (enabled && settings.appLockPinHash.isBlank()) {
+                                    appLockPinDraft = ""
+                                    showAppLockPinDialog = true
+                                } else {
+                                    viewModel.updateAppLockEnabled(enabled)
+                                }
+                            },
+                            testTag = "settings_app_lock_switch",
+                        )
+                    }
+                    if (settings.appLockEnabled && settings.appLockPinHash.isNotBlank()) {
+                        SettingRow(label = "App Lock PIN") {
+                            PillValueButton(
+                                text = "Change",
+                                onClick = {
+                                    appLockPinDraft = ""
+                                    showAppLockPinDialog = true
+                                },
+                                testTag = "settings_app_lock_pin_button",
+                            )
+                        }
+                        SettingRow(label = "Unlock with biometrics") {
+                            ReferenceCapsuleSwitch(
+                                checked = settings.appLockBiometricEnabled,
+                                onCheckedChange = { viewModel.updateAppLockBiometric(it) },
+                                testTag = "settings_app_lock_bio_switch",
+                            )
+                        }
+                        SettingRow(label = "Auto-lock timer") {
+                            Box {
+                                val currentTimeout = AppLockTimeoutOption.entries.firstOrNull {
+                                    it.seconds == settings.appLockTimeoutSeconds
+                                } ?: AppLockTimeoutOption.IMMEDIATE
+                                PillDropdownButton(
+                                    text = currentTimeout.label,
+                                    onClick = { appLockTimeoutMenuOpen = true },
+                                    testTag = "settings_app_lock_timeout_dropdown",
+                                )
+                                DropdownMenu(
+                                    expanded = appLockTimeoutMenuOpen,
+                                    onDismissRequest = { appLockTimeoutMenuOpen = false },
+                                ) {
+                                    AppLockTimeoutOption.entries.forEach { opt ->
+                                        DropdownMenuItem(
+                                            text = { Text(opt.label) },
+                                            onClick = {
+                                                viewModel.updateAppLockTimeout(opt.seconds)
+                                                appLockTimeoutMenuOpen = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     SettingRow(label = "About kiraDrop") {
                         PillValueButton(text = "Open", onClick = { showAboutDialog = true })
@@ -560,6 +958,58 @@ fun SettingsScreen(
                             checkmarkColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     )
+                }
+            }
+
+            item(key = "support_kiradrop_card") {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenSupport)
+                        .testTag("settings_support_kiradrop_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = "Support kiraDrop",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Support kiraDrop",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = "Free, open-source & ad-free — buy a coffee",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -639,6 +1089,46 @@ fun SettingsScreen(
         )
     }
 
+    if (showAppLockPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppLockPinDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text(if (settings.appLockPinHash.isNotBlank()) "Change App Lock PIN" else "Set App Lock PIN") },
+            text = {
+                OutlinedTextField(
+                    value = appLockPinDraft,
+                    onValueChange = { appLockPinDraft = it.filter(Char::isDigit).take(6) },
+                    label = { Text("4–6 digit PIN") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth().testTag("settings_app_lock_pin_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setAppLockPin(appLockPinDraft)
+                        appLockPinDraft = ""
+                        showAppLockPinDialog = false
+                    },
+                    enabled = appLockPinDraft.length >= 4,
+                    modifier = Modifier.testTag("settings_app_lock_pin_save"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    if (settings.appLockPinHash.isNotBlank()) {
+                        TextButton(onClick = {
+                            viewModel.clearAppLockPin()
+                            showAppLockPinDialog = false
+                        }) { Text("Remove") }
+                    }
+                    TextButton(onClick = { showAppLockPinDialog = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
     if (showPortDialog) {
         AlertDialog(
             onDismissRequest = { showPortDialog = false },
@@ -711,6 +1201,52 @@ fun SettingsScreen(
                 )
             },
             confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showWatchTargetDialog) {
+        AlertDialog(
+            onDismissRequest = { showWatchTargetDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Watch-Folder Target Device") },
+            text = {
+                if (peers.isEmpty()) {
+                    Text(
+                        "No nearby devices found yet. Discover a device on your Wi-Fi first.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        peers.forEach { peer ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.updateWatchFolderConfig(
+                                            uri = settings.watchFolderUri,
+                                            label = settings.watchFolderLabel,
+                                            enabled = settings.watchFolderUri.isNotBlank(),
+                                            targetPeer = peer,
+                                        )
+                                        showWatchTargetDialog = false
+                                    },
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(peer.alias, style = MaterialTheme.typography.titleSmall)
+                                    Text("${peer.ip}:${peer.port}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWatchTargetDialog = false }) { Text("Close") }
+            },
         )
     }
 }

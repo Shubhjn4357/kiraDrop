@@ -25,12 +25,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +85,8 @@ fun HistoryScreen(
     records: List<TransferRecordEntity>,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenStats: () -> Unit = {},
+    selfDestructTargets: Map<Long, Long> = emptyMap(),
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -132,6 +139,9 @@ fun HistoryScreen(
                         Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onOpenStats, modifier = Modifier.testTag("history_stats_button")) {
+                            Icon(Icons.Rounded.BarChart, contentDescription = "Transfer analytics")
+                        }
                         IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.testTag("import_history_button")) {
                             Icon(Icons.Rounded.Download, contentDescription = "Import history JSON")
                         }
@@ -199,6 +209,9 @@ fun HistoryScreen(
                 }
             } else {
                 items(filtered, key = { it.id }) { rec ->
+                    var shredMenuOpen by remember(rec.id) { mutableStateOf(false) }
+                    val expiresAt = selfDestructTargets[rec.id] ?: 0L
+                    val minsLeft = if (expiresAt > 0L) ((expiresAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) else 0L
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -210,7 +223,7 @@ fun HistoryScreen(
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -247,10 +260,69 @@ fun HistoryScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                if (expiresAt > 0L) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalFireDepartment,
+                                            contentDescription = "Self-destruct armed",
+                                            tint = StatusError,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = "Self-destructs in ~${minsLeft}m",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StatusError,
+                                        )
+                                    }
+                                }
                             }
                             if (rec.localUri != null) {
                                 IconButton(onClick = { FileUtils.shareToOtherApps(context, rec.localUri, rec.mimeType, rec.fileName) }) {
                                     Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.cd_share_file))
+                                }
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { shredMenuOpen = true },
+                                    modifier = Modifier.testTag("history_self_destruct_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (expiresAt > 0L) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Timer,
+                                        contentDescription = "Self-destruct or shred file",
+                                        tint = if (expiresAt > 0L) StatusError else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(expanded = shredMenuOpen, onDismissRequest = { shredMenuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Self-destruct in 5 min") },
+                                        onClick = {
+                                            viewModel.setHistorySelfDestruct(rec.id, 5)
+                                            shredMenuOpen = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Self-destruct in 1 hour") },
+                                        onClick = {
+                                            viewModel.setHistorySelfDestruct(rec.id, 60)
+                                            shredMenuOpen = false
+                                        },
+                                    )
+                                    if (expiresAt > 0L) {
+                                        DropdownMenuItem(
+                                            text = { Text("Clear self-destruct timer") },
+                                            onClick = {
+                                                viewModel.setHistorySelfDestruct(rec.id, 0)
+                                                shredMenuOpen = false
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Shred file & entry now", color = StatusError) },
+                                        onClick = {
+                                            viewModel.shredHistoryItemNow(rec)
+                                            shredMenuOpen = false
+                                        },
+                                    )
                                 }
                             }
                             IconButton(onClick = { viewModel.deleteHistoryItem(rec.id) }) {

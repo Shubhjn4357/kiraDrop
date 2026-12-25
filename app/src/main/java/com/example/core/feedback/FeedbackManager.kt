@@ -9,6 +9,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.example.core.model.ReceiveChime
+import com.example.core.model.SoundTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,6 +45,9 @@ class FeedbackManager(context: Context) {
     @Volatile
     var receiveChime: ReceiveChime = ReceiveChime.CRYSTAL
 
+    @Volatile
+    var soundTheme: SoundTheme = SoundTheme.CLASSIC
+
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -57,7 +61,7 @@ class FeedbackManager(context: Context) {
         if (hapticEnabled) triggerHaptic(cue)
         if (soundEnabled && !(cue == FeedbackCue.INCOMING_REQUEST && receiveChime == ReceiveChime.SILENT)) {
             scope.launch {
-                runCatching { playToneSequence(cue, receiveChime) }
+                runCatching { playToneSequence(cue, receiveChime, soundTheme) }
             }
         }
     }
@@ -74,7 +78,7 @@ class FeedbackManager(context: Context) {
                     } else {
                         cue
                     }
-                    playToneSequence(effectiveCue, chosenChime)
+                    playToneSequence(effectiveCue, chosenChime, soundTheme)
                 }
             }
         }
@@ -83,7 +87,13 @@ class FeedbackManager(context: Context) {
     fun previewChime(chime: ReceiveChime) {
         if (chime == ReceiveChime.SILENT) return
         scope.launch {
-            runCatching { playToneSequence(FeedbackCue.INCOMING_REQUEST, chime) }
+            runCatching { playToneSequence(FeedbackCue.INCOMING_REQUEST, chime, soundTheme) }
+        }
+    }
+
+    fun previewSoundTheme(theme: SoundTheme) {
+        scope.launch {
+            runCatching { playToneSequence(FeedbackCue.SUCCESS, receiveChime, theme) }
         }
     }
 
@@ -109,9 +119,19 @@ class FeedbackManager(context: Context) {
         }
     }
 
-    private fun playToneSequence(cue: FeedbackCue, chime: ReceiveChime) {
+    private fun playToneSequence(
+        cue: FeedbackCue,
+        chime: ReceiveChime,
+        theme: SoundTheme = soundTheme,
+    ) {
         val sampleRate = 24000
-        val notes: List<Pair<Double, Int>> = when (cue) {
+        val pitchShift = when (theme) {
+            SoundTheme.CLASSIC -> 1.0
+            SoundTheme.SOFT -> 0.78
+            SoundTheme.SCI_FI -> 1.24
+            SoundTheme.RETRO -> 1.08
+        }
+        val baseNotes: List<Pair<Double, Int>> = when (cue) {
             FeedbackCue.TAP -> listOf(780.0 to 35)
             FeedbackCue.DISCOVER -> listOf(587.3 to 70, 880.0 to 90)
             FeedbackCue.SEND_START -> listOf(523.3 to 60, 784.0 to 80)
@@ -126,14 +146,33 @@ class FeedbackManager(context: Context) {
             FeedbackCue.ERROR -> listOf(311.1 to 110, 233.1 to 160)
             FeedbackCue.MESH_MESSAGE -> listOf(740.0 to 55, 987.8 to 75)
         }
+        val notes = baseNotes.map { (f, d) ->
+            val durScale = when (theme) {
+                SoundTheme.SOFT -> 1.25
+                SoundTheme.RETRO -> 0.8
+                else -> 1.0
+            }
+            (f * pitchShift) to (d * durScale).toInt().coerceAtLeast(25)
+        }
         val gapSamples = (sampleRate * 0.015).toInt()
         val pcmChunks = notes.map { (freq, durMs) ->
             val count = (sampleRate * durMs) / 1000
             ShortArray(count) { i ->
                 val t = i.toDouble() / sampleRate
                 val attack = (i / (sampleRate * 0.008)).coerceAtMost(1.0)
-                val decay = exp(-t * 14.0)
-                val sample = (sin(2.0 * PI * freq * t) + 0.25 * sin(4.0 * PI * freq * t)) * 0.35 * attack * decay
+                val decay = when (theme) {
+                    SoundTheme.SOFT -> exp(-t * 9.0)
+                    SoundTheme.SCI_FI -> exp(-t * 11.0)
+                    SoundTheme.RETRO -> exp(-t * 16.0)
+                    SoundTheme.CLASSIC -> exp(-t * 14.0)
+                }
+                val rawWave = when (theme) {
+                    SoundTheme.CLASSIC -> sin(2.0 * PI * freq * t) + 0.25 * sin(4.0 * PI * freq * t)
+                    SoundTheme.SOFT -> sin(2.0 * PI * freq * t) * 0.85
+                    SoundTheme.SCI_FI -> sin(2.0 * PI * (freq * (1.0 + 0.14 * sin(2.0 * PI * 18.0 * t))) * t)
+                    SoundTheme.RETRO -> if (sin(2.0 * PI * freq * t) >= 0.0) 0.55 else -0.55
+                }
+                val sample = rawWave * 0.35 * attack * decay
                 (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
         }

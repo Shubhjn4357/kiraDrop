@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,29 +34,40 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,9 +89,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.files.FileUtils
+import com.example.core.model.FailedTransferBatch
 import com.example.core.model.FluxSettings
+import com.example.core.model.PeerCustomLabel
 import com.example.core.model.PeerDevice
 import com.example.core.model.QueuedItem
+import com.example.core.model.QueuedItemKind
+import com.example.core.model.QuickSnippet
+import com.example.core.model.ScheduledDrop
 import com.example.core.model.SendMode
 import com.example.core.model.formatBytes
 import com.example.core.protocol.DevicePlatform
@@ -103,9 +120,15 @@ fun SendScreen(
     isAddingManual: Boolean,
     modifier: Modifier = Modifier,
     selectedSwarmIds: Set<String> = emptySet(),
+    failedTransfers: List<FailedTransferBatch> = emptyList(),
+    peerCustomLabels: Map<String, PeerCustomLabel> = emptyMap(),
+    scheduledDrops: List<ScheduledDrop> = emptyList(),
     isAutoScanning: Boolean = false,
     hasLocalNetworkPermission: Boolean = true,
     onRequestLocalNetwork: () -> Unit = {},
+    quickSnippets: List<QuickSnippet> = emptyList(),
+    onOpenRadar: () -> Unit = {},
+    onOpenNfcSend: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
@@ -115,8 +138,22 @@ fun SendScreen(
     var showTroubleshootDialog by remember { mutableStateOf(false) }
     var showAppsDialog by remember { mutableStateOf(false) }
     var showQrScanner by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var showBatchRenameDialog by remember { mutableStateOf(false) }
+    var showSnippetsDialog by remember { mutableStateOf(false) }
+    var editingLabelPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var manualIpText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
+
+    val sortedPeers = remember(peers, peerCustomLabels) {
+        peers.sortedWith(
+            compareByDescending<PeerDevice> {
+                val key = it.fingerprint.ifBlank { it.ip }
+                peerCustomLabels[key]?.pinned == true
+            }.thenByDescending { it.isTrusted }
+                .thenBy { it.alias.lowercase() },
+        )
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
@@ -168,11 +205,28 @@ fun SendScreen(
         ) {
             // Selection Title
             item(key = "selection_title") {
-                Text(
-                    text = "Selection",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Selection",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    TextButton(
+                        onClick = { showSnippetsDialog = true },
+                        modifier = Modifier.testTag("open_snippets_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (quickSnippets.isEmpty()) "Snippets" else "Snippets (${quickSnippets.size})")
+                    }
+                }
             }
 
             // Exact 2x3 Selection Tile Grid matching reference screenshot
@@ -268,6 +322,68 @@ fun SendScreen(
                         }
                     }
                 }
+                item(key = "queue_tools_row") {
+                    val hasImages = remember(queuedItems) { queuedItems.any { it.mimeType.startsWith("image/") && it.uriString != null } }
+                    val canSplit = remember(queuedItems, settings.splitChunkMb) {
+                        queuedItems.any {
+                            it.kind == QueuedItemKind.FILE &&
+                                it.uriString != null &&
+                                (it.sizeBytes > 10L * 1024L * 1024L || settings.splitChunkMb > 0)
+                        }
+                    }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "tool_schedule") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { showScheduleDialog = true },
+                                label = { Text("Schedule") },
+                                leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("schedule_drop_chip"),
+                            )
+                        }
+                        item(key = "tool_rename") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { showBatchRenameDialog = true },
+                                label = { Text("Batch Rename") },
+                                leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("batch_rename_chip"),
+                            )
+                        }
+                        if (canSplit) {
+                            item(key = "tool_split") {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.splitQueuedLargeFiles() },
+                                    label = { Text("Split Parts") },
+                                    leadingIcon = { Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                    modifier = Modifier.testTag("split_parts_chip"),
+                                )
+                            }
+                        }
+                        if (hasImages) {
+                            item(key = "tool_compress") {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.compressQueuedImagesAndStripExif() },
+                                    label = { Text("Compress & Strip EXIF") },
+                                    modifier = Modifier.testTag("compress_exif_chip"),
+                                )
+                            }
+                            item(key = "tool_pdf") {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.mergeQueuedImagesToPdf() },
+                                    label = { Text("Merge to PDF") },
+                                    modifier = Modifier.testTag("merge_pdf_chip"),
+                                )
+                            }
+                        }
+                    }
+                }
                 items(queuedItems, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -315,6 +431,132 @@ fun SendScreen(
                 }
             }
 
+            if (scheduledDrops.isNotEmpty()) {
+                item(key = "scheduled_drops_card") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth().testTag("scheduled_drops_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Text("${scheduledDrops.size} scheduled drop(s)", style = MaterialTheme.typography.titleSmall)
+                            }
+                            scheduledDrops.forEach { drop ->
+                                val timingLabel = if (drop.sendWhenOnline) {
+                                    "When ${drop.peerAlias} is online"
+                                } else {
+                                    val minsLeft = ((drop.triggerAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
+                                    "In ~${minsLeft}m to ${drop.peerAlias}"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${drop.items.size} item(s)", style = MaterialTheme.typography.bodySmall)
+                                        Text(timingLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = { viewModel.sendScheduledDropNow(drop) }) { Text("Send now") }
+                                    IconButton(onClick = { viewModel.cancelScheduledDrop(drop.id) }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Cancel scheduled drop")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (failedTransfers.isNotEmpty()) {
+                item(key = "failed_transfers_card") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth().testTag("failed_transfers_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = "${failedTransfers.size} failed transfer(s)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                                Button(
+                                    onClick = { viewModel.retryAllFailedTransfers() },
+                                    modifier = Modifier.testTag("retry_all_failed_button"),
+                                ) {
+                                    Text("Retry all")
+                                }
+                            }
+                            failedTransfers.forEach { batch ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${batch.peer.alias} · ${batch.items.size} item(s)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = batch.errorMessage,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { viewModel.retryFailedTransfer(batch) },
+                                        modifier = Modifier.testTag("retry_single_failed_button"),
+                                    ) {
+                                        Text("Retry")
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.dismissFailedTransfer(batch.id) },
+                                        modifier = Modifier.testTag("dismiss_failed_button"),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss failed transfer")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Nearby Devices Header Row with 4 icons matching reference screenshot
             item(key = "nearby_header") {
                 Row(
@@ -328,6 +570,12 @@ fun SendScreen(
                     )
                     IconButton(onClick = { viewModel.refreshNetwork() }, modifier = Modifier.testTag("rescan_devices_button")) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.cd_scan_devices))
+                    }
+                    IconButton(onClick = onOpenRadar, modifier = Modifier.testTag("send_open_radar_button")) {
+                        Icon(Icons.Rounded.Radar, contentDescription = "Open device radar view")
+                    }
+                    IconButton(onClick = onOpenNfcSend, modifier = Modifier.testTag("send_open_nfc_button")) {
+                        Icon(Icons.Rounded.Nfc, contentDescription = "NFC tap-to-send")
                     }
                     IconButton(onClick = { showQrScanner = true }, modifier = Modifier.testTag("send_scan_qr_button")) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan pairing QR code")
@@ -468,11 +716,14 @@ fun SendScreen(
                         }
                     }
                 }
-                items(peers, key = { it.id }) { peer ->
+                items(sortedPeers, key = { it.id }) { peer ->
                     val isSwarmMode = settings.sendMode == SendMode.MULTIPLE
                     val isSelected = peer.id in selectedSwarmIds
+                    val labelKey = peer.fingerprint.ifBlank { peer.ip }
+                    val customLabel = peerCustomLabels[labelKey]
                     ReferencePeerCard(
                         peer = peer,
+                        customLabel = customLabel,
                         isSwarmMode = isSwarmMode,
                         isSwarmSelected = isSelected,
                         onClick = {
@@ -484,6 +735,7 @@ fun SendScreen(
                             val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                             viewModel.pushClipboardToPeer(peer, clipText)
                         },
+                        onEditLabel = { editingLabelPeer = peer },
                         onToggleFavourite = { viewModel.toggleTrustPeer(peer) },
                     )
                 }
@@ -728,6 +980,349 @@ fun SendScreen(
             onDismiss = { showQrScanner = false },
         )
     }
+
+    if (showScheduleDialog) {
+        var selectedPeer by remember { mutableStateOf(sortedPeers.firstOrNull()) }
+        var sendWhenOnline by remember { mutableStateOf(true) }
+        var delayMinutes by remember { mutableStateOf(15) }
+        AlertDialog(
+            onDismissRequest = { showScheduleDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Schedule Drop") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (sortedPeers.isEmpty()) {
+                        Text(
+                            "No nearby devices discovered yet. Connect or discover a peer first.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text("Recipient", style = MaterialTheme.typography.labelLarge)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(sortedPeers, key = { it.id }) { peer ->
+                                FilterChip(
+                                    selected = selectedPeer?.id == peer.id,
+                                    onClick = { selectedPeer = peer },
+                                    label = { Text(peer.alias, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                        Text("When to send", style = MaterialTheme.typography.labelLarge)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = sendWhenOnline,
+                                    onClick = { sendWhenOnline = true },
+                                    label = { Text("When online") },
+                                )
+                            }
+                            items(listOf(5, 15, 60)) { mins ->
+                                FilterChip(
+                                    selected = !sendWhenOnline && delayMinutes == mins,
+                                    onClick = {
+                                        sendWhenOnline = false
+                                        delayMinutes = mins
+                                    },
+                                    label = { Text(if (mins == 60) "In 1h" else "In ${mins}m") },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedPeer?.let { viewModel.scheduleDrop(it, delayMinutes, sendWhenOnline) }
+                        showScheduleDialog = false
+                    },
+                    enabled = selectedPeer != null,
+                    modifier = Modifier.testTag("confirm_schedule_drop_button"),
+                ) { Text("Schedule") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScheduleDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    editingLabelPeer?.let { targetPeer ->
+        val labelKey = targetPeer.fingerprint.ifBlank { targetPeer.ip }
+        val existing = peerCustomLabels[labelKey] ?: PeerCustomLabel()
+        var nicknameDraft by remember(targetPeer.id) { mutableStateOf(existing.nickname) }
+        var emojiDraft by remember(targetPeer.id) { mutableStateOf(existing.emoji) }
+        var pinnedDraft by remember(targetPeer.id) { mutableStateOf(existing.pinned) }
+        var autoAcceptOverride by remember(targetPeer.id) { mutableStateOf(existing.autoAcceptOverride) }
+        var bypassQuietDraft by remember(targetPeer.id) { mutableStateOf(existing.bypassQuietHours) }
+        val emojiChoices = listOf("", "💻", "📱", "🏠", "⚡", "🎬", "🔒", "⭐")
+
+        AlertDialog(
+            onDismissRequest = { editingLabelPeer = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Device Rules & Label") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = targetPeer.alias,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = nicknameDraft,
+                        onValueChange = { nicknameDraft = it.take(32) },
+                        label = { Text("Custom nickname") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("peer_nickname_input"),
+                    )
+                    Text("Badge emoji", style = MaterialTheme.typography.labelMedium)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(emojiChoices, key = { it }) { emoji ->
+                            val selected = emojiDraft == emoji
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { emojiDraft = emoji }
+                                    .testTag("peer_emoji_${emoji.ifEmpty { "none" }}"),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(if (emoji.isEmpty()) "—" else emoji)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("Incoming auto-accept rule", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Global", true to "Always", false to "Ask").forEach { (value, label) ->
+                            FilterChip(
+                                selected = autoAcceptOverride == value,
+                                onClick = { autoAcceptOverride = value },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Bypass Quiet Hours", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = bypassQuietDraft,
+                            onCheckedChange = { bypassQuietDraft = it },
+                            modifier = Modifier.testTag("peer_bypass_quiet_switch"),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Pin to top", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = pinnedDraft,
+                            onCheckedChange = { pinnedDraft = it },
+                            modifier = Modifier.testTag("peer_pin_switch"),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updatePeerCustomLabel(
+                            peer = targetPeer,
+                            nickname = nicknameDraft.trim(),
+                            emoji = emojiDraft,
+                            pinned = pinnedDraft,
+                            autoAcceptOverride = autoAcceptOverride,
+                            bypassQuietHours = bypassQuietDraft,
+                        )
+                        editingLabelPeer = null
+                    },
+                    modifier = Modifier.testTag("save_peer_label_button"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingLabelPeer = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showBatchRenameDialog) {
+        var prefixDraft by remember { mutableStateOf("") }
+        var addNumbering by remember { mutableStateOf(true) }
+        val previewRows = remember(queuedItems, prefixDraft, addNumbering) {
+            val clean = prefixDraft.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            val padWidth = queuedItems.size.toString().length.coerceAtLeast(2)
+            queuedItems.take(4).mapIndexed { idx, item ->
+                val dot = item.name.lastIndexOf('.')
+                val ext = if (dot > 0 && dot < item.name.length - 1) item.name.substring(dot) else ""
+                val origBase = if (dot > 0) item.name.substring(0, dot) else item.name
+                val base = clean.ifEmpty { origBase }
+                val num = if (addNumbering) "_${(idx + 1).toString().padStart(padWidth, '0')}" else ""
+                item.name to "$base$num$ext"
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showBatchRenameDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Batch Rename & Preview") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = prefixDraft,
+                        onValueChange = { prefixDraft = it.take(40) },
+                        label = { Text("New prefix (optional)") },
+                        placeholder = { Text("e.g. trip_photo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("batch_rename_prefix_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Append sequence numbers", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = addNumbering, onCheckedChange = { addNumbering = it })
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("Preview", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            previewRows.forEach { (oldName, newName) ->
+                                Text(
+                                    text = "$oldName → $newName",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (queuedItems.size > 4) {
+                                Text(
+                                    text = "+${queuedItems.size - 4} more item(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.batchRenameQueuedItems(prefixDraft, addNumbering)
+                        showBatchRenameDialog = false
+                    },
+                    enabled = prefixDraft.isNotBlank() || addNumbering,
+                    modifier = Modifier.testTag("confirm_batch_rename_button"),
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchRenameDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showSnippetsDialog) {
+        var snippetTitle by remember { mutableStateOf("") }
+        var snippetBody by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSnippetsDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Quick Snippets & Templates") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (quickSnippets.isEmpty()) {
+                        Text(
+                            text = "Save reusable text like Wi-Fi details, addresses, or links for 1-tap sending.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 190.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(quickSnippets, key = { it.id }) { s ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            viewModel.queueQuickSnippet(s)
+                                            showSnippetsDialog = false
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(s.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        IconButton(onClick = { viewModel.deleteQuickSnippet(s.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete snippet", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = snippetTitle,
+                        onValueChange = { snippetTitle = it.take(40) },
+                        label = { Text("Title (e.g. Home Wi-Fi)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("snippet_title_input"),
+                    )
+                    OutlinedTextField(
+                        value = snippetBody,
+                        onValueChange = { snippetBody = it.take(1000) },
+                        label = { Text("Text content") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().testTag("snippet_body_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addQuickSnippet(snippetTitle, snippetBody)
+                        snippetTitle = ""
+                        snippetBody = ""
+                    },
+                    enabled = snippetBody.isNotBlank(),
+                    modifier = Modifier.testTag("save_snippet_button"),
+                ) { Text("Save New") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSnippetsDialog = false }) { Text("Close") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -770,10 +1365,12 @@ private fun SelectionGridTile(
 @Composable
 private fun ReferencePeerCard(
     peer: PeerDevice,
+    customLabel: PeerCustomLabel?,
     isSwarmMode: Boolean,
     isSwarmSelected: Boolean,
     onClick: () -> Unit,
     onPushClipboard: () -> Unit,
+    onEditLabel: () -> Unit,
     onToggleFavourite: () -> Unit,
 ) {
     val icon = when (peer.deviceType) {
@@ -782,6 +1379,11 @@ private fun ReferencePeerCard(
         DevicePlatform.WEB -> Icons.Outlined.Language
         else -> Icons.Outlined.PhoneAndroid
     }
+    val displayTitle = buildString {
+        if (!customLabel?.emoji.isNullOrBlank()) append("${customLabel?.emoji} ")
+        append(customLabel?.nickname?.takeIf { it.isNotBlank() } ?: peer.alias)
+    }
+    val isPinned = customLabel?.pinned == true
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = if (isSwarmMode && isSwarmSelected) {
@@ -789,10 +1391,10 @@ private fun ReferencePeerCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        border = if (isSwarmMode && isSwarmSelected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
+        border = when {
+            isSwarmMode && isSwarmSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+            isPinned -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            else -> null
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -803,7 +1405,7 @@ private fun ReferencePeerCard(
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (isSwarmMode) {
                 Checkbox(
@@ -811,9 +1413,22 @@ private fun ReferencePeerCard(
                     onCheckedChange = { onClick() },
                 )
             }
-            Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(34.dp))
+            Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(32.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(peer.alias, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (isPinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = "Pinned",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Text(peer.shortTag, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
@@ -837,6 +1452,13 @@ private fun ReferencePeerCard(
                         }
                     }
                 }
+            }
+            IconButton(onClick = onEditLabel, modifier = Modifier.testTag("edit_peer_label_button")) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Pin or rename device",
+                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             IconButton(onClick = onPushClipboard, modifier = Modifier.testTag("push_clipboard_button")) {
                 Icon(

@@ -6,6 +6,8 @@ import android.os.Build
 import android.util.Log
 import com.example.core.files.FileUtils
 import com.example.core.model.ActiveTransfer
+import com.example.core.model.DuplicateFileAction
+import com.example.core.model.ExpiringShareLink
 import com.example.core.model.FluxSettings
 import com.example.core.model.IncomingFileMeta
 import com.example.core.model.IncomingTransferRequest
@@ -66,6 +68,8 @@ class FluxDropServer(
     private val isTrustedAutoAccept: (String) -> Boolean = { false },
     private val isTrustedPeer: (String) -> Boolean = { false },
     private val meshPublicKeyProvider: () -> String = { "" },
+    private val onFindDuplicateUri: (sha256: String) -> String? = { null },
+    private val autoAcceptOverrideForPeer: (fingerprint: String, ip: String) -> Boolean? = { _, _ -> null },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
@@ -86,6 +90,8 @@ class FluxDropServer(
     private val decisionDeferreds = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val activeSessions = ConcurrentHashMap<String, ReceiveSession>()
     private val signalRooms = ConcurrentHashMap<String, SignalRoom>()
+    private val _expiringLinks = MutableStateFlow<List<ExpiringShareLink>>(emptyList())
+    val expiringLinks: StateFlow<List<ExpiringShareLink>> = _expiringLinks.asStateFlow()
 
     private data class SignalRoom(
         @Volatile var offer: String = "",
@@ -176,6 +182,36 @@ class FluxDropServer(
         _pendingRequests.update { list -> list.filterNot { it.sessionId == sessionId } }
     }
 
+    fun createExpiringLink(
+        label: String,
+        items: List<QueuedItem>,
+        maxDownloads: Int,
+        ttlMinutes: Int,
+    ): ExpiringShareLink {
+        val token = UUID.randomUUID().toString().replace("-", "").take(12)
+        val link = ExpiringShareLink(
+            token = token,
+            label = label.ifBlank { if (items.size == 1) items.first().name else "${items.size} files" },
+            items = items,
+            maxDownloads = maxDownloads.coerceAtLeast(0),
+            downloadsUsed = 0,
+            expiresAtMs = System.currentTimeMillis() + ttlMinutes.coerceIn(1, 1440) * 60_000L,
+        )
+        _expiringLinks.update { list ->
+            val pruned = list.filterNot { it.isExpired() }
+            (listOf(link) + pruned).take(15)
+        }
+        return link
+    }
+
+    fun revokeExpiringLink(token: String) {
+        _expiringLinks.update { list -> list.filterNot { it.token == token } }
+    }
+
+    fun pruneExpiredLinks() {
+        _expiringLinks.update { list -> list.filterNot { it.isExpired() } }
+    }
+
     fun stop() {
         acceptJob?.cancel()
         runCatching { serverSocket?.close() }
@@ -255,6 +291,12 @@ class FluxDropServer(
                     method == "GET" && path == FluxProtocol.PATH_WEBRTC_SIGNAL -> {
                         handleSignalGet(query, out)
                     }
+                    method == "GET" && path == FluxProtocol.PATH_SHARED_FOLDER_LIST && currentSettings.webPortalEnabled -> {
+                        handleSharedFolderList(query, out)
+                    }
+                    method == "GET" && path == FluxProtocol.PATH_SHARED_FOLDER_DOWNLOAD && currentSettings.webPortalEnabled -> {
+                        handleSharedFolderDownload(query, out)
+                    }
                     method == "GET" && path == FluxProtocol.PATH_WEB_DOWNLOAD && currentSettings.webPortalEnabled -> {
                         val id = query["id"]
                         val item = sharedQueueProvider().firstOrNull { it.id == id }
@@ -272,6 +314,38 @@ class FluxDropServer(
                             streamQueuedItemsAsZip(out, items)
                         }
                     }
+                    method == "GET" && path == "/api/kira/speedtest" -> {
+                        val size = (query["bytes"]?.toIntOrNull() ?: (4 * 1024 * 1024)).coerceIn(1024, 16 * 1024 * 1024)
+                        val headersOut = buildString {
+                            append("HTTP/1.1 200 OK\r\n")
+                            append("Content-Type: application/octet-stream\r\n")
+                            append("Content-Length: $size\r\n")
+                            append("Connection: close\r\n\r\n")
+                        }
+                        out.write(headersOut.toByteArray(Charsets.UTF_8))
+                        val zeroBuf = ByteArray(64 * 1024)
+                        var remaining = size
+                        while (remaining > 0) {
+                            val n = minOf(zeroBuf.size, remaining)
+                            out.write(zeroBuf, 0, n)
+                            remaining -= n
+                        }
+                        out.flush()
+                    }
+                    method == "POST" && path == "/api/kira/speedtest" -> {
+                        val buf = ByteArray(64 * 1024)
+                        var drained = 0L
+                        while (contentLength <= 0L || drained < contentLength) {
+                            val toRead = if (contentLength > 0L) minOf(buf.size.toLong(), contentLength - drained).toInt() else buf.size
+                            val r = input.read(buf, 0, toRead)
+                            if (r == -1) break
+                            drained += r
+                        }
+                        sendResponse(out, 200, "OK", "application/json", """{"receivedBytes":$drained}""".toByteArray(Charsets.UTF_8))
+                    }
+                    method == "GET" && path.startsWith("/s/") -> {
+                        handleExpiringShareRequest(path, out)
+                    }
                     else -> sendResponse(out, 404, "Not Found", "application/json", """{"error":"Not found"}""".toByteArray())
                 }
             }.onFailure { e ->
@@ -287,6 +361,44 @@ class FluxDropServer(
             val oldest = signalRooms.entries.minByOrNull { it.value.updatedAtMs } ?: break
             signalRooms.remove(oldest.key)
         }
+    }
+
+    private fun handleExpiringShareRequest(path: String, out: OutputStream) {
+        pruneExpiredLinks()
+        val segments = path.removePrefix("/s/").split("/").filter { it.isNotBlank() }
+        val token = segments.getOrNull(0).orEmpty()
+        val link = _expiringLinks.value.firstOrNull { it.token == token }
+        if (link == null || link.isExpired()) {
+            val goneHtml = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link Expired</title><style>body{font-family:system-ui,sans-serif;background:#121316;color:#e5e7eb;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{background:#1c1e24;border-radius:20px;padding:28px;max-width:420px;width:100%}h1{font-size:20px;margin:0 0 8px}p{color:#9ca3af;margin:0;font-size:14px}</style></head><body><div class="card"><h1>Link expired or revoked</h1><p>This one-time kiraDrop share link is no longer available.</p></div></body></html>"""
+            sendResponse(out, 410, "Gone", "text/html; charset=utf-8", goneHtml.toByteArray(Charsets.UTF_8))
+            return
+        }
+        val fileIndexStr = segments.getOrNull(1)
+        if (fileIndexStr != null) {
+            val idx = fileIndexStr.toIntOrNull()
+            val item = if (idx != null) link.items.getOrNull(idx) else null
+            if (item == null) {
+                sendResponse(out, 404, "Not Found", "text/plain", "File not found".toByteArray())
+                return
+            }
+            _expiringLinks.update { list ->
+                list.map {
+                    if (it.token == token) it.copy(downloadsUsed = it.downloadsUsed + 1) else it
+                }
+            }
+            streamQueuedItem(out, item)
+            return
+        }
+        // Single-file or multi-file landing page
+        val remainingDownloads = if (link.maxDownloads <= 0) "Unlimited" else "${(link.maxDownloads - link.downloadsUsed).coerceAtLeast(0)} left"
+        val minutesLeft = ((link.expiresAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+        val rows = link.items.mapIndexed { idx, item ->
+            val safeName = item.name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            """<a class="file" href="/s/$token/$idx"><span>$safeName</span><span class="meta">${com.example.core.model.formatBytes(item.sizeBytes)}</span></a>"""
+        }.joinToString("")
+        val safeLabel = link.label.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val html = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$safeLabel - kiraDrop</title><style>body{font-family:system-ui,sans-serif;background:#121316;color:#e5e7eb;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}.card{background:#1c1e24;border-radius:20px;padding:24px;max-width:460px;width:100%;box-sizing:border-box}h1{font-size:20px;margin:0 0 6px}.sub{color:#9ca3af;font-size:13px;margin-bottom:18px}.file{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#262932;color:#f3f4f6;text-decoration:none;padding:14px 16px;border-radius:14px;margin-bottom:10px;font-weight:500}.meta{color:#fbbf24;font-size:12px;white-space:nowrap}</style></head><body><div class="card"><h1>$safeLabel</h1><div class="sub">$remainingDownloads &middot; expires in ~${minutesLeft}m</div>$rows</div></body></html>"""
+        sendResponse(out, 200, "OK", "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
     }
 
     private fun handleSignalPost(
@@ -322,6 +434,125 @@ class FluxDropServer(
             put("answer", slot?.answer.orEmpty())
         }.toString()
         sendResponse(out, 200, "OK", "application/json", json.toByteArray(Charsets.UTF_8))
+    }
+
+    private data class SharedFolderEntry(
+        val uri: Uri,
+        val name: String,
+        val sizeBytes: Long,
+        val mimeType: String,
+    )
+
+    private fun listSharedFolderEntries(treeUriStr: String): List<SharedFolderEntry> {
+        val outList = mutableListOf<SharedFolderEntry>()
+        runCatching {
+            val treeUri = Uri.parse(treeUriStr)
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            val projection = arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+                android.provider.DocumentsContract.Document.COLUMN_SIZE,
+            )
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = cursor.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext()) {
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                    val childId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else ""
+                    if (name.isBlank() || childId.isBlank()) continue
+                    val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx).coerceAtLeast(0L) else 0L
+                    val childUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                    outList.add(
+                        SharedFolderEntry(
+                            uri = childUri,
+                            name = name,
+                            sizeBytes = size,
+                            mimeType = mime.ifBlank { "application/octet-stream" },
+                        )
+                    )
+                }
+            }
+        }
+        return outList
+    }
+
+    private fun handleSharedFolderList(query: Map<String, String>, out: OutputStream) {
+        val s = currentSettings
+        if (!s.sharedFolderEnabled || s.sharedFolderUri.isBlank()) {
+            val payload = JSONObject().apply {
+                put("enabled", false)
+                put("label", "")
+                put("files", JSONArray())
+            }.toString()
+            sendResponse(out, 200, "OK", "application/json", payload.toByteArray(Charsets.UTF_8))
+            return
+        }
+        val needle = query["q"].orEmpty().trim().lowercase()
+        val filesArr = JSONArray()
+        listSharedFolderEntries(s.sharedFolderUri)
+            .filter { needle.isEmpty() || it.name.lowercase().contains(needle) }
+            .sortedBy { it.name.lowercase() }
+            .take(200)
+            .forEach { entry ->
+                filesArr.put(
+                    JSONObject().apply {
+                        put("name", entry.name)
+                        put("size", entry.sizeBytes)
+                        put("mimeType", entry.mimeType)
+                    }
+                )
+            }
+        val payload = JSONObject().apply {
+            put("enabled", true)
+            put("label", s.sharedFolderLabel.ifBlank { "Shared Folder" })
+            put("files", filesArr)
+        }.toString()
+        sendResponse(out, 200, "OK", "application/json", payload.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun handleSharedFolderDownload(query: Map<String, String>, out: OutputStream) {
+        val s = currentSettings
+        if (!s.sharedFolderEnabled || s.sharedFolderUri.isBlank()) {
+            sendResponse(out, 404, "Not Found", "text/plain", "Shared folder disabled".toByteArray())
+            return
+        }
+        val requestedName = query["name"].orEmpty()
+        if (requestedName.isBlank() ||
+            requestedName.contains("/") ||
+            requestedName.contains("\\") ||
+            requestedName.contains("..") ||
+            requestedName.contains('\u0000')
+        ) {
+            sendResponse(out, 400, "Bad Request", "text/plain", "Invalid file name".toByteArray())
+            return
+        }
+        val entry = listSharedFolderEntries(s.sharedFolderUri).firstOrNull { it.name == requestedName }
+        if (entry == null) {
+            sendResponse(out, 404, "Not Found", "text/plain", "File not found".toByteArray())
+            return
+        }
+        val stream = context.contentResolver.openInputStream(entry.uri) ?: run {
+            sendResponse(out, 404, "Not Found", "text/plain", "Cannot open file".toByteArray())
+            return
+        }
+        stream.use { input ->
+            val safeName = requestedName.replace("\"", "_")
+            val header = StringBuilder()
+                .append("HTTP/1.1 200 OK\r\n")
+                .append("Content-Type: ${entry.mimeType}\r\n")
+                .append("Content-Disposition: attachment; filename=\"$safeName\"\r\n")
+            if (entry.sizeBytes > 0) header.append("Content-Length: ${entry.sizeBytes}\r\n")
+            header.append("Connection: close\r\n\r\n")
+            out.write(header.toString().toByteArray(Charsets.UTF_8))
+            input.copyTo(out, 64 * 1024)
+            out.flush()
+        }
     }
 
     private fun handleInfo(out: OutputStream) {
@@ -401,11 +632,12 @@ class FluxDropServer(
         }
 
         val trustedFp = request.senderFingerprint
+        val perDeviceOverride = autoAcceptOverrideForPeer(trustedFp, senderIp)
         val autoAcceptByPeer = trustedFp.isNotBlank() && (
             isTrustedAutoAccept(trustedFp) ||
                 (s.quickSaveFavourites && isTrustedPeer(trustedFp))
             )
-        val accepted: Boolean = if (s.quickSave || autoAcceptByPeer) {
+        val accepted: Boolean = if (perDeviceOverride ?: (s.quickSave || autoAcceptByPeer)) {
             true
         } else {
             val deferred = CompletableDeferred<Boolean>()
@@ -494,6 +726,24 @@ class FluxDropServer(
         )
         onTransferUpdate(current)
 
+        val duplicateAction = currentSettings.duplicateGuardAction
+        if (!isChunked && duplicateAction == DuplicateFileAction.SKIP && !meta.sha256.isNullOrBlank()) {
+            val existingUri = onFindDuplicateUri(meta.sha256)
+            if (!existingUri.isNullOrBlank()) {
+                drainStream(input, contentLength)
+                current = current.copy(
+                    transferredBytes = maxOf(totalSize, contentLength),
+                    status = TransferStatus.COMPLETED,
+                    localUri = existingUri,
+                    sha256 = meta.sha256,
+                    errorMessage = "Skipped (duplicate already received)",
+                )
+                onTransferCompleted(current, meta.preview)
+                sendResponse(out, 200, "OK", "application/json", """{"skipped":true}""".toByteArray())
+                return
+            }
+        }
+
         if (isChunked) {
             runCatching {
                 val res = FileUtils.saveResumableChunk(
@@ -518,13 +768,22 @@ class FluxDropServer(
                 val saved = res.finalized
                 if (saved != null) {
                     val checksumMatch = meta.sha256.isNullOrBlank() || meta.sha256.equals(saved.sha256, ignoreCase = true)
+                    val existingUri = if (checksumMatch && duplicateAction != DuplicateFileAction.KEEP_BOTH) {
+                        onFindDuplicateUri(saved.sha256)
+                    } else null
+                    val finalNote = handlePostSaveDuplicate(
+                        duplicateAction = duplicateAction,
+                        existingUri = existingUri,
+                        savedUri = saved.uriString,
+                        checksumMatch = checksumMatch,
+                    )
                     current = current.copy(
                         transferredBytes = saved.bytesWritten,
                         totalBytes = maxOf(current.totalBytes, saved.bytesWritten),
                         status = if (checksumMatch) TransferStatus.COMPLETED else TransferStatus.FAILED,
-                        localUri = saved.uriString,
+                        localUri = if (duplicateAction == DuplicateFileAction.SKIP && !existingUri.isNullOrBlank()) existingUri else saved.uriString,
                         sha256 = saved.sha256,
-                        errorMessage = if (checksumMatch) null else "SHA-256 checksum mismatch",
+                        errorMessage = finalNote,
                     )
                     onTransferCompleted(current, meta.preview)
                     val ack = """{"received":${res.totalReceived},"complete":true}"""
@@ -542,12 +801,32 @@ class FluxDropServer(
         }
 
         runCatching {
+            val autoSubfolder = when (currentSettings.autoSortMode) {
+                com.example.core.model.AutoSortMode.OFF -> ""
+                com.example.core.model.AutoSortMode.BY_SENDER -> {
+                    session.request.senderAlias.replace(Regex("[^A-Za-z0-9._-]"), "_").take(24).ifBlank { "Peer" }
+                }
+                com.example.core.model.AutoSortMode.BY_TYPE -> {
+                    val mime = meta.mimeType.lowercase()
+                    val ext = meta.fileName.substringAfterLast('.', "").lowercase()
+                    when {
+                        mime.startsWith("image/") -> "Photos"
+                        mime.startsWith("video/") -> "Videos"
+                        mime.startsWith("audio/") -> "Audio"
+                        ext == "apk" -> "Apps"
+                        ext in setOf("zip", "rar", "7z", "tar", "gz") -> "Archives"
+                        mime.contains("pdf") || mime.startsWith("text/") || ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "md") -> "Documents"
+                        else -> "Other"
+                    }
+                }
+            }
             val saved = FileUtils.saveIncomingStream(
                 context = context,
                 fileName = meta.fileName,
                 mimeType = meta.mimeType,
                 inputStream = input,
                 expectedBytes = if (contentLength > 0) contentLength else meta.size,
+                subfolder = autoSubfolder,
                 customTreeUri = currentSettings.customDestinationUri,
             ) { written ->
                 val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
@@ -558,13 +837,22 @@ class FluxDropServer(
                 onTransferUpdate(current)
             }
             val checksumMatch = meta.sha256.isNullOrBlank() || meta.sha256.equals(saved.sha256, ignoreCase = true)
+            val existingUri = if (checksumMatch && duplicateAction != DuplicateFileAction.KEEP_BOTH) {
+                onFindDuplicateUri(saved.sha256)
+            } else null
+            val finalNote = handlePostSaveDuplicate(
+                duplicateAction = duplicateAction,
+                existingUri = existingUri,
+                savedUri = saved.uriString,
+                checksumMatch = checksumMatch,
+            )
             current = current.copy(
                 transferredBytes = saved.bytesWritten,
                 totalBytes = maxOf(current.totalBytes, saved.bytesWritten),
                 status = if (checksumMatch) TransferStatus.COMPLETED else TransferStatus.FAILED,
-                localUri = saved.uriString,
+                localUri = if (duplicateAction == DuplicateFileAction.SKIP && !existingUri.isNullOrBlank()) existingUri else saved.uriString,
                 sha256 = saved.sha256,
-                errorMessage = if (checksumMatch) null else "SHA-256 checksum mismatch",
+                errorMessage = finalNote,
             )
             onTransferCompleted(current, meta.preview)
             sendResponse(out, 200, "OK", "application/json", "{}".toByteArray())
@@ -572,6 +860,38 @@ class FluxDropServer(
             current = current.copy(status = TransferStatus.FAILED, errorMessage = e.localizedMessage)
             onTransferCompleted(current, null)
             sendResponse(out, 500, "Internal Server Error", "application/json", """{"error":"Save failed"}""".toByteArray())
+        }
+    }
+
+    private fun handlePostSaveDuplicate(
+        duplicateAction: DuplicateFileAction,
+        existingUri: String?,
+        savedUri: String,
+        checksumMatch: Boolean,
+    ): String? {
+        if (!checksumMatch) return "SHA-256 checksum mismatch"
+        if (existingUri.isNullOrBlank() || existingUri == savedUri) return null
+        return when (duplicateAction) {
+            DuplicateFileAction.KEEP_BOTH -> null
+            DuplicateFileAction.SKIP -> {
+                runCatching { context.contentResolver.delete(Uri.parse(savedUri), null, null) }
+                "Skipped (duplicate already received)"
+            }
+            DuplicateFileAction.REPLACE -> {
+                runCatching { context.contentResolver.delete(Uri.parse(existingUri), null, null) }
+                "Replaced older duplicate"
+            }
+        }
+    }
+
+    private fun drainStream(input: BufferedInputStream, contentLength: Long) {
+        if (contentLength <= 0L) return
+        val buf = ByteArray(16 * 1024)
+        var remaining = contentLength
+        while (remaining > 0L) {
+            val read = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+            if (read == -1) break
+            remaining -= read
         }
     }
 

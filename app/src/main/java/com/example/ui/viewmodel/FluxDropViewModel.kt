@@ -14,14 +14,22 @@ import com.example.core.media.VoiceNoteManager
 import com.example.core.model.AccentPalette
 import com.example.core.model.ActiveTransfer
 import com.example.core.model.AppLanguage
+import com.example.core.model.AutoSortMode
+import com.example.core.model.DuplicateFileAction
 import com.example.core.model.EphemeralTimer
+import com.example.core.model.ExpiringShareLink
+import com.example.core.model.FailedTransferBatch
 import com.example.core.model.FluxSettings
 import com.example.core.model.IncomingTransferRequest
+import com.example.core.model.PeerCustomLabel
 import com.example.core.model.PeerDevice
 import com.example.core.model.QueuedItem
 import com.example.core.model.QueuedItemKind
+import com.example.core.model.QuickSnippet
 import com.example.core.model.ReceiveChime
+import com.example.core.model.ScheduledDrop
 import com.example.core.model.SendMode
+import com.example.core.model.SoundTheme
 import com.example.core.model.ThemePreference
 import com.example.core.model.TransferDirection
 import com.example.core.model.TransferStatus
@@ -50,7 +58,9 @@ import com.example.core.service.ReceiveWidgetProvider
 import com.example.core.service.ShareShortcutHelper
 import com.example.core.service.TransferController
 import com.example.core.service.TransferForegroundService
+import com.example.data.ClipboardSnippetEntity
 import com.example.data.FluxDatabase
+import com.example.data.MeshChannelEntity
 import com.example.data.MeshMessageEntity
 import com.example.data.PeerPreferenceEntity
 import com.example.data.PendingMeshPacketEntity
@@ -143,11 +153,43 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         .combine(_fingerprint) { list, _ -> list.associateBy { it.fingerprint } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    val meshChannels: StateFlow<List<MeshChannelEntity>> = historyRepo.meshChannels
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val clipboardHistory: StateFlow<List<ClipboardSnippetEntity>> = historyRepo.clipboardHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     @Volatile
     private var cachedPeerPrefs: Map<String, PeerPreferenceEntity> = emptyMap()
 
+    @Volatile
+    private var cachedMeshChannels: Map<String, MeshChannelEntity> = emptyMap()
+
     private val _selectedSwarmIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedSwarmIds: StateFlow<Set<String>> = _selectedSwarmIds.asStateFlow()
+
+    private val _failedTransfers = MutableStateFlow<List<FailedTransferBatch>>(emptyList())
+    val failedTransfers: StateFlow<List<FailedTransferBatch>> = _failedTransfers.asStateFlow()
+
+    val peerCustomLabels: StateFlow<Map<String, PeerCustomLabel>> = settings
+        .combine(_fingerprint) { s, _ -> settingsRepo.parsePeerLabels(s.peerCustomLabelsJson) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val scheduledDrops: StateFlow<List<ScheduledDrop>> = settings
+        .combine(_fingerprint) { s, _ -> settingsRepo.parseScheduledDrops(s.scheduledDropsJson) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val pinnedMeshMsgIds: StateFlow<Set<String>> = settings
+        .combine(_fingerprint) { s, _ -> settingsRepo.parsePinnedMeshMsgIds(s.pinnedMeshMsgIdsJson) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val quickSnippets: StateFlow<List<QuickSnippet>> = settings
+        .combine(_fingerprint) { s, _ -> settingsRepo.parseQuickSnippets(s.savedSnippetsJson) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val selfDestructTargets: StateFlow<Map<Long, Long>> = settings
+        .combine(_fingerprint) { s, _ -> settingsRepo.parseSelfDestructTargets(s.selfDestructTargetsJson) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _unreadMeshCount = MutableStateFlow(0)
     val unreadMeshCount: StateFlow<Int> = _unreadMeshCount.asStateFlow()
@@ -207,6 +249,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     ) { peer ->
         feedback.play(FeedbackCue.DISCOVER)
         flushOfflineQueueForPeer(peer)
+        autoRetryFailedForPeer(peer)
+        checkScheduledDropsForPeer(peer)
     }
 
     private val meshChatEngine = MeshChatEngine(
@@ -232,25 +276,37 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                         attachmentDurationSec = incoming.attachmentDurationSec,
                         expiresAtMs = incoming.expiresAtMs,
                         burnAfterRead = incoming.burnAfterRead,
+                        channelName = incoming.channelName,
                     )
                 )
                 if (inserted) {
                     _unreadMeshCount.update { it + 1 }
                     val pref = cachedPeerPrefs[incoming.senderFingerprint]
+                    val channelMuted = incoming.channelName.isNotBlank() &&
+                        cachedMeshChannels[incoming.channelName]?.isMuted == true
+                    val isMuted = pref?.isMuted == true || channelMuted || isCurrentlyQuietHours()
                     val overrideChime = pref?.chimeName?.takeIf { it.isNotBlank() }?.let { name ->
                         runCatching { ReceiveChime.valueOf(name) }.getOrNull()
                     }
                     feedback.playForPeer(
                         cue = FeedbackCue.MESH_MESSAGE,
-                        isMuted = pref?.isMuted == true,
+                        isMuted = isMuted,
                         overrideChime = overrideChime,
                     )
+                    if (settings.value.walkieAutoPlay && incoming.attachmentType == "VOICE" && incoming.attachmentPath.isNotBlank() && !isMuted) {
+                        withContext(Dispatchers.Main) {
+                            voiceNoteManager.togglePlayback(incoming.attachmentPath)
+                        }
+                    }
                 }
             }
         },
         onClipboardReceived = { senderAlias, text ->
             val cb = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             cb?.setPrimaryClip(android.content.ClipData.newPlainText("kiraDrop shared clipboard", text))
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.addClipboardSnippet(text, senderAlias)
+            }
             showBanner("Clipboard synced from $senderAlias")
         },
         onEnqueueOffline = { msgId, targetFp, rawJson ->
@@ -328,7 +384,19 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         isTrustedAutoAccept = { fp -> cachedTrustedPeers.any { it.fingerprint == fp && it.autoAccept } },
         isTrustedPeer = { fp -> cachedTrustedPeers.any { it.fingerprint == fp } },
         meshPublicKeyProvider = { meshCrypto.publicKeyBase64 },
+        onFindDuplicateUri = { sha256 ->
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                historyRepo.findDuplicateBySha256(sha256)?.localUri
+            }
+        },
+        autoAcceptOverrideForPeer = { fp, ip ->
+            val labels = peerCustomLabels.value
+            val rule = (if (fp.isNotBlank()) labels[fp] else null) ?: labels[ip]
+            rule?.autoAcceptOverride
+        },
     )
+
+    val expiringShareLinks: StateFlow<List<ExpiringShareLink>> = server.expiringLinks
 
     val discoveredPeers: StateFlow<List<PeerDevice>> = combine(
         discoveryEngine.peers,
@@ -351,6 +419,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             feedback.soundEnabled = initial.soundFeedbackEnabled
             feedback.hapticEnabled = initial.hapticFeedbackEnabled
             feedback.receiveChime = initial.receiveChime
+            feedback.soundTheme = initial.soundTheme
             val fp = settingsRepo.getOrCreateFingerprint { TlsIdentityManager.generateDeviceFingerprint() }
             val resolvedIp = withContext(Dispatchers.IO) { TlsIdentityManager.primaryLocalIp() }
             _fingerprint.value = fp
@@ -363,13 +432,23 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                     vaultManager.clearTempShareCache()
                 }
             }
+            if (initial.historyRetentionDays > 0) {
+                withContext(Dispatchers.IO) {
+                    historyRepo.purgeHistoryOlderThanDays(initial.historyRetentionDays)
+                }
+            }
 
-            // Periodically purge expired disappearing mesh messages & their local media
+            // Periodically purge expired disappearing mesh messages, expiring web links, and trigger due scheduled drops
             launch(Dispatchers.IO) {
                 while (true) {
-                    val expired = historyRepo.purgeExpiredMeshMessages(System.currentTimeMillis())
+                    val now = System.currentTimeMillis()
+                    val expired = historyRepo.purgeExpiredMeshMessages(now)
                     expired.forEach { voiceNoteManager.deleteAttachmentFile(it.attachmentPath) }
-                    delay(30_000L)
+                    server.pruneExpiredLinks()
+                    checkDueScheduledDrops(now)
+                    purgeExpiredSelfDestructs(now)
+                    checkWatchFolderAutoSync()
+                    delay(15_000L)
                 }
             }
 
@@ -430,6 +509,12 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            launch {
+                historyRepo.meshChannels.collect { list ->
+                    cachedMeshChannels = list.associateBy { it.name }
+                }
+            }
+
             if (initial.vaultBackupSchedule != VaultBackupSchedule.OFF) {
                 VaultBackupScheduler.syncSchedule(getApplication(), initial.vaultBackupSchedule)
             }
@@ -438,6 +523,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 feedback.soundEnabled = updated.soundFeedbackEnabled
                 feedback.hapticEnabled = updated.hapticFeedbackEnabled
                 feedback.receiveChime = updated.receiveChime
+                feedback.soundTheme = updated.soundTheme
                 val eff = effectiveServerSettings(updated)
                 server.updateSettings(eff, _fingerprint.value)
                 discoveryEngine.updateSettings(eff, _fingerprint.value)
@@ -471,15 +557,25 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         server.stop()
     }
 
+    private fun isCurrentlyQuietHours(): Boolean {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return settings.value.isInQuietHours(hour)
+    }
+
     private fun handleIncomingPrompt() {
-        val latestSenderFp = server.pendingRequests.value.lastOrNull()?.senderFingerprint.orEmpty()
+        val latestReq = server.pendingRequests.value.lastOrNull()
+        val latestSenderFp = latestReq?.senderFingerprint.orEmpty()
+        val latestSenderIp = latestReq?.senderIp.orEmpty()
         val pref = cachedPeerPrefs[latestSenderFp]
+        val rule = (if (latestSenderFp.isNotBlank()) peerCustomLabels.value[latestSenderFp] else null)
+            ?: peerCustomLabels.value[latestSenderIp]
         val overrideChime = pref?.chimeName?.takeIf { it.isNotBlank() }?.let { name ->
             runCatching { ReceiveChime.valueOf(name) }.getOrNull()
         }
+        val quietMuted = isCurrentlyQuietHours() && rule?.bypassQuietHours != true
         feedback.playForPeer(
             cue = FeedbackCue.INCOMING_REQUEST,
-            isMuted = pref?.isMuted == true,
+            isMuted = pref?.isMuted == true || quietMuted,
             overrideChime = overrideChime,
         )
     }
@@ -555,8 +651,30 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             return
         }
         meshChatEngine.broadcastClipboard(text)
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.addClipboardSnippet(text, settings.value.deviceAlias)
+        }
         feedback.play(FeedbackCue.SEND_START)
         showBanner("Shared clipboard across LAN mesh")
+    }
+
+    fun saveClipboardSnippet(text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.addClipboardSnippet(text, settings.value.deviceAlias)
+        }
+    }
+
+    fun deleteClipboardSnippet(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.deleteClipboardSnippet(id)
+        }
+    }
+
+    fun clearClipboardHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.clearClipboardHistory()
+            showBanner("Clipboard history cleared")
+        }
     }
 
     fun playCue(cue: FeedbackCue) = feedback.play(cue)
@@ -599,10 +717,37 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     // Mesh Chat
     fun markMeshRead() { _unreadMeshCount.value = 0 }
 
+    fun createMeshChannel(name: String) {
+        val clean = name.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+        if (clean.isEmpty()) {
+            showBanner("Enter a channel name (letters, numbers, - or _)")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.createMeshChannel(clean)
+            showBanner("Created #$clean")
+        }
+    }
+
+    fun setMeshChannelMuted(name: String, muted: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.setMeshChannelMuted(name, muted)
+            showBanner(if (muted) "Muted #$name" else "Unmuted #$name")
+        }
+    }
+
+    fun deleteMeshChannel(name: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.deleteMeshChannel(name)
+            showBanner("Removed #$name")
+        }
+    }
+
     fun sendMeshMessage(
         text: String,
         targetFingerprint: String = "",
         ephemeral: EphemeralTimer = EphemeralTimer.OFF,
+        channelName: String = "",
     ) {
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -612,6 +757,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             targetFingerprint = targetFingerprint,
             expiresInSec = if (ephemeral.seconds > 0L) ephemeral.seconds else 0L,
             burnAfterRead = ephemeral == EphemeralTimer.BURN_AFTER_READ,
+            channelName = channelName,
         )
         insertOutgoingMesh(sent)
     }
@@ -625,6 +771,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     fun stopAndSendVoiceNote(
         targetFingerprint: String = "",
         ephemeral: EphemeralTimer = EphemeralTimer.OFF,
+        channelName: String = "",
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val note = voiceNoteManager.stopRecording()
@@ -641,6 +788,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 attachmentDurationSec = note.durationSec,
                 expiresInSec = if (ephemeral.seconds > 0L) ephemeral.seconds else 0L,
                 burnAfterRead = ephemeral == EphemeralTimer.BURN_AFTER_READ,
+                channelName = channelName,
             )
             insertOutgoingMesh(sent)
             feedback.play(FeedbackCue.SEND_START)
@@ -654,6 +802,12 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     fun toggleVoiceNotePlayback(path: String) {
         voiceNoteManager.togglePlayback(path)
     }
+
+    fun sampleVoiceAmplitude(): Float = voiceNoteManager.sampleAmplitude()
+
+    fun sampleVoicePlaybackProgress(): Float = voiceNoteManager.samplePlaybackProgress()
+
+    fun seekVoicePlayback(fraction: Float) = voiceNoteManager.seekTo(fraction)
 
     fun startDictation(onTranscribed: (String) -> Unit) {
         speechTranscriber.start(
@@ -705,6 +859,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         uri: Uri,
         targetFingerprint: String = "",
         ephemeral: EphemeralTimer = EphemeralTimer.OFF,
+        channelName: String = "",
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val compressed = voiceNoteManager.compressImageForMesh(uri)
@@ -720,6 +875,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 attachmentLocalPath = compressed.file.absolutePath,
                 expiresInSec = if (ephemeral.seconds > 0L) ephemeral.seconds else 0L,
                 burnAfterRead = ephemeral == EphemeralTimer.BURN_AFTER_READ,
+                channelName = channelName,
             )
             insertOutgoingMesh(sent)
             feedback.play(FeedbackCue.SEND_START)
@@ -901,6 +1057,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                     attachmentDurationSec = sent.attachmentDurationSec,
                     expiresAtMs = sent.expiresAtMs,
                     burnAfterRead = sent.burnAfterRead,
+                    channelName = sent.channelName,
                 )
             )
         }
@@ -1025,6 +1182,50 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 if (schedule == VaultBackupSchedule.OFF) "Auto-backup turned off"
                 else "Vault auto-backup scheduled (${schedule.label})"
             )
+        }
+    }
+
+    fun exportPortableVaultBackup(passphrase: String, targetUri: Uri) {
+        if (passphrase.length < 4) {
+            showBanner("Use a passphrase of at least 4 characters")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val count = getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
+                    vaultManager.exportPortableBackup(passphrase, out)
+                } ?: error("Unable to open destination file")
+                if (count == 0) {
+                    showBanner("Vault is empty — nothing exported")
+                } else {
+                    feedback.play(FeedbackCue.SUCCESS)
+                    showBanner("Exported $count encrypted vault item(s)")
+                }
+            }.onFailure {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Backup export failed: ${it.localizedMessage}")
+            }
+        }
+    }
+
+    fun restorePortableVaultBackup(passphrase: String, sourceUri: Uri) {
+        if (passphrase.length < 4) {
+            showBanner("Enter the backup passphrase (4+ characters)")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                getApplication<Application>().contentResolver.openInputStream(sourceUri)?.use { input ->
+                    vaultManager.restorePortableBackup(passphrase, input).getOrThrow()
+                } ?: error("Unable to read backup file")
+            }
+            result.onSuccess { count ->
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Restored $count item(s) into Encrypted Vault")
+            }.onFailure {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Restore failed: ${it.localizedMessage ?: "Wrong passphrase or invalid file"}")
+            }
         }
     }
 
@@ -1473,8 +1674,497 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 is SendOutcome.Failed -> {
                     feedback.play(FeedbackCue.ERROR)
                     showBanner(outcome.message)
+                    _failedTransfers.update { list ->
+                        val next = list.filterNot { it.peer.fingerprint == peer.fingerprint && it.items == items }
+                        (next + FailedTransferBatch(peer = peer, items = items, errorMessage = outcome.message)).takeLast(10)
+                    }
                 }
             }
+        }
+    }
+
+    fun retryFailedTransfer(batch: FailedTransferBatch) {
+        _failedTransfers.update { list -> list.filterNot { it.id == batch.id } }
+        viewModelScope.launch {
+            val outcome = transferClient.sendItems(
+                peer = batch.peer,
+                items = batch.items,
+                settings = settings.value,
+                selfFingerprint = _fingerprint.value,
+                pin = null,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = { t ->
+                    upsertActiveTransfer(t)
+                    if (settings.value.saveToHistory) {
+                        recordHistory(t, batch.peer.deviceType.displayLabel, null)
+                    }
+                },
+            )
+            when (outcome) {
+                is SendOutcome.Success -> {
+                    feedback.play(FeedbackCue.SUCCESS)
+                    showBanner("Retried & sent ${outcome.count} item(s) to ${batch.peer.alias}")
+                }
+                is SendOutcome.Failed -> {
+                    _failedTransfers.update { it + batch.copy(errorMessage = outcome.message, failedAtMs = System.currentTimeMillis()) }
+                    showBanner("Retry failed: ${outcome.message}")
+                }
+                is SendOutcome.PinRequired -> _pinPrompt.value = PinPromptState(batch.peer, batch.items)
+            }
+        }
+    }
+
+    fun retryAllFailedTransfers() {
+        val pending = _failedTransfers.value
+        pending.forEach { retryFailedTransfer(it) }
+    }
+
+    fun dismissFailedTransfer(id: String) {
+        _failedTransfers.update { list -> list.filterNot { it.id == id } }
+    }
+
+    private fun autoRetryFailedForPeer(peer: PeerDevice) {
+        val matching = _failedTransfers.value.filter {
+            (peer.fingerprint.isNotBlank() && it.peer.fingerprint == peer.fingerprint) || it.peer.ip == peer.ip
+        }
+        matching.forEach { retryFailedTransfer(it.copy(peer = peer)) }
+    }
+
+    fun updateVaultBiometricEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateVaultBiometricEnabled(enabled)
+        showBanner(if (enabled) "Biometric Vault unlock enabled" else "Biometric Vault unlock disabled")
+    }
+
+    fun updatePeerCustomLabel(
+        peer: PeerDevice,
+        nickname: String,
+        emoji: String,
+        pinned: Boolean,
+        autoAcceptOverride: Boolean? = null,
+        bypassQuietHours: Boolean = false,
+    ) = viewModelScope.launch {
+        val key = peer.fingerprint.ifBlank { peer.ip }
+        settingsRepo.updatePeerCustomLabel(key, nickname, emoji, pinned, autoAcceptOverride, bypassQuietHours)
+        showBanner(if (pinned) "Pinned ${nickname.ifBlank { peer.alias }}" else "Saved device rules")
+    }
+
+    fun setAppLockPin(pin: String) = viewModelScope.launch {
+        val clean = pin.filter(Char::isDigit).take(6)
+        if (clean.length < 4) return@launch
+        val (salt, hash) = com.example.core.security.EncryptedVaultManager.hashPin(clean)
+        settingsRepo.updateAppLockPin(hash = hash, salt = salt, enabled = true)
+        showBanner("App Lock enabled")
+    }
+
+    fun clearAppLockPin() = viewModelScope.launch {
+        settingsRepo.updateAppLockPin(hash = "", salt = "", enabled = false)
+        showBanner("App Lock removed")
+    }
+
+    fun updateAppLockEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateAppLockEnabled(enabled)
+    }
+
+    fun updateAppLockBiometric(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateAppLockBiometric(enabled)
+    }
+
+    fun updateAppLockTimeout(seconds: Int) = viewModelScope.launch {
+        settingsRepo.updateAppLockTimeout(seconds)
+    }
+
+    fun scheduleDrop(peer: PeerDevice, delayMinutes: Int, sendWhenOnline: Boolean) = viewModelScope.launch {
+        val items = _queuedItems.value
+        if (items.isEmpty()) {
+            showBanner("Select files before scheduling a drop")
+            return@launch
+        }
+        val triggerAt = if (sendWhenOnline) 0L else System.currentTimeMillis() + delayMinutes.coerceAtLeast(1) * 60_000L
+        val drop = ScheduledDrop(
+            peerFingerprint = peer.fingerprint,
+            peerAlias = peer.alias,
+            peerIp = peer.ip,
+            peerPort = peer.port,
+            items = items,
+            triggerAtMs = triggerAt,
+            sendWhenOnline = sendWhenOnline,
+        )
+        settingsRepo.saveScheduledDrops(scheduledDrops.value + drop)
+        _queuedItems.value = emptyList()
+        showBanner(
+            if (sendWhenOnline) "Queued to send when ${peer.alias} is online"
+            else "Scheduled drop to ${peer.alias} in ${delayMinutes}m",
+        )
+    }
+
+    fun cancelScheduledDrop(id: String) = viewModelScope.launch {
+        settingsRepo.saveScheduledDrops(scheduledDrops.value.filterNot { it.id == id })
+        showBanner("Scheduled drop cancelled")
+    }
+
+    fun sendScheduledDropNow(drop: ScheduledDrop) {
+        val livePeer = discoveryEngine.peers.value.values.firstOrNull {
+            (drop.peerFingerprint.isNotBlank() && it.fingerprint == drop.peerFingerprint) || it.ip == drop.peerIp
+        } ?: PeerDevice(
+            id = drop.peerFingerprint.ifBlank { drop.peerIp },
+            alias = drop.peerAlias,
+            ip = drop.peerIp,
+            port = drop.peerPort,
+            fingerprint = drop.peerFingerprint,
+        )
+        viewModelScope.launch {
+            settingsRepo.saveScheduledDrops(scheduledDrops.value.filterNot { it.id == drop.id })
+            val outcome = transferClient.sendItems(
+                peer = livePeer,
+                items = drop.items,
+                settings = settings.value,
+                selfFingerprint = _fingerprint.value,
+                pin = null,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = { t ->
+                    upsertActiveTransfer(t)
+                    if (settings.value.saveToHistory) recordHistory(t, livePeer.deviceType.displayLabel, null)
+                },
+            )
+            when (outcome) {
+                is SendOutcome.Success -> {
+                    feedback.play(FeedbackCue.SUCCESS)
+                    showBanner("Scheduled drop sent to ${livePeer.alias}")
+                }
+                is SendOutcome.Failed -> {
+                    _failedTransfers.update {
+                        (it + FailedTransferBatch(peer = livePeer, items = drop.items, errorMessage = outcome.message)).takeLast(10)
+                    }
+                    showBanner("Scheduled drop failed: ${outcome.message}")
+                }
+                is SendOutcome.PinRequired -> _pinPrompt.value = PinPromptState(livePeer, drop.items)
+            }
+        }
+    }
+
+    private fun checkScheduledDropsForPeer(peer: PeerDevice) {
+        val matching = scheduledDrops.value.filter { drop ->
+            drop.sendWhenOnline &&
+                ((peer.fingerprint.isNotBlank() && drop.peerFingerprint == peer.fingerprint) || drop.peerIp == peer.ip)
+        }
+        matching.forEach { sendScheduledDropNow(it) }
+    }
+
+    private fun checkDueScheduledDrops(nowMs: Long) {
+        val due = scheduledDrops.value.filter { !it.sendWhenOnline && it.triggerAtMs in 1..nowMs }
+        due.forEach { sendScheduledDropNow(it) }
+    }
+
+    fun createExpiringShareLink(
+        label: String,
+        items: List<QueuedItem>,
+        maxDownloads: Int,
+        ttlMinutes: Int,
+    ): ExpiringShareLink? {
+        if (items.isEmpty()) {
+            showBanner("Select or queue files first")
+            return null
+        }
+        val link = server.createExpiringLink(label, items, maxDownloads, ttlMinutes)
+        feedback.play(FeedbackCue.SUCCESS)
+        showBanner("Created expiring link (${if (maxDownloads == 0) "unlimited" else "${maxDownloads}x"}, ${ttlMinutes}m)")
+        return link
+    }
+
+    fun revokeExpiringShareLink(token: String) {
+        server.revokeExpiringLink(token)
+        showBanner("Link revoked")
+    }
+
+    fun compressQueuedImagesAndStripExif() = viewModelScope.launch(Dispatchers.IO) {
+        val current = _queuedItems.value
+        val images = current.filter { it.mimeType.startsWith("image/") && it.uriString != null }
+        if (images.isEmpty()) {
+            showBanner("No images in queue to optimize")
+            return@launch
+        }
+        var optimized = 0
+        var savedBytes = 0L
+        val next = current.map { item ->
+            if (!item.mimeType.startsWith("image/") || item.uriString == null) item
+            else {
+                val res = com.example.core.files.MediaAndArchiveTools.compressImageAndStripExif(getApplication(), item)
+                val out = res.getOrNull()
+                if (out != null) {
+                    optimized++
+                    savedBytes += (item.sizeBytes - out.sizeBytes).coerceAtLeast(0L)
+                    out
+                } else item
+            }
+        }
+        _queuedItems.value = next
+        feedback.play(FeedbackCue.SUCCESS)
+        showBanner("Optimized $optimized image(s), EXIF stripped (saved ${formatBytes(savedBytes)})")
+    }
+
+    fun mergeQueuedImagesToPdf() = viewModelScope.launch(Dispatchers.IO) {
+        val images = _queuedItems.value.filter { it.mimeType.startsWith("image/") && it.uriString != null }
+        if (images.isEmpty()) {
+            showBanner("Add at least 1 image to make a PDF")
+            return@launch
+        }
+        val res = com.example.core.files.MediaAndArchiveTools.mergeImagesToPdf(
+            context = getApplication(),
+            images = images,
+            outputName = "kiraDrop_${System.currentTimeMillis() % 100000}.pdf",
+        )
+        res.onSuccess { pdfItem ->
+            _queuedItems.update { list -> list + pdfItem }
+            feedback.play(FeedbackCue.SUCCESS)
+            showBanner("Created ${pdfItem.name} (${formatBytes(pdfItem.sizeBytes)})")
+        }.onFailure { err ->
+            showBanner("PDF merge failed: ${err.localizedMessage}")
+        }
+    }
+
+    fun togglePinMeshMessage(msgId: String) = viewModelScope.launch {
+        val cur = pinnedMeshMsgIds.value
+        val next = if (msgId in cur) cur - msgId else cur + msgId
+        settingsRepo.savePinnedMeshMsgIds(next)
+        showBanner(if (msgId in next) "Message pinned" else "Message unpinned")
+    }
+
+    fun sendMeshPoll(
+        question: String,
+        options: List<String>,
+        targetFingerprint: String = "",
+        channelName: String = "",
+    ) {
+        val encoded = com.example.core.mesh.MeshPollCodec.encodePoll(question, options)
+        sendMeshMessage(text = encoded, targetFingerprint = targetFingerprint, channelName = channelName)
+    }
+
+    fun sendMeshPollVote(
+        pollId: String,
+        optionIndex: Int,
+        targetFingerprint: String = "",
+        channelName: String = "",
+    ) {
+        val encoded = com.example.core.mesh.MeshPollCodec.encodeVote(pollId, optionIndex, _fingerprint.value.ifBlank { "me" })
+        val sent = meshChatEngine.sendMessage(
+            text = encoded,
+            targetFingerprint = targetFingerprint,
+            channelName = channelName,
+        )
+        insertOutgoingMesh(sent)
+    }
+
+    fun clearStorageCacheNow() = viewModelScope.launch(Dispatchers.IO) {
+        val freed = com.example.core.files.StorageUsageHelper.clearReclaimable(getApplication())
+        feedback.play(FeedbackCue.SUCCESS)
+        showBanner("Cleaned ${formatBytes(freed)} from cache")
+    }
+
+    fun updateAutoSortMode(mode: AutoSortMode) = viewModelScope.launch {
+        settingsRepo.updateAutoSortMode(mode)
+        showBanner("Auto-sort: ${mode.label}")
+    }
+
+    fun addQuickSnippet(title: String, body: String) = viewModelScope.launch {
+        val cleanBody = body.trim().take(1000)
+        if (cleanBody.isEmpty()) return@launch
+        val cleanTitle = title.trim().ifBlank { cleanBody.take(24) }.take(40)
+        val snippet = QuickSnippet(title = cleanTitle, body = cleanBody)
+        settingsRepo.saveQuickSnippets((quickSnippets.value + snippet).takeLast(30))
+        feedback.play(FeedbackCue.SUCCESS)
+        showBanner("Saved snippet \"$cleanTitle\"")
+    }
+
+    fun deleteQuickSnippet(id: String) = viewModelScope.launch {
+        settingsRepo.saveQuickSnippets(quickSnippets.value.filterNot { it.id == id })
+        showBanner("Snippet deleted")
+    }
+
+    fun queueQuickSnippet(snippet: QuickSnippet) {
+        addTextNoteToQueue(snippet.body)
+    }
+
+    fun batchRenameQueuedItems(prefix: String, addNumbering: Boolean) {
+        val cleanPrefix = prefix.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        if (cleanPrefix.isEmpty() && !addNumbering) return
+        val current = _queuedItems.value
+        if (current.isEmpty()) return
+        val padWidth = current.size.toString().length.coerceAtLeast(2)
+        val renamed = current.mapIndexed { idx, item ->
+            val dot = item.name.lastIndexOf('.')
+            val ext = if (dot > 0 && dot < item.name.length - 1) item.name.substring(dot) else ""
+            val origBase = if (dot > 0) item.name.substring(0, dot) else item.name
+            val base = cleanPrefix.ifEmpty { origBase }
+            val num = if (addNumbering) "_${(idx + 1).toString().padStart(padWidth, '0')}" else ""
+            item.copy(name = "$base$num$ext")
+        }
+        _queuedItems.value = renamed
+        feedback.play(FeedbackCue.SUCCESS)
+        showBanner("Renamed ${renamed.size} queued item(s)")
+    }
+
+    fun setHistorySelfDestruct(recordId: Long, minutes: Int) = viewModelScope.launch {
+        val next = selfDestructTargets.value.toMutableMap()
+        if (minutes <= 0) {
+            next.remove(recordId)
+            settingsRepo.saveSelfDestructTargets(next)
+            showBanner("Self-destruct timer cleared")
+        } else {
+            next[recordId] = System.currentTimeMillis() + minutes * 60_000L
+            settingsRepo.saveSelfDestructTargets(next)
+            val label = if (minutes >= 60) "${minutes / 60}h" else "${minutes}m"
+            showBanner("Self-destruct armed ($label)")
+        }
+    }
+
+    fun shredHistoryItemNow(record: TransferRecordEntity) = viewModelScope.launch(Dispatchers.IO) {
+        shredRecordInternal(record)
+        val next = selfDestructTargets.value.toMutableMap().apply { remove(record.id) }
+        settingsRepo.saveSelfDestructTargets(next)
+        feedback.play(FeedbackCue.TAP)
+        showBanner("Shredded ${record.fileName}")
+    }
+
+    private suspend fun shredRecordInternal(record: TransferRecordEntity) {
+        record.localUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+            runCatching {
+                val uri = Uri.parse(uriStr)
+                if (uri.scheme == "file") {
+                    uri.path?.let { File(it).takeIf(File::exists)?.delete() }
+                } else {
+                    getApplication<Application>().contentResolver.delete(uri, null, null)
+                }
+            }
+        }
+        historyRepo.deleteTransfer(record.id)
+    }
+
+    private suspend fun purgeExpiredSelfDestructs(nowMs: Long) {
+        val targets = selfDestructTargets.value
+        val expiredIds = targets.filterValues { it in 1..nowMs }.keys
+        if (expiredIds.isEmpty()) return
+        val snapshot = historyRepo.getHistorySnapshot()
+        snapshot.filter { it.id in expiredIds }.forEach { shredRecordInternal(it) }
+        val remaining = targets.filterKeys { it !in expiredIds }
+        settingsRepo.saveSelfDestructTargets(remaining)
+    }
+
+    fun updateSoundTheme(theme: SoundTheme) = viewModelScope.launch {
+        feedback.soundTheme = theme
+        settingsRepo.updateSoundTheme(theme)
+        feedback.previewSoundTheme(theme)
+        showBanner("Sound theme: ${theme.label}")
+    }
+
+    fun updateSplitChunkMb(mb: Int) = viewModelScope.launch {
+        settingsRepo.updateSplitChunkMb(mb)
+        showBanner(if (mb <= 0) "Auto-split turned off" else "Large file split set to ${mb} MB parts")
+    }
+
+    fun splitQueuedLargeFiles(chunkMbOverride: Int = 0) = viewModelScope.launch(Dispatchers.IO) {
+        val chunkMb = if (chunkMbOverride > 0) chunkMbOverride else settings.value.splitChunkMb.takeIf { it > 0 } ?: 25
+        val current = _queuedItems.value
+        if (current.isEmpty()) return@launch
+        val out = mutableListOf<QueuedItem>()
+        var splitCount = 0
+        current.forEach { item ->
+            if (item.kind == QueuedItemKind.FILE && item.sizeBytes > chunkMb * 1024L * 1024L) {
+                val res = com.example.core.files.SplitFileHelper.splitQueuedItem(getApplication(), item, chunkMb)
+                val parts = res.getOrNull()
+                if (parts != null && parts.size > 1) {
+                    out += parts
+                    splitCount++
+                } else {
+                    out += item
+                }
+            } else {
+                out += item
+            }
+        }
+        _queuedItems.value = out
+        if (splitCount > 0) {
+            feedback.play(FeedbackCue.SUCCESS)
+            showBanner("Split $splitCount file(s) into ${out.size} total item(s) (${chunkMb} MB parts)")
+        } else {
+            showBanner("No queued files exceed ${chunkMb} MB")
+        }
+    }
+
+    fun rejoinSplitParts(partUris: List<Uri>) = viewModelScope.launch(Dispatchers.IO) {
+        if (partUris.size < 2) {
+            showBanner("Select at least 2 .part files to rejoin")
+            return@launch
+        }
+        val res = com.example.core.files.SplitFileHelper.rejoinParts(getApplication(), partUris)
+        res.onSuccess { name ->
+            feedback.play(FeedbackCue.SUCCESS)
+            showBanner("Rejoined into Downloads/kiraDrop/Rejoined/$name")
+        }.onFailure { err ->
+            feedback.play(FeedbackCue.ERROR)
+            showBanner("Rejoin failed: ${err.localizedMessage}")
+        }
+    }
+
+    fun updateWatchFolderConfig(uri: String, label: String, enabled: Boolean, targetPeer: PeerDevice?) = viewModelScope.launch {
+        val current = settings.value
+        val fp = targetPeer?.fingerprint ?: current.watchFolderTargetFp
+        val alias = targetPeer?.alias ?: current.watchFolderTargetAlias
+        val ip = targetPeer?.ip ?: current.watchFolderTargetIp
+        val port = targetPeer?.port ?: current.watchFolderTargetPort
+        settingsRepo.updateWatchFolder(
+            uri = uri,
+            label = label,
+            enabled = enabled,
+            targetFp = fp,
+            targetAlias = alias,
+            targetIp = ip,
+            targetPort = port,
+        )
+        showBanner(if (enabled && uri.isNotBlank()) "Watching \"$label\" for auto-sync" else "Watch-folder updated")
+    }
+
+    fun setWatchFolderEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.setWatchFolderEnabled(enabled)
+        showBanner(if (enabled) "Watch-folder auto-sync enabled" else "Watch-folder auto-sync paused")
+    }
+
+    fun updateWalkieAutoPlay(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateWalkieAutoPlay(enabled)
+        showBanner(if (enabled) "Walkie-talkie auto-play enabled" else "Walkie-talkie auto-play off")
+    }
+
+    private suspend fun checkWatchFolderAutoSync() {
+        val s = settings.value
+        if (!s.watchFolderEnabled || s.watchFolderUri.isBlank() || s.watchFolderTargetIp.isBlank()) return
+        val seen = settingsRepo.parseWatchFolderSeen(s.watchFolderSeenJson).toMutableSet()
+        val found = com.example.core.files.WatchFolderManager.scanNewFiles(getApplication(), s.watchFolderUri, seen)
+        if (found.isEmpty()) return
+        val peer = discoveryEngine.peers.value.values.firstOrNull {
+            (s.watchFolderTargetFp.isNotBlank() && it.fingerprint == s.watchFolderTargetFp) || it.ip == s.watchFolderTargetIp
+        } ?: PeerDevice(
+            id = s.watchFolderTargetFp.ifBlank { s.watchFolderTargetIp },
+            alias = s.watchFolderTargetAlias.ifBlank { "Favourite" },
+            ip = s.watchFolderTargetIp,
+            port = s.watchFolderTargetPort,
+            fingerprint = s.watchFolderTargetFp,
+        )
+        val items = found.map { it.item }
+        val outcome = transferClient.sendItems(
+            peer = peer,
+            items = items,
+            settings = s,
+            selfFingerprint = _fingerprint.value,
+            pin = null,
+            onTransferUpdate = { upsertActiveTransfer(it) },
+            onTransferFinished = { t ->
+                upsertActiveTransfer(t)
+                if (s.saveToHistory) recordHistory(t, peer.deviceType.displayLabel, null)
+            },
+        )
+        if (outcome is SendOutcome.Success) {
+            found.forEach { seen.add(it.key) }
+            settingsRepo.saveWatchFolderSeen(seen)
+            showBanner("Auto-synced ${found.size} new file(s) to ${peer.alias}")
         }
     }
 
@@ -1592,6 +2282,74 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
     fun setOnboardingCompleted(v: Boolean) = viewModelScope.launch { settingsRepo.setOnboardingCompleted(v) }
+
+    fun updateDuplicateGuardAction(action: DuplicateFileAction) = viewModelScope.launch {
+        settingsRepo.updateDuplicateGuardAction(action)
+        showBanner("Duplicate guard: ${action.label}")
+    }
+
+    fun updateBandwidthCapMbps(mbps: Int) = viewModelScope.launch {
+        settingsRepo.updateBandwidthCapMbps(mbps)
+        showBanner(if (mbps <= 0) "Transfer speed cap removed" else "Speed capped at $mbps MB/s")
+    }
+
+    fun updateQuietHours(enabled: Boolean, startHour: Int, endHour: Int) = viewModelScope.launch {
+        settingsRepo.updateQuietHours(enabled, startHour, endHour)
+        showBanner(
+            if (enabled) "Quiet hours active (${"%02d:00".format(startHour)}–${"%02d:00".format(endHour)})"
+            else "Quiet hours turned off"
+        )
+    }
+
+    fun updateHistoryRetentionDays(days: Int) = viewModelScope.launch(Dispatchers.IO) {
+        settingsRepo.updateHistoryRetentionDays(days)
+        val purged = if (days > 0) historyRepo.purgeHistoryOlderThanDays(days) else 0
+        showBanner(
+            when {
+                days <= 0 -> "History kept forever"
+                purged > 0 -> "Retention set to $days days (cleared $purged old item(s))"
+                else -> "Auto-delete history older than $days days"
+            }
+        )
+    }
+
+    fun updateSharedFolder(uri: String, label: String, enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.updateSharedFolder(uri, label, enabled)
+        showBanner(if (enabled) "Sharing folder \"$label\" on LAN web portal" else "Shared folder cleared")
+    }
+
+    fun setSharedFolderEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepo.setSharedFolderEnabled(enabled)
+        showBanner(if (enabled) "Shared folder browser enabled" else "Shared folder browser paused")
+    }
+
+    fun exportSettingsProfile(targetUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val json = settingsRepo.exportProfileJson(settings.value)
+            getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            } ?: error("Cannot open output file")
+            feedback.play(FeedbackCue.SUCCESS)
+            showBanner("Exported settings & theme profile")
+        }.onFailure {
+            feedback.play(FeedbackCue.ERROR)
+            showBanner("Profile export failed: ${it.localizedMessage}")
+        }
+    }
+
+    fun importSettingsProfile(sourceUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val raw = getApplication<Application>().contentResolver.openInputStream(sourceUri)?.use { input ->
+                input.bufferedReader().readText()
+            } ?: error("Cannot read profile file")
+            val name = settingsRepo.importProfileJson(raw).getOrThrow()
+            feedback.play(FeedbackCue.SUCCESS)
+            showBanner("Imported profile ($name)")
+        }.onFailure {
+            feedback.play(FeedbackCue.ERROR)
+            showBanner("Import failed: ${it.localizedMessage ?: "Invalid profile JSON"}")
+        }
+    }
 
     fun regenerateFingerprint() = viewModelScope.launch {
         val next = settingsRepo.regenerateFingerprint { TlsIdentityManager.generateDeviceFingerprint() }

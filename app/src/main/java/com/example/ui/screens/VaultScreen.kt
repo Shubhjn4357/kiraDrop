@@ -24,13 +24,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
@@ -63,6 +68,7 @@ import com.example.core.model.FluxSettings
 import com.example.core.model.PeerDevice
 import com.example.core.model.VaultBackupSchedule
 import com.example.core.model.formatBytes
+import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.EncryptedVaultManager
 import com.example.core.security.VaultItem
 import com.example.ui.components.fileCategoryIcon
@@ -82,14 +88,21 @@ fun VaultScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val activity = remember(context) { context.findHostActivity() }
+    val biometricAvailable = remember(context) { BiometricAuthHelper.isAvailable(context) }
     val hasPin = settings.vaultPinHash.isNotBlank()
     var unlocked by remember(hasPin) { mutableStateOf(!hasPin) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
+    var biometricError by remember { mutableStateOf<String?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
     var showTargetPicker by remember { mutableStateOf(false) }
     var newPinDraft by remember { mutableStateOf("") }
     var exportTarget by remember { mutableStateOf<VaultItem?>(null) }
+    var showBackupExportDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var backupPassphraseDraft by remember { mutableStateOf("") }
+    var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     val importPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -104,6 +117,26 @@ fun VaultScreen(
         exportTarget = null
         if (uri != null && item != null) {
             viewModel.exportVaultItem(item, uri)
+        }
+    }
+
+    val backupExportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val pass = backupPassphraseDraft
+        backupPassphraseDraft = ""
+        if (uri != null && pass.length >= 4) {
+            viewModel.exportPortableVaultBackup(pass, uri)
+        }
+    }
+
+    val backupRestorePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+            backupPassphraseDraft = ""
+            showBackupRestoreDialog = true
         }
     }
 
@@ -226,6 +259,7 @@ fun VaultScreen(
                                             unlocked = true
                                             pinInput = ""
                                             pinError = false
+                                            biometricError = null
                                         } else {
                                             pinError = true
                                         }
@@ -234,6 +268,44 @@ fun VaultScreen(
                                     modifier = Modifier.fillMaxWidth().testTag("vault_unlock_button"),
                                 ) {
                                     Text("Unlock Vault")
+                                }
+                                if (settings.vaultBiometricEnabled && biometricAvailable && activity != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            biometricError = null
+                                            BiometricAuthHelper.authenticate(
+                                                activity = activity,
+                                                title = "Unlock Encrypted Vault",
+                                                subtitle = "Confirm your identity to access protected files",
+                                                onSuccess = {
+                                                    unlocked = true
+                                                    pinInput = ""
+                                                    pinError = false
+                                                    biometricError = null
+                                                },
+                                                onError = { err ->
+                                                    if (err != "Cancelled") biometricError = err
+                                                },
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth().testTag("vault_biometric_unlock_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fingerprint,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Unlock with Biometrics")
+                                    }
+                                    biometricError?.let { msg ->
+                                        Text(
+                                            text = msg,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -311,6 +383,27 @@ fun VaultScreen(
                                     modifier = Modifier.weight(1f).testTag("vault_backup_now_button"),
                                 ) {
                                     Text("Back up now", maxLines = 1)
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        backupPassphraseDraft = ""
+                                        showBackupExportDialog = true
+                                    },
+                                    enabled = vaultItems.isNotEmpty(),
+                                    modifier = Modifier.weight(1f).testTag("vault_export_portable_button"),
+                                ) {
+                                    Text("Export .kdv", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { backupRestorePicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.weight(1f).testTag("vault_restore_portable_button"),
+                                ) {
+                                    Text("Restore .kdv", maxLines = 1)
                                 }
                             }
                         }
@@ -429,6 +522,27 @@ fun VaultScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth().testTag("vault_set_pin_input"),
                     )
+                    if (biometricAvailable) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Biometric unlock", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Use fingerprint or face to unlock Vault",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = settings.vaultBiometricEnabled,
+                                onCheckedChange = { viewModel.updateVaultBiometricEnabled(it) },
+                                modifier = Modifier.testTag("vault_biometric_switch"),
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -511,4 +625,102 @@ fun VaultScreen(
             },
         )
     }
+
+    if (showBackupExportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showBackupExportDialog = false
+                backupPassphraseDraft = ""
+            },
+            title = { Text("Export Encrypted Vault Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Create a portable PBKDF2 + AES-256-GCM (.kdv) archive you can restore on any device. Remember this passphrase — it cannot be recovered.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = backupPassphraseDraft,
+                        onValueChange = { backupPassphraseDraft = it.take(64) },
+                        label = { Text("Backup passphrase (4+ chars)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("vault_export_passphrase_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBackupExportDialog = false
+                        backupExportPicker.launch("kiradrop_vault_backup.kdv")
+                    },
+                    enabled = backupPassphraseDraft.length >= 4,
+                    modifier = Modifier.testTag("vault_export_passphrase_confirm"),
+                ) { Text("Choose location") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showBackupExportDialog = false
+                    backupPassphraseDraft = ""
+                }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showBackupRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showBackupRestoreDialog = false
+                pendingRestoreUri = null
+                backupPassphraseDraft = ""
+            },
+            title = { Text("Restore Vault Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter the passphrase used when exporting this .kdv vault archive.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = backupPassphraseDraft,
+                        onValueChange = { backupPassphraseDraft = it.take(64) },
+                        label = { Text("Backup passphrase") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("vault_restore_passphrase_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uri = pendingRestoreUri
+                        val pass = backupPassphraseDraft
+                        showBackupRestoreDialog = false
+                        pendingRestoreUri = null
+                        backupPassphraseDraft = ""
+                        if (uri != null) viewModel.restorePortableVaultBackup(pass, uri)
+                    },
+                    enabled = backupPassphraseDraft.length >= 4,
+                    modifier = Modifier.testTag("vault_restore_passphrase_confirm"),
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showBackupRestoreDialog = false
+                    pendingRestoreUri = null
+                    backupPassphraseDraft = ""
+                }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }

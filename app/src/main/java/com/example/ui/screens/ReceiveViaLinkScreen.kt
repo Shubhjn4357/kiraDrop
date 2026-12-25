@@ -33,11 +33,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -64,9 +69,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.files.FileUtils
+import com.example.core.model.ExpiringShareLink
 import com.example.core.model.FluxSettings
+import com.example.core.model.QueuedItem
 import com.example.core.network.WifiDirectGroupState
 import com.example.core.network.WifiDirectManager
+import com.example.core.nfc.NfcPairingHelper
 import com.example.ui.components.PairingMatrixCode
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -82,6 +90,8 @@ fun ReceiveViaLinkScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     wifiDirectState: WifiDirectGroupState = WifiDirectGroupState(),
+    expiringLinks: List<ExpiringShareLink> = emptyList(),
+    queuedItems: List<QueuedItem> = emptyList(),
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -94,8 +104,14 @@ fun ReceiveViaLinkScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     var showHotspotQr by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
+    var showNfcDialog by remember { mutableStateOf(false) }
+    var nfcWriteMode by remember { mutableStateOf(false) }
+    var nfcStatusText by remember { mutableStateOf("Hold an NFC tag against the back of this phone…") }
     var showPinDialog by remember { mutableStateOf(false) }
     var pinDraft by remember(settings.receivePin) { mutableStateOf(settings.receivePin) }
+    var showCreateLinkDialog by remember { mutableStateOf(false) }
+    var linkMaxDownloads by remember { mutableStateOf(1) }
+    var linkTtlMinutes by remember { mutableStateOf(60) }
 
     val p2pPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -184,7 +200,7 @@ fun ReceiveViaLinkScreen(
                     onClick = { FileUtils.shareTextToOtherApps(context, linkUrl, "Share kiraDrop link") },
                     modifier = Modifier.testTag("link_share_button"),
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = stringResource(R.string.cd_share_file))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = stringResource(R.string.cd_share_file))
                 }
             }
 
@@ -385,6 +401,115 @@ fun ReceiveViaLinkScreen(
                             Text("Paste Link")
                         }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            if (!NfcPairingHelper.isAvailable(context)) {
+                                viewModel.showBanner("This device does not have NFC hardware")
+                            } else if (!NfcPairingHelper.isEnabled(context)) {
+                                viewModel.showBanner("Turn on NFC in system settings first")
+                                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                            } else {
+                                nfcWriteMode = false
+                                nfcStatusText = "Hold a kiraDrop NFC tag to pair, or switch to Write Tag."
+                                showNfcDialog = true
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().testTag("nfc_tap_pair_button"),
+                    ) {
+                        Icon(Icons.Rounded.Nfc, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("NFC Tap-to-Pair")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // One-Time Expiring Web Links Card
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().testTag("expiring_links_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "One-Time Expiring Links",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Share your currently queued files with a token URL that auto-expires by time or download count.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { showCreateLinkDialog = true },
+                        enabled = queuedItems.isNotEmpty(),
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().testTag("create_expiring_link_button"),
+                    ) {
+                        Text(
+                            if (queuedItems.isEmpty()) "Queue files in Send tab first"
+                            else "Create link for ${queuedItems.size} queued file(s)",
+                        )
+                    }
+                    expiringLinks.forEach { link ->
+                        val url = "$linkUrl/s/${link.token}"
+                        val remMin = ((link.expiresAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+                        val dlText = if (link.maxDownloads == 0) "${link.downloadsUsed} downloads" else "${link.downloadsUsed}/${link.maxDownloads} downloads"
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(link.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "$dlText · ~${remMin}m left",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cb?.setPrimaryClip(ClipData.newPlainText("kiraDrop expiring link", url))
+                                        viewModel.showBanner("Copied expiring link")
+                                    },
+                                    modifier = Modifier.testTag("copy_expiring_link_button"),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy expiring link")
+                                }
+                                IconButton(
+                                    onClick = { viewModel.revokeExpiringShareLink(link.token) },
+                                    modifier = Modifier.testTag("revoke_expiring_link_button"),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Revoke link")
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -468,6 +593,137 @@ fun ReceiveViaLinkScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showNfcDialog) {
+        val encodedAlias = remember(settings.deviceAlias) {
+            runCatching { URLEncoder.encode(settings.deviceAlias, "UTF-8") }.getOrDefault(settings.deviceAlias)
+        }
+        val pairingUri = "kiradrop://pair?url=$linkUrl&fp=${fingerprint.take(16)}&alias=$encodedAlias"
+        DisposableEffect(showNfcDialog, nfcWriteMode) {
+            val activity = context as? android.app.Activity
+            val adapter = android.nfc.NfcAdapter.getDefaultAdapter(context)
+            if (activity != null && adapter != null && adapter.isEnabled) {
+                val flags = android.nfc.NfcAdapter.FLAG_READER_NFC_A or
+                    android.nfc.NfcAdapter.FLAG_READER_NFC_B or
+                    android.nfc.NfcAdapter.FLAG_READER_NFC_F or
+                    android.nfc.NfcAdapter.FLAG_READER_NFC_V
+                adapter.enableReaderMode(activity, { tag ->
+                    if (nfcWriteMode) {
+                        val res = NfcPairingHelper.writePairingTag(tag, pairingUri)
+                        activity.runOnUiThread {
+                            if (res.isSuccess) {
+                                nfcStatusText = "Pairing link written to NFC tag!"
+                                viewModel.showBanner("NFC pairing tag ready")
+                            } else {
+                                nfcStatusText = "Write failed: ${res.exceptionOrNull()?.localizedMessage}"
+                            }
+                        }
+                    } else {
+                        val found = NfcPairingHelper.readPairingTag(tag)
+                        activity.runOnUiThread {
+                            if (!found.isNullOrBlank()) {
+                                viewModel.handlePairingLink(found)
+                                showNfcDialog = false
+                            } else {
+                                nfcStatusText = "No kiraDrop pairing link found on that tag."
+                            }
+                        }
+                    }
+                }, flags, null)
+            }
+            onDispose {
+                if (activity != null && adapter != null) {
+                    runCatching { adapter.disableReaderMode(activity) }
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showNfcDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text(if (nfcWriteMode) "Write NFC Pairing Tag" else "Read NFC Pairing Tag") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(nfcStatusText, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = pairingUri,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            nfcWriteMode = !nfcWriteMode
+                            nfcStatusText = if (nfcWriteMode) {
+                                "Tap a blank or writable NFC sticker to save this device's pairing link."
+                            } else {
+                                "Hold a kiraDrop NFC tag against this phone to pair instantly."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("nfc_toggle_mode_button"),
+                    ) {
+                        Text(if (nfcWriteMode) "Switch to Read Mode" else "Switch to Write Tag Mode")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNfcDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showCreateLinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateLinkDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Create Expiring Link") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Download limit", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1 to "1x", 3 to "3x", 10 to "10x", 0 to "∞").forEach { (valCount, lbl) ->
+                            FilterChip(
+                                selected = linkMaxDownloads == valCount,
+                                onClick = { linkMaxDownloads = valCount },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+                    Text("Expires after", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(10 to "10m", 60 to "1h", 1440 to "24h").forEach { (mins, lbl) ->
+                            FilterChip(
+                                selected = linkTtlMinutes == mins,
+                                onClick = { linkTtlMinutes = mins },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val created = viewModel.createExpiringShareLink(
+                            label = if (queuedItems.size == 1) queuedItems.first().name else "${queuedItems.size} files",
+                            items = queuedItems,
+                            maxDownloads = linkMaxDownloads,
+                            ttlMinutes = linkTtlMinutes,
+                        )
+                        if (created != null) {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cb?.setPrimaryClip(ClipData.newPlainText("kiraDrop link", "$linkUrl/s/${created.token}"))
+                        }
+                        showCreateLinkDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_create_expiring_link"),
+                ) { Text("Create & Copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateLinkDialog = false }) { Text("Cancel") }
             },
         )
     }

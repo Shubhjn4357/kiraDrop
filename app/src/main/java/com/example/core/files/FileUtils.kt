@@ -104,10 +104,13 @@ object FileUtils {
         inputStream: InputStream,
         expectedBytes: Long,
         customTreeUri: String = "",
+        subfolder: String? = null,
         onProgress: (Long) -> Unit,
     ): SavedFileResult {
         val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "kiradrop_${System.currentTimeMillis()}" }
-        val subfolder = categorySubfolder(mimeType, safeName)
+        val resolvedSubfolder = (subfolder ?: categorySubfolder(mimeType, safeName))
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
         val md = MessageDigest.getInstance("SHA-256")
         val dis = DigestInputStream(inputStream, md)
         val buffer = ByteArray(64 * 1024)
@@ -161,7 +164,7 @@ object FileUtils {
         }
 
         val savedUri: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val relPath = if (subfolder.isNotEmpty()) "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop/$subfolder"
+            val relPath = if (resolvedSubfolder.isNotEmpty()) "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop/$resolvedSubfolder"
             else "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop"
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, safeName)
@@ -185,7 +188,7 @@ object FileUtils {
             }
         } else {
             val base = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "kiraDrop")
-            val dir = (if (subfolder.isNotEmpty()) File(base, subfolder) else base).apply { mkdirs() }
+            val dir = (if (resolvedSubfolder.isNotEmpty()) File(base, resolvedSubfolder) else base).apply { mkdirs() }
             var dest = File(dir, safeName)
             if (dest.exists()) {
                 val stem = safeName.substringBeforeLast('.')

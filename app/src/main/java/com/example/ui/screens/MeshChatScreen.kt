@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -65,17 +70,27 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Poll
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -86,6 +101,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +123,10 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.model.EphemeralTimer
 import com.example.core.model.PeerDevice
+import com.example.core.model.QuickSnippet
 import com.example.core.model.ReceiveChime
+import com.example.data.ClipboardSnippetEntity
+import com.example.data.MeshChannelEntity
 import com.example.data.MeshMessageEntity
 import com.example.data.PeerPreferenceEntity
 import com.example.data.TrustedPeerEntity
@@ -129,6 +148,7 @@ private val QUICK_REPLIES = listOf(
     "Check Wi-Fi",
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MeshChatScreen(
     viewModel: FluxDropViewModel,
@@ -145,7 +165,12 @@ fun MeshChatScreen(
     isDictating: Boolean = false,
     dictationPartial: String = "",
     peerPreferences: Map<String, PeerPreferenceEntity> = emptyMap(),
+    meshChannels: List<MeshChannelEntity> = emptyList(),
+    clipboardHistory: List<ClipboardSnippetEntity> = emptyList(),
     typingPeers: Map<String, String> = emptyMap(),
+    selfFingerprint: String = "",
+    quickSnippets: List<QuickSnippet> = emptyList(),
+    walkieAutoPlay: Boolean = false,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -153,12 +178,26 @@ fun MeshChatScreen(
 
     var draft by remember { mutableStateOf("") }
     var targetFingerprint by remember { mutableStateOf("") }
+    var activeChannel by remember { mutableStateOf("") }
+    var showCreateChannelDialog by remember { mutableStateOf(false) }
+    var channelDraft by remember { mutableStateOf("") }
+    var manageChannel by remember { mutableStateOf<MeshChannelEntity?>(null) }
+    var showClipboardSheet by remember { mutableStateOf(false) }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showTopology by remember { mutableStateOf(true) }
     var ephemeralTimer by remember { mutableStateOf(EphemeralTimer.OFF) }
     var exportMenuOpen by remember { mutableStateOf(false) }
+    var showCreatePollDialog by remember { mutableStateOf(false) }
+    var showSnippetsDialog by remember { mutableStateOf(false) }
+    var waveformBars by remember { mutableStateOf(List(20) { 0.14f }) }
+    var voicePlaybackProgress by remember { mutableStateOf(0f) }
+    var walkieMode by remember { mutableStateOf(false) }
+    var pttPressed by remember { mutableStateOf(false) }
+    val currentTargetFp by rememberUpdatedState(targetFingerprint)
+    val currentEphemeralTimer by rememberUpdatedState(ephemeralTimer)
+    val currentChannel by rememberUpdatedState(activeChannel)
 
     var safetyTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var soundTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
@@ -193,7 +232,7 @@ fun MeshChatScreen(
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) viewModel.sendMeshImage(uri, targetFingerprint, ephemeralTimer) }
+    ) { uri -> if (uri != null) viewModel.sendMeshImage(uri, targetFingerprint, ephemeralTimer, activeChannel) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -220,17 +259,57 @@ fun MeshChatScreen(
         }
     }
 
-    val filtered = remember(messages, targetFingerprint, showStarredOnly, searchQuery) {
+    LaunchedEffect(isRecordingVoice) {
+        if (!isRecordingVoice) {
+            waveformBars = List(20) { 0.14f }
+        } else {
+            while (isRecordingVoice) {
+                val amp = viewModel.sampleVoiceAmplitude()
+                waveformBars = waveformBars.drop(1) + amp
+                delay(90L)
+            }
+        }
+    }
+
+    LaunchedEffect(playingVoicePath) {
+        if (playingVoicePath == null) {
+            voicePlaybackProgress = 0f
+        } else {
+            while (playingVoicePath != null) {
+                voicePlaybackProgress = viewModel.sampleVoicePlaybackProgress()
+                delay(150L)
+            }
+        }
+    }
+
+    val pollTallies = remember(messages, selfFingerprint) {
+        val myId = selfFingerprint.ifBlank { "me" }
+        val latestVotes = mutableMapOf<String, MutableMap<String, Int>>()
+        messages.sortedBy { it.timestampMs }.forEach { msg ->
+            val vote = com.example.core.mesh.MeshPollCodec.decodeVote(msg.text) ?: return@forEach
+            val voterKey = if (msg.isOutgoing) myId else msg.senderFingerprint.ifBlank { vote.voterId }
+            latestVotes.getOrPut(vote.pollId) { mutableMapOf() }[voterKey] = vote.optionIndex
+        }
+        latestVotes.mapValues { (_, voterMap) ->
+            val counts = mutableMapOf<Int, Int>()
+            voterMap.values.forEach { idx -> counts[idx] = (counts[idx] ?: 0) + 1 }
+            com.example.core.mesh.MeshPollTally(counts, voterMap.size, voterMap[myId])
+        }
+    }
+
+    val filtered = remember(messages, targetFingerprint, activeChannel, showStarredOnly, searchQuery) {
         val q = searchQuery.trim().lowercase(Locale.getDefault())
         messages.filter { msg ->
+            if (com.example.core.mesh.MeshPollCodec.isVotePacket(msg.text)) return@filter false
             val matchesPeer = targetFingerprint.isBlank() ||
                 msg.senderFingerprint == targetFingerprint ||
                 msg.targetFingerprint == targetFingerprint
+            val matchesChannel = activeChannel.isBlank() || msg.channelName == activeChannel
             val matchesStar = !showStarredOnly || msg.isStarred
             val matchesQuery = q.isEmpty() ||
                 msg.text.lowercase(Locale.getDefault()).contains(q) ||
                 msg.senderAlias.lowercase(Locale.getDefault()).contains(q)
-            matchesPeer && matchesStar && matchesQuery
+            matchesPeer && matchesChannel && matchesStar && matchesQuery
         }
     }
 
@@ -364,6 +443,16 @@ fun MeshChatScreen(
                                 tint = if (selectedPeerVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { showCreatePollDialog = true },
+                        modifier = Modifier.testTag("mesh_create_poll_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Poll,
+                            contentDescription = "Create offline poll",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -511,12 +600,42 @@ fun MeshChatScreen(
             ) {
                 item(key = "all_mesh") {
                     FilterChip(
-                        selected = targetFingerprint.isBlank() && !showStarredOnly,
+                        selected = targetFingerprint.isBlank() && activeChannel.isBlank() && !showStarredOnly,
                         onClick = {
                             targetFingerprint = ""
+                            activeChannel = ""
                             showStarredOnly = false
                         },
                         label = { Text("All Mesh") },
+                    )
+                }
+                items(meshChannels, key = { "ch_${it.name}" }) { ch ->
+                    FilterChip(
+                        selected = activeChannel == ch.name,
+                        onClick = {
+                            if (activeChannel == ch.name) manageChannel = ch
+                            else {
+                                activeChannel = ch.name
+                                targetFingerprint = ""
+                            }
+                        },
+                        leadingIcon = if (ch.isMuted) {
+                            { Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted channel", modifier = Modifier.size(15.dp)) }
+                        } else null,
+                        label = { Text("#${ch.name}", maxLines = 1) },
+                        modifier = Modifier.testTag("mesh_channel_chip_${ch.name}"),
+                    )
+                }
+                item(key = "add_channel") {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            channelDraft = ""
+                            showCreateChannelDialog = true
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = "Create channel", modifier = Modifier.size(16.dp)) },
+                        label = { Text("Channel") },
+                        modifier = Modifier.testTag("mesh_add_channel_chip"),
                     )
                 }
                 if (hasStarred || showStarredOnly) {
@@ -535,6 +654,7 @@ fun MeshChatScreen(
                         selected = targetFingerprint == peer.fingerprint,
                         onClick = {
                             targetFingerprint = if (targetFingerprint == peer.fingerprint) "" else peer.fingerprint
+                            if (targetFingerprint.isNotBlank()) activeChannel = ""
                         },
                         label = { Text(peer.alias, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
@@ -594,38 +714,58 @@ fun MeshChatScreen(
                 ) {
                     items(filtered, key = { it.msgId }) { msg ->
                         val isSelected = msg.msgId in selectedIds
-                        MeshBubble(
-                            msg = msg,
-                            selfAlias = selfAlias,
-                            timeText = timeFmt.format(Date(msg.timestampMs)),
-                            isPlayingVoice = playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank(),
-                            multiSelectMode = multiSelectMode,
-                            isSelected = isSelected,
-                            onToggleVoice = { viewModel.toggleVoiceNotePlayback(msg.attachmentPath) },
-                            onSwipeReply = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                replyTargetMsg = msg
-                            },
-                            onTap = {
-                                if (multiSelectMode) {
-                                    selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
-                                } else if (msg.burnAfterRead && !msg.isOutgoing) {
-                                    viewModel.burnMeshMessage(msg)
-                                    viewModel.showBanner("Message burned after reading")
-                                } else {
-                                    copyMeshText(context, msg.text)
-                                    viewModel.showBanner("Copied · Swipe to reply or long-press for more")
-                                }
-                            },
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (multiSelectMode) {
-                                    selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
-                                } else {
-                                    actionTargetMsg = msg
-                                }
-                            },
-                        )
+                        val poll = remember(msg.text) { com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) }
+                        if (poll != null) {
+                            val tally = pollTallies[poll.pollId] ?: com.example.core.mesh.MeshPollTally(emptyMap(), 0, null)
+                            MeshPollCard(
+                                senderAlias = if (msg.isOutgoing) selfAlias else msg.senderAlias,
+                                timeText = timeFmt.format(Date(msg.timestampMs)),
+                                poll = poll,
+                                tally = tally,
+                                onVote = { idx ->
+                                    viewModel.sendMeshPollVote(poll.pollId, idx, targetFingerprint, activeChannel)
+                                },
+                                onLongPress = { actionTargetMsg = msg },
+                            )
+                        } else {
+                            MeshBubble(
+                                msg = msg,
+                                selfAlias = selfAlias,
+                                timeText = timeFmt.format(Date(msg.timestampMs)),
+                                isPlayingVoice = playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank(),
+                                playbackProgress = if (playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank()) voicePlaybackProgress else 0f,
+                                onSeekVoice = { frac ->
+                                    voicePlaybackProgress = frac
+                                    viewModel.seekVoicePlayback(frac)
+                                },
+                                multiSelectMode = multiSelectMode,
+                                isSelected = isSelected,
+                                onToggleVoice = { viewModel.toggleVoiceNotePlayback(msg.attachmentPath) },
+                                onSwipeReply = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    replyTargetMsg = msg
+                                },
+                                onTap = {
+                                    if (multiSelectMode) {
+                                        selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
+                                    } else if (msg.burnAfterRead && !msg.isOutgoing) {
+                                        viewModel.burnMeshMessage(msg)
+                                        viewModel.showBanner("Message burned after reading")
+                                    } else {
+                                        copyMeshText(context, msg.text)
+                                        viewModel.showBanner("Copied · Swipe to reply or long-press for more")
+                                    }
+                                },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (multiSelectMode) {
+                                        selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
+                                    } else {
+                                        actionTargetMsg = msg
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -702,6 +842,52 @@ fun MeshChatScreen(
                         }
                     }
                 }
+                item(key = "clipboard_history") {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showClipboardSheet = true }
+                            .testTag("mesh_clipboard_history_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Rounded.History, contentDescription = "Clipboard history", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = if (clipboardHistory.isEmpty()) "Clips" else "Clips (${clipboardHistory.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                item(key = "quick_snippets") {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showSnippetsDialog = true }
+                            .testTag("mesh_snippets_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Rounded.Bookmarks, contentDescription = "Quick snippets", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = if (quickSnippets.isEmpty()) "Snippets" else "Snippets (${quickSnippets.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
                 item(key = "ephemeral_timer") {
                     val active = ephemeralTimer != EphemeralTimer.OFF
                     Surface(
@@ -772,15 +958,188 @@ fun MeshChatScreen(
                         }
                     }
                 }
+                item(key = "walkie_mode") {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (walkieMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { walkieMode = !walkieMode }
+                            .testTag("mesh_walkie_mode_chip"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = "Toggle walkie-talkie hold mode",
+                                tint = if (walkieMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (walkieMode) "Walkie ON" else "Walkie",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (walkieMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
                 items(QUICK_REPLIES) { reply ->
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable { viewModel.sendMeshMessage(reply, targetFingerprint, ephemeralTimer) },
+                            .clickable { viewModel.sendMeshMessage(reply, targetFingerprint, ephemeralTimer, activeChannel) },
                     ) {
                         Text(reply, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    }
+                }
+            }
+
+            // Live recording waveform strip
+            AnimatedVisibility(visible = isRecordingVoice) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .testTag("mesh_recording_waveform"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Recording",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Row(
+                            modifier = Modifier.weight(1f).height(26.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            waveformBars.forEach { level ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height((6f + level * 20f).dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error),
+                                )
+                            }
+                        }
+                        TextButton(onClick = { viewModel.cancelVoiceNoteRecording() }) {
+                            Text("Cancel", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+
+            // Walkie-Talkie Hold-to-Talk (PTT) bar
+            AnimatedVisibility(visible = walkieMode) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (pttPressed || isRecordingVoice) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .testTag("mesh_walkie_ptt_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.primary,
+                                )
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onPress = {
+                                            val granted = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.RECORD_AUDIO,
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (!granted) {
+                                                pendingMicAction = "voice"
+                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                return@detectTapGestures
+                                            }
+                                            pttPressed = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.startVoiceNoteRecording()
+                                            val released = tryAwaitRelease()
+                                            pttPressed = false
+                                            if (released) {
+                                                viewModel.stopAndSendVoiceNote(
+                                                    currentTargetFp,
+                                                    currentEphemeralTimer,
+                                                    currentChannel,
+                                                )
+                                            } else {
+                                                viewModel.cancelVoiceNoteRecording()
+                                            }
+                                        },
+                                    )
+                                }
+                                .testTag("mesh_ptt_hold_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (pttPressed || isRecordingVoice) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
+                                    contentDescription = "Hold to talk push-to-talk button",
+                                    tint = if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = if (pttPressed || isRecordingVoice) "Transmitting… Release to send" else "Hold to Talk (PTT)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Auto-play",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Switch(
+                                checked = walkieAutoPlay,
+                                onCheckedChange = { viewModel.updateWalkieAutoPlay(it) },
+                                modifier = Modifier.testTag("mesh_walkie_autoplay_switch"),
+                            )
+                        }
                     }
                 }
             }
@@ -832,7 +1191,7 @@ fun MeshChatScreen(
                         .clip(CircleShape)
                         .clickable {
                             if (isRecordingVoice) {
-                                viewModel.stopAndSendVoiceNote(targetFingerprint, ephemeralTimer)
+                                viewModel.stopAndSendVoiceNote(targetFingerprint, ephemeralTimer, activeChannel)
                             } else if (showMic) {
                                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                                 if (granted) {
@@ -847,7 +1206,7 @@ fun MeshChatScreen(
                                     val snippet = rMsg.text.take(48).replace("\n", " ")
                                     "↩ $rName: \"$snippet\"\n$draft"
                                 } ?: draft
-                                viewModel.sendMeshMessage(finalPayload, targetFingerprint, ephemeralTimer)
+                                viewModel.sendMeshMessage(finalPayload, targetFingerprint, ephemeralTimer, activeChannel)
                                 viewModel.sendTypingStatus(targetFingerprint, false)
                                 draft = ""
                                 replyTargetMsg = null
@@ -1010,6 +1369,410 @@ fun MeshChatScreen(
             },
         )
     }
+
+    if (showCreateChannelDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateChannelDialog = false },
+            title = { Text("New Mesh Channel") },
+            text = {
+                OutlinedTextField(
+                    value = channelDraft,
+                    onValueChange = { channelDraft = it.take(20) },
+                    label = { Text("Channel name (e.g. team, media)") },
+                    prefix = { Text("#") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("mesh_new_channel_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = channelDraft.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+                        if (clean.isNotEmpty()) {
+                            viewModel.createMeshChannel(clean)
+                            activeChannel = clean
+                            targetFingerprint = ""
+                        }
+                        showCreateChannelDialog = false
+                    },
+                    modifier = Modifier.testTag("mesh_new_channel_confirm"),
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateChannelDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    manageChannel?.let { ch ->
+        AlertDialog(
+            onDismissRequest = { manageChannel = null },
+            title = { Text("#${ch.name}") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Mute channel alerts", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = ch.isMuted,
+                        onCheckedChange = { muted ->
+                            viewModel.setMeshChannelMuted(ch.name, muted)
+                            manageChannel = ch.copy(isMuted = muted)
+                        },
+                        modifier = Modifier.testTag("mesh_channel_mute_switch"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { manageChannel = null }) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteMeshChannel(ch.name)
+                        if (activeChannel == ch.name) activeChannel = ""
+                        manageChannel = null
+                    },
+                    modifier = Modifier.testTag("mesh_channel_delete_button"),
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+        )
+    }
+
+    if (showClipboardSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showClipboardSheet = false },
+            modifier = Modifier.testTag("mesh_clipboard_history_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Clipboard History", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    if (clipboardHistory.isNotEmpty()) {
+                        TextButton(
+                            onClick = { viewModel.clearClipboardHistory() },
+                            modifier = Modifier.testTag("clipboard_clear_all_button"),
+                        ) { Text("Clear all") }
+                    }
+                }
+                if (clipboardHistory.isEmpty()) {
+                    Text(
+                        "Shared or synced LAN clipboard snippets will appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.height(320.dp),
+                    ) {
+                        items(clipboardHistory, key = { it.id }) { snippet ->
+                            val isSafeUrl = snippet.text.trim().let {
+                                it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = snippet.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "${snippet.senderAlias} · ${timeFmt.format(Date(snippet.timestampMs))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (isSafeUrl) {
+                                                IconButton(
+                                                    onClick = {
+                                                        runCatching {
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(snippet.text.trim())))
+                                                        }
+                                                    },
+                                                ) {
+                                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = "Open link", modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cb?.setPrimaryClip(ClipData.newPlainText("kiraDrop snippet", snippet.text))
+                                                    viewModel.showBanner("Copied snippet")
+                                                },
+                                            ) {
+                                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Copy snippet", modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    viewModel.sendMeshMessage(snippet.text, targetFingerprint, ephemeralTimer, activeChannel)
+                                                    showClipboardSheet = false
+                                                },
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send snippet to chat", modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(onClick = { viewModel.deleteClipboardSnippet(snippet.id) }) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete snippet", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreatePollDialog) {
+        var pollQuestion by remember { mutableStateOf("") }
+        var opt1 by remember { mutableStateOf("") }
+        var opt2 by remember { mutableStateOf("") }
+        var opt3 by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreatePollDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Create Offline Poll") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pollQuestion,
+                        onValueChange = { pollQuestion = it.take(120) },
+                        label = { Text("Question") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("poll_question_input"),
+                    )
+                    OutlinedTextField(
+                        value = opt1,
+                        onValueChange = { opt1 = it.take(60) },
+                        label = { Text("Option 1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("poll_option1_input"),
+                    )
+                    OutlinedTextField(
+                        value = opt2,
+                        onValueChange = { opt2 = it.take(60) },
+                        label = { Text("Option 2") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("poll_option2_input"),
+                    )
+                    OutlinedTextField(
+                        value = opt3,
+                        onValueChange = { opt3 = it.take(60) },
+                        label = { Text("Option 3 (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                val opts = listOf(opt1, opt2, opt3).map { it.trim() }.filter { it.isNotEmpty() }
+                Button(
+                    onClick = {
+                        viewModel.sendMeshPoll(pollQuestion.trim(), opts, targetFingerprint, activeChannel)
+                        showCreatePollDialog = false
+                    },
+                    enabled = pollQuestion.isNotBlank() && opts.size >= 2,
+                    modifier = Modifier.testTag("poll_send_button"),
+                ) { Text("Send Poll") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePollDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showSnippetsDialog) {
+        var snippetTitle by remember { mutableStateOf("") }
+        var snippetBody by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSnippetsDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Quick Snippets & Templates") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (quickSnippets.isEmpty()) {
+                        Text(
+                            text = "Save reusable messages to insert or send with one tap.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.height(190.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(quickSnippets, key = { it.id }) { s ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            draft = if (draft.isBlank()) s.body else "$draft ${s.body}"
+                                            showSnippetsDialog = false
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(s.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        IconButton(onClick = { viewModel.deleteQuickSnippet(s.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete snippet", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = snippetTitle,
+                        onValueChange = { snippetTitle = it.take(40) },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = snippetBody,
+                        onValueChange = { snippetBody = it.take(1000) },
+                        label = { Text("Template message") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addQuickSnippet(snippetTitle, snippetBody)
+                        snippetTitle = ""
+                        snippetBody = ""
+                    },
+                    enabled = snippetBody.isNotBlank(),
+                ) { Text("Save New") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSnippetsDialog = false }) { Text("Close") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MeshPollCard(
+    senderAlias: String,
+    timeText: String,
+    poll: com.example.core.mesh.MeshPollPayload,
+    tally: com.example.core.mesh.MeshPollTally,
+    onVote: (Int) -> Unit,
+    onLongPress: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .testTag("mesh_poll_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$senderAlias · Poll",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "$timeText · ${tally.totalVotes} vote${if (tally.totalVotes == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = poll.question,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            poll.options.forEachIndexed { idx, label ->
+                val count = tally.counts[idx] ?: 0
+                val pct = if (tally.totalVotes > 0) count.toFloat() / tally.totalVotes.toFloat() else 0f
+                val isMine = tally.myVoteIndex == idx
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onVote(idx) }
+                        .testTag("poll_vote_option_$idx"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(
+                                text = "$count (${(pct * 100).toInt()}%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1019,6 +1782,8 @@ private fun MeshBubble(
     selfAlias: String,
     timeText: String,
     isPlayingVoice: Boolean,
+    playbackProgress: Float = 0f,
+    onSeekVoice: (Float) -> Unit = {},
     multiSelectMode: Boolean,
     isSelected: Boolean,
     onToggleVoice: () -> Unit,
@@ -1129,6 +1894,13 @@ private fun MeshBubble(
                                 Text("${msg.attachmentDurationSec.coerceAtLeast(1)}s", style = MaterialTheme.typography.labelMedium, color = textColor)
                             }
                         }
+                        if (isPlayingVoice) {
+                            Slider(
+                                value = playbackProgress.coerceIn(0f, 1f),
+                                onValueChange = onSeekVoice,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("mesh_voice_scrubber"),
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                     }
                     if (msg.text.isNotBlank()) {
@@ -1145,6 +1917,7 @@ private fun MeshBubble(
                         else if (msg.expiresAtMs > 0L) Icon(Icons.Rounded.Timer, contentDescription = "Disappearing message", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp))
                         Text(
                             text = buildString {
+                                if (msg.channelName.isNotBlank()) append("#${msg.channelName} · ")
                                 append("$timeText · $hopLabel")
                                 if (msg.isEdited) append(" · edited")
                                 if (msg.isEncrypted) append(" · E2E")

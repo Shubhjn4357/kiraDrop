@@ -410,32 +410,56 @@ class DiscoveryEngine(
                 override fun onServiceFound(service: NsdServiceInfo) {
                     if (service.serviceName.contains(currentSettings.deviceAlias)) return
                     runCatching {
-                        mgr.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                                val hostIp = serviceInfo.host?.hostAddress ?: return
-                                if (hostIp in TlsIdentityManager.getLocalIpv4Addresses()) return
-                                val port = serviceInfo.port.takeIf { it > 0 } ?: FluxProtocol.DEFAULT_PORT
-                                val aliasAttr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                                    serviceInfo.attributes["alias"]?.toString(Charsets.UTF_8)
-                                } else null
+                        val onResolved: (String, Int, String?) -> Unit = { hostIp, resolvedPort, aliasAttr ->
+                            if (hostIp !in TlsIdentityManager.getLocalIpv4Addresses()) {
                                 val fallbackPeer = PeerDevice(
-                                    id = "nsd:$hostIp:$port",
-                                    alias = aliasAttr?.takeIf { it.isNotBlank() } ?: serviceInfo.serviceName.removePrefix("kiraDrop-"),
+                                    id = "nsd:$hostIp:$resolvedPort",
+                                    alias = aliasAttr?.takeIf { it.isNotBlank() } ?: service.serviceName.removePrefix("kiraDrop-"),
                                     ip = hostIp,
-                                    port = port,
+                                    port = resolvedPort,
                                     protocol = "http",
                                     deviceModel = "mDNS / iDrop Compatible",
                                     deviceType = DevicePlatform.DESKTOP,
-                                    fingerprint = "nsd-$hostIp-$port",
+                                    fingerprint = "nsd-$hostIp-$resolvedPort",
                                     channel = DiscoveryChannel.NSD,
                                 )
                                 scope.launch {
-                                    val probed = probePeer(hostIp, port, DiscoveryChannel.NSD)
+                                    val probed = probePeer(hostIp, resolvedPort, DiscoveryChannel.NSD)
                                     if (probed == null) upsertPeer(fallbackPeer)
                                 }
                             }
-                        })
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            var callbackRef: NsdManager.ServiceInfoCallback? = null
+                            val cb = object : NsdManager.ServiceInfoCallback {
+                                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {}
+                                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                                    val hostIp = serviceInfo.hostAddresses.firstOrNull()?.hostAddress ?: return
+                                    val port = serviceInfo.port.takeIf { it > 0 } ?: FluxProtocol.DEFAULT_PORT
+                                    val aliasAttr = serviceInfo.attributes["alias"]?.toString(Charsets.UTF_8)
+                                    onResolved(hostIp, port, aliasAttr)
+                                    callbackRef?.let { registered ->
+                                        runCatching { mgr.unregisterServiceInfoCallback(registered) }
+                                    }
+                                }
+                                override fun onServiceLost() {}
+                                override fun onServiceInfoCallbackUnregistered() {}
+                            }
+                            callbackRef = cb
+                            mgr.registerServiceInfoCallback(service, { r -> scope.launch { r.run() } }, cb)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            mgr.resolveService(service, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                    @Suppress("DEPRECATION")
+                                    val hostIp = serviceInfo.host?.hostAddress ?: return
+                                    val port = serviceInfo.port.takeIf { it > 0 } ?: FluxProtocol.DEFAULT_PORT
+                                    val aliasAttr = serviceInfo.attributes["alias"]?.toString(Charsets.UTF_8)
+                                    onResolved(hostIp, port, aliasAttr)
+                                }
+                            })
+                        }
                     }
                 }
                 override fun onServiceLost(service: NsdServiceInfo) {}

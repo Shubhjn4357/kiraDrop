@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -75,17 +76,25 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.feedback.FeedbackCue
+import com.example.core.nfc.NfcPairingHelper
 import com.example.core.network.LocalNetworkAccess
+import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.FilePreviewDialog
 import com.example.ui.components.FloatingSpringBottomBar
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LaunchSplashScreen
 import com.example.ui.screens.MeshChatScreen
+import com.example.ui.screens.NfcSendScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.RadarScreen
 import com.example.ui.screens.ReceiveScreen
 import com.example.ui.screens.ReceiveViaLinkScreen
 import com.example.ui.screens.SendScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SpeedTestScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.StorageBackupScreen
+import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.FluxDropTheme
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -113,6 +122,12 @@ sealed class FluxDestination(
 private const val ROUTE_RECEIVE_LINK = "receive_via_link"
 private const val ROUTE_HISTORY = "history"
 private const val ROUTE_VAULT = "vault"
+private const val ROUTE_STATS = "stats"
+private const val ROUTE_SUPPORT = "support"
+private const val ROUTE_STORAGE_BACKUP = "storage_backup"
+private const val ROUTE_RADAR = "radar"
+private const val ROUTE_SPEED_TEST = "speed_test"
+private const val ROUTE_NFC_SEND = "nfc_send"
 
 private enum class AppLaunchStage { SPLASH, ONBOARDING, MAIN }
 
@@ -163,6 +178,37 @@ class MainActivity : ComponentActivity() {
                 else -> AppLaunchStage.MAIN
             }
 
+            var appLocked by remember { mutableStateOf(false) }
+            var lastBackgroundMs by remember { mutableStateOf(0L) }
+            val appLifecycleOwner = LocalLifecycleOwner.current
+
+            LaunchedEffect(settingsLoaded, settings.appLockEnabled, settings.appLockPinHash) {
+                if (settingsLoaded && settings.appLockEnabled && settings.appLockPinHash.isNotBlank() && lastBackgroundMs == 0L) {
+                    appLocked = true
+                }
+            }
+
+            DisposableEffect(appLifecycleOwner, settings.appLockEnabled, settings.appLockPinHash, settings.appLockTimeoutSeconds) {
+                val observer = LifecycleEventObserver { _, event ->
+                    val lockActive = settings.appLockEnabled && settings.appLockPinHash.isNotBlank()
+                    if (!lockActive) return@LifecycleEventObserver
+                    when (event) {
+                        Lifecycle.Event.ON_STOP -> lastBackgroundMs = System.currentTimeMillis()
+                        Lifecycle.Event.ON_START -> {
+                            if (lastBackgroundMs > 0L) {
+                                val elapsedSec = (System.currentTimeMillis() - lastBackgroundMs) / 1000L
+                                if (elapsedSec >= settings.appLockTimeoutSeconds) {
+                                    appLocked = true
+                                }
+                            }
+                        }
+                        else -> {}
+                    }
+                }
+                appLifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             FluxDropTheme(
                 themePreference = settings.themePreference,
                 accentPalette = settings.accentPalette,
@@ -182,7 +228,19 @@ class MainActivity : ComponentActivity() {
                             settings = settings,
                             onFinish = { fluxViewModel.setOnboardingCompleted(true) },
                         )
-                        AppLaunchStage.MAIN -> FluxDropApp(fluxViewModel = fluxViewModel)
+                        AppLaunchStage.MAIN -> {
+                            if (appLocked && settings.appLockEnabled && settings.appLockPinHash.isNotBlank()) {
+                                AppLockOverlay(
+                                    settings = settings,
+                                    onUnlocked = {
+                                        appLocked = false
+                                        lastBackgroundMs = System.currentTimeMillis()
+                                    },
+                                )
+                            } else {
+                                FluxDropApp(fluxViewModel = fluxViewModel)
+                            }
+                        }
                     }
                 }
             }
@@ -223,6 +281,11 @@ class MainActivity : ComponentActivity() {
                     viewModel.handlePairingLink(dataStr)
                 }
             }
+            NfcAdapter.ACTION_NDEF_DISCOVERED -> {
+                NfcPairingHelper.extractPairingLink(intent)?.let { link ->
+                    viewModel.handlePairingLink(link)
+                }
+            }
         }
     }
 }
@@ -256,6 +319,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val isDictating by fluxViewModel.isDictating.collectAsStateWithLifecycle()
     val dictationPartial by fluxViewModel.dictationPartial.collectAsStateWithLifecycle()
     val peerPreferences by fluxViewModel.peerPreferences.collectAsStateWithLifecycle()
+    val meshChannels by fluxViewModel.meshChannels.collectAsStateWithLifecycle()
+    val clipboardHistory by fluxViewModel.clipboardHistory.collectAsStateWithLifecycle()
     val vaultItems by fluxViewModel.vaultItems.collectAsStateWithLifecycle()
     val wifiDirectState by fluxViewModel.wifiDirectState.collectAsStateWithLifecycle()
     val unreadMeshCount by fluxViewModel.unreadMeshCount.collectAsStateWithLifecycle()
@@ -272,6 +337,12 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val bannerMessage by fluxViewModel.bannerMessage.collectAsStateWithLifecycle()
     val previewTarget by fluxViewModel.previewTarget.collectAsStateWithLifecycle()
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
+    val failedTransfers by fluxViewModel.failedTransfers.collectAsStateWithLifecycle()
+    val peerCustomLabels by fluxViewModel.peerCustomLabels.collectAsStateWithLifecycle()
+    val scheduledDrops by fluxViewModel.scheduledDrops.collectAsStateWithLifecycle()
+    val expiringShareLinks by fluxViewModel.expiringShareLinks.collectAsStateWithLifecycle()
+    val quickSnippets by fluxViewModel.quickSnippets.collectAsStateWithLifecycle()
+    val selfDestructTargets by fluxViewModel.selfDestructTargets.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -327,6 +398,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val useDualPane = maxWidth >= 840.dp
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
@@ -394,38 +466,145 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                 )
                             }
                             composable(FluxDestination.Send.route) {
-                                SendScreen(
-                                    viewModel = fluxViewModel,
-                                    settings = settings,
-                                    localIp = localIp,
-                                    activePort = activePort,
-                                    queuedItems = queuedItems,
-                                    peers = peers,
-                                    trustedPeers = trustedPeers,
-                                    isAddingManual = isAddingManual,
-                                    selectedSwarmIds = selectedSwarmIds,
-                                    isAutoScanning = isAutoScanning,
-                                    hasLocalNetworkPermission = hasLocalNetworkPermission,
-                                    onRequestLocalNetwork = requestLocalNetwork,
-                                )
+                                if (useDualPane) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        SendScreen(
+                                            viewModel = fluxViewModel,
+                                            settings = settings,
+                                            localIp = localIp,
+                                            activePort = activePort,
+                                            queuedItems = queuedItems,
+                                            peers = peers,
+                                            trustedPeers = trustedPeers,
+                                            isAddingManual = isAddingManual,
+                                            selectedSwarmIds = selectedSwarmIds,
+                                            failedTransfers = failedTransfers,
+                                            peerCustomLabels = peerCustomLabels,
+                                            scheduledDrops = scheduledDrops,
+                                            isAutoScanning = isAutoScanning,
+                                            hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                            onRequestLocalNetwork = requestLocalNetwork,
+                                            quickSnippets = quickSnippets,
+                                            onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                                            onOpenNfcSend = { navController.navigate(ROUTE_NFC_SEND) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        MeshChatScreen(
+                                            viewModel = fluxViewModel,
+                                            messages = meshMessages,
+                                            peers = peers,
+                                            selfAlias = settings.deviceAlias,
+                                            pendingQueueCount = pendingMeshQueue.size,
+                                            bleNearbyCount = bleNearbyCount,
+                                            sharedClipboardEnabled = settings.sharedClipboardSync,
+                                            trustedPeers = trustedPeers,
+                                            isRecordingVoice = isRecordingVoice,
+                                            playingVoicePath = playingVoicePath,
+                                            isDictating = isDictating,
+                                            dictationPartial = dictationPartial,
+                                            peerPreferences = peerPreferences,
+                                            meshChannels = meshChannels,
+                                            clipboardHistory = clipboardHistory,
+                                            typingPeers = typingPeers,
+                                            selfFingerprint = fingerprint,
+                                            quickSnippets = quickSnippets,
+                                            walkieAutoPlay = settings.walkieAutoPlay,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                } else {
+                                    SendScreen(
+                                        viewModel = fluxViewModel,
+                                        settings = settings,
+                                        localIp = localIp,
+                                        activePort = activePort,
+                                        queuedItems = queuedItems,
+                                        peers = peers,
+                                        trustedPeers = trustedPeers,
+                                        isAddingManual = isAddingManual,
+                                        selectedSwarmIds = selectedSwarmIds,
+                                        failedTransfers = failedTransfers,
+                                        peerCustomLabels = peerCustomLabels,
+                                        scheduledDrops = scheduledDrops,
+                                        isAutoScanning = isAutoScanning,
+                                        hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                        onRequestLocalNetwork = requestLocalNetwork,
+                                        quickSnippets = quickSnippets,
+                                        onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                                        onOpenNfcSend = { navController.navigate(ROUTE_NFC_SEND) },
+                                    )
+                                }
                             }
                             composable(FluxDestination.Mesh.route) {
-                                MeshChatScreen(
-                                    viewModel = fluxViewModel,
-                                    messages = meshMessages,
-                                    peers = peers,
-                                    selfAlias = settings.deviceAlias,
-                                    pendingQueueCount = pendingMeshQueue.size,
-                                    bleNearbyCount = bleNearbyCount,
-                                    sharedClipboardEnabled = settings.sharedClipboardSync,
-                                    trustedPeers = trustedPeers,
-                                    isRecordingVoice = isRecordingVoice,
-                                    playingVoicePath = playingVoicePath,
-                                    isDictating = isDictating,
-                                    dictationPartial = dictationPartial,
-                                    peerPreferences = peerPreferences,
-                                    typingPeers = typingPeers,
-                                )
+                                if (useDualPane) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        SendScreen(
+                                            viewModel = fluxViewModel,
+                                            settings = settings,
+                                            localIp = localIp,
+                                            activePort = activePort,
+                                            queuedItems = queuedItems,
+                                            peers = peers,
+                                            trustedPeers = trustedPeers,
+                                            isAddingManual = isAddingManual,
+                                            selectedSwarmIds = selectedSwarmIds,
+                                            failedTransfers = failedTransfers,
+                                            peerCustomLabels = peerCustomLabels,
+                                            scheduledDrops = scheduledDrops,
+                                            isAutoScanning = isAutoScanning,
+                                            hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                            onRequestLocalNetwork = requestLocalNetwork,
+                                            quickSnippets = quickSnippets,
+                                            onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                                            onOpenNfcSend = { navController.navigate(ROUTE_NFC_SEND) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        MeshChatScreen(
+                                            viewModel = fluxViewModel,
+                                            messages = meshMessages,
+                                            peers = peers,
+                                            selfAlias = settings.deviceAlias,
+                                            pendingQueueCount = pendingMeshQueue.size,
+                                            bleNearbyCount = bleNearbyCount,
+                                            sharedClipboardEnabled = settings.sharedClipboardSync,
+                                            trustedPeers = trustedPeers,
+                                            isRecordingVoice = isRecordingVoice,
+                                            playingVoicePath = playingVoicePath,
+                                            isDictating = isDictating,
+                                            dictationPartial = dictationPartial,
+                                            peerPreferences = peerPreferences,
+                                            meshChannels = meshChannels,
+                                            clipboardHistory = clipboardHistory,
+                                            typingPeers = typingPeers,
+                                            selfFingerprint = fingerprint,
+                                            quickSnippets = quickSnippets,
+                                            walkieAutoPlay = settings.walkieAutoPlay,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                } else {
+                                    MeshChatScreen(
+                                        viewModel = fluxViewModel,
+                                        messages = meshMessages,
+                                        peers = peers,
+                                        selfAlias = settings.deviceAlias,
+                                        pendingQueueCount = pendingMeshQueue.size,
+                                        bleNearbyCount = bleNearbyCount,
+                                        sharedClipboardEnabled = settings.sharedClipboardSync,
+                                        trustedPeers = trustedPeers,
+                                        isRecordingVoice = isRecordingVoice,
+                                        playingVoicePath = playingVoicePath,
+                                        isDictating = isDictating,
+                                        dictationPartial = dictationPartial,
+                                        peerPreferences = peerPreferences,
+                                        meshChannels = meshChannels,
+                                        clipboardHistory = clipboardHistory,
+                                        typingPeers = typingPeers,
+                                        selfFingerprint = fingerprint,
+                                        quickSnippets = quickSnippets,
+                                        walkieAutoPlay = settings.walkieAutoPlay,
+                                    )
+                                }
                             }
                             composable(FluxDestination.Settings.route) {
                                 SettingsScreen(
@@ -436,6 +615,13 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     hasLocalNetworkPermission = hasLocalNetworkPermission,
                                     onRequestLocalNetwork = requestLocalNetwork,
                                     onOpenVault = { navController.navigate(ROUTE_VAULT) },
+                                    onOpenStats = { navController.navigate(ROUTE_STATS) },
+                                    onOpenStorageBackup = { navController.navigate(ROUTE_STORAGE_BACKUP) },
+                                    onOpenSupport = { navController.navigate(ROUTE_SUPPORT) },
+                                    onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                                    onOpenSpeedTest = { navController.navigate(ROUTE_SPEED_TEST) },
+                                    onOpenNfcSend = { navController.navigate(ROUTE_NFC_SEND) },
+                                    peers = peers,
                                 )
                             }
                             composable(ROUTE_RECEIVE_LINK) {
@@ -446,12 +632,22 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     localIp = localIp,
                                     activePort = activePort,
                                     wifiDirectState = wifiDirectState,
+                                    expiringLinks = expiringShareLinks,
+                                    queuedItems = queuedItems,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
                             composable(ROUTE_HISTORY) {
                                 HistoryScreen(
                                     viewModel = fluxViewModel,
+                                    records = history,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenStats = { navController.navigate(ROUTE_STATS) },
+                                    selfDestructTargets = selfDestructTargets,
+                                )
+                            }
+                            composable(ROUTE_STATS) {
+                                StatsScreen(
                                     records = history,
                                     onBack = { navController.popBackStack() },
                                 )
@@ -463,6 +659,47 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     vaultItems = vaultItems,
                                     peers = peers,
                                     onBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable(ROUTE_SUPPORT) {
+                                SupportScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onShowMessage = { msg -> fluxViewModel.showBanner(msg) },
+                                )
+                            }
+                            composable(ROUTE_STORAGE_BACKUP) {
+                                StorageBackupScreen(
+                                    viewModel = fluxViewModel,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+                            composable(ROUTE_RADAR) {
+                                RadarScreen(
+                                    peers = peers,
+                                    bleNearbyCount = bleNearbyCount,
+                                    queuedCount = queuedItems.size,
+                                    onBack = { navController.popBackStack() },
+                                    onRescan = { fluxViewModel.refreshNetwork() },
+                                    onSendToPeer = { peer -> fluxViewModel.sendToPeer(peer) },
+                                )
+                            }
+                            composable(ROUTE_SPEED_TEST) {
+                                SpeedTestScreen(
+                                    peers = peers,
+                                    onBack = { navController.popBackStack() },
+                                    onRescan = { fluxViewModel.refreshNetwork() },
+                                )
+                            }
+                            composable(ROUTE_NFC_SEND) {
+                                NfcSendScreen(
+                                    settings = settings,
+                                    localIp = localIp,
+                                    activePort = activePort,
+                                    fingerprint = fingerprint,
+                                    queuedItems = queuedItems,
+                                    onBack = { navController.popBackStack() },
+                                    onTagRead = { link -> fluxViewModel.handlePairingLink(link) },
+                                    onShowMessage = { msg -> fluxViewModel.showBanner(msg) },
                                 )
                             }
                         }

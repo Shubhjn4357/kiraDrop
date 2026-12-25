@@ -163,6 +163,10 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     private val _isAddingManualPeer = MutableStateFlow(false)
     val isAddingManualPeer: StateFlow<Boolean> = _isAddingManualPeer.asStateFlow()
 
+    private val _isAutoScanning = MutableStateFlow(false)
+    val isAutoScanning: StateFlow<Boolean> = _isAutoScanning.asStateFlow()
+    private var autoScanJob: Job? = null
+
     @Volatile
     private var cachedTrustedPeers: List<TrustedPeerEntity> = emptyList()
 
@@ -310,6 +314,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             if (initial.bleDiscoveryEnabled) bleBeacon.start(fp)
             syncSystemSurfaces(true, initial.deviceAlias)
             if (initial.visibilityTimerMinutes > 0) startVisibilityCountdown(initial.visibilityTimerMinutes)
+            // Silently probe multicast + local /24 subnet on startup with zero popup dialogs
+            runSilentAutoScan(initial.port, announceResult = false)
 
             ReceiveModeBus.onToggleRequested = { active ->
                 viewModelScope.launch {
@@ -777,27 +783,38 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun runSilentAutoScan(port: Int, announceResult: Boolean = false) {
+        if (autoScanJob?.isActive == true) return
+        autoScanJob = viewModelScope.launch(Dispatchers.IO) {
+            _isAutoScanning.value = true
+            try {
+                _localIp.value = TlsIdentityManager.primaryLocalIp()
+                discoveryEngine.triggerRescan()
+                val found = discoveryEngine.scanSubnet(port)
+                if (announceResult) {
+                    if (found > 0) {
+                        feedback.play(FeedbackCue.DISCOVER)
+                        showBanner("Found $found device(s) on your network")
+                    } else {
+                        showBanner("No extra devices found on subnet")
+                    }
+                } else if (found > 0) {
+                    feedback.play(FeedbackCue.DISCOVER)
+                }
+            } finally {
+                _isAutoScanning.value = false
+            }
+        }
+    }
+
     fun refreshNetwork() {
         feedback.play(FeedbackCue.TAP)
-        viewModelScope.launch(Dispatchers.IO) {
-            _localIp.value = TlsIdentityManager.primaryLocalIp()
-        }
-        discoveryEngine.triggerRescan()
-        showBanner("Scanning nearby devices…")
+        runSilentAutoScan(settings.value.port, announceResult = false)
     }
 
     fun scanSubnet() {
         feedback.play(FeedbackCue.TAP)
-        viewModelScope.launch {
-            showBanner("Scanning local Wi-Fi subnet…")
-            val found = discoveryEngine.scanSubnet(settings.value.port)
-            if (found > 0) {
-                feedback.play(FeedbackCue.DISCOVER)
-                showBanner("Found $found device(s) on your network")
-            } else {
-                showBanner("No extra devices found on subnet")
-            }
-        }
+        runSilentAutoScan(settings.value.port, announceResult = true)
     }
 
     fun restartServer() {

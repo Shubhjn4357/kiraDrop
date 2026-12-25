@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,6 +87,8 @@ fun ReceiveScreen(
     activeTransfers: List<ActiveTransfer>,
     speedHistory: Map<String, List<Long>> = emptyMap(),
     visibilityRemainingSec: Int = 0,
+    peerCount: Int = 0,
+    isAutoScanning: Boolean = false,
     onOpenHistory: () -> Unit,
     onOpenReceiveViaLink: () -> Unit,
     modifier: Modifier = Modifier,
@@ -169,8 +172,72 @@ fun ReceiveScreen(
                 color = if (isServerRunning) MaterialTheme.colorScheme.onBackground else StatusError,
             )
 
+            // Silent inline local network auto-scan / connection pill (zero startup popups)
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = CircleShape,
+                color = when {
+                    !isServerRunning -> StatusError.copy(alpha = 0.14f)
+                    peerCount > 0 -> StatusSuccess.copy(alpha = 0.14f)
+                    isAutoScanning -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else -> MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        if (!isServerRunning) viewModel.toggleServerRunning()
+                        else viewModel.refreshNetwork()
+                    }
+                    .testTag("receive_network_status_pill"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isServerRunning && isAutoScanning) {
+                        CircularProgressIndicator(
+                            strokeWidth = 1.8.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        !isServerRunning -> StatusError
+                                        peerCount > 0 -> StatusSuccess
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
+                                ),
+                        )
+                    }
+                    Text(
+                        text = when {
+                            !isServerRunning -> "Receive paused · Tap to resume"
+                            isAutoScanning && peerCount > 0 -> "Scanning · $peerCount nearby"
+                            isAutoScanning -> "Scanning Wi-Fi · $localIp"
+                            peerCount > 0 -> "Connected · $peerCount nearby"
+                            else -> "Ready · $localIp"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when {
+                            !isServerRunning -> StatusError
+                            peerCount > 0 -> StatusSuccess
+                            isAutoScanning -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
             // Timed privacy visibility pill (1-tap to start/cancel 10-min countdown)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Surface(
                 shape = CircleShape,
                 color = if (visibilityRemainingSec > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)

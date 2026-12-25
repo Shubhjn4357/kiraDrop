@@ -125,6 +125,20 @@ fun SettingsScreen(
         }
     }
 
+    var notificationsGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsGranted = granted
+        if (granted) viewModel.showBanner("Transfer notifications enabled")
+        else viewModel.showBanner("You can enable notifications anytime in system settings")
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -330,6 +344,21 @@ fun SettingsScreen(
                             checked = settings.verifyChecksums,
                             onCheckedChange = { viewModel.updateVerifyChecksums(it) },
                         )
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        SettingRow(label = "Transfer notifications") {
+                            PillValueButton(
+                                text = if (notificationsGranted) "Allowed" else "Allow",
+                                onClick = {
+                                    if (!notificationsGranted) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        viewModel.showBanner("Transfer notifications are already enabled")
+                                    }
+                                },
+                                testTag = "settings_notifications_button",
+                            )
+                        }
                     }
                 }
             }

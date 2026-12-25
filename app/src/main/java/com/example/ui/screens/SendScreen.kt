@@ -101,6 +101,7 @@ fun SendScreen(
     isAddingManual: Boolean,
     modifier: Modifier = Modifier,
     selectedSwarmIds: Set<String> = emptySet(),
+    isAutoScanning: Boolean = false,
 ) {
     val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
@@ -336,6 +337,35 @@ fun SendScreen(
             }
 
             if (peers.isEmpty()) {
+                item(key = "inline_scan_status") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .testTag("send_auto_scan_status"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (isAutoScanning) {
+                            CircularProgressIndicator(
+                                strokeWidth = 1.8.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "Auto-scanning local Wi-Fi ($localIp)…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            Text(
+                                text = "No devices found yet · Auto-discovery active",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 item(key = "skeleton_peer") {
                     SkeletonPeerCard(animate = settings.animationsEnabled)
                 }

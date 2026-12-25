@@ -1,16 +1,12 @@
 package com.example
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,7 +62,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -227,7 +222,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
-    val context = LocalContext.current
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: FluxDestination.Receive.route
@@ -257,6 +251,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val speedHistory by fluxViewModel.speedHistory.collectAsStateWithLifecycle()
     val visibilityRemainingSec by fluxViewModel.visibilityRemainingSec.collectAsStateWithLifecycle()
     val isAddingManual by fluxViewModel.isAddingManualPeer.collectAsStateWithLifecycle()
+    val isAutoScanning by fluxViewModel.isAutoScanning.collectAsStateWithLifecycle()
     val isServerRunning by fluxViewModel.isServerRunning.collectAsStateWithLifecycle()
     val serverError by fluxViewModel.serverError.collectAsStateWithLifecycle()
     val pendingIncoming by fluxViewModel.pendingIncoming.collectAsStateWithLifecycle()
@@ -267,17 +262,6 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { _ -> }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        }
-    }
 
     LaunchedEffect(bannerMessage) {
         bannerMessage?.let { msg ->
@@ -366,6 +350,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     activeTransfers = activeTransfers,
                                     speedHistory = speedHistory,
                                     visibilityRemainingSec = visibilityRemainingSec,
+                                    peerCount = peers.size,
+                                    isAutoScanning = isAutoScanning,
                                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                                     onOpenReceiveViaLink = { navController.navigate(ROUTE_RECEIVE_LINK) },
                                 )
@@ -381,6 +367,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     trustedPeers = trustedPeers,
                                     isAddingManual = isAddingManual,
                                     selectedSwarmIds = selectedSwarmIds,
+                                    isAutoScanning = isAutoScanning,
                                 )
                             }
                             composable(FluxDestination.Mesh.route) {

@@ -9,6 +9,7 @@ import com.example.core.feedback.FeedbackManager
 import com.example.core.files.FileUtils
 import com.example.core.files.FolderZipHelper
 import com.example.core.files.HistoryCodec
+import com.example.core.media.OfflineSpeechTranscriber
 import com.example.core.media.VoiceNoteManager
 import com.example.core.model.AccentPalette
 import com.example.core.model.ActiveTransfer
@@ -24,10 +25,12 @@ import com.example.core.model.SendMode
 import com.example.core.model.ThemePreference
 import com.example.core.model.TransferDirection
 import com.example.core.model.TransferStatus
+import com.example.core.model.VaultBackupSchedule
 import com.example.core.model.formatBytes
 import com.example.core.network.BleMeshBeacon
 import com.example.core.network.DiscoveryEngine
 import com.example.core.network.FluxDropServer
+import com.example.core.network.LocalNetworkAccess
 import com.example.core.network.MeshChatEngine
 import com.example.core.network.SendOutcome
 import com.example.core.network.TransferClient
@@ -38,6 +41,8 @@ import com.example.core.protocol.PairingLinkParser
 import com.example.core.security.EncryptedVaultManager
 import com.example.core.security.MeshCrypto
 import com.example.core.security.TlsIdentityManager
+import com.example.core.security.VaultBackupArchive
+import com.example.core.security.VaultBackupScheduler
 import com.example.core.security.VaultItem
 import com.example.core.service.ReceiveModeBus
 import com.example.core.service.ReceiveQuickTileService
@@ -47,6 +52,7 @@ import com.example.core.service.TransferController
 import com.example.core.service.TransferForegroundService
 import com.example.data.FluxDatabase
 import com.example.data.MeshMessageEntity
+import com.example.data.PeerPreferenceEntity
 import com.example.data.PendingMeshPacketEntity
 import com.example.data.SettingsRepository
 import com.example.data.TransferHistoryRepository
@@ -92,6 +98,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     private val transferClient = TransferClient(application)
     private val meshCrypto = MeshCrypto(application)
     private val voiceNoteManager = VoiceNoteManager(application)
+    private val speechTranscriber = OfflineSpeechTranscriber(application)
     private val vaultManager = EncryptedVaultManager(application)
     private val wifiDirectManager = WifiDirectManager(application) { ownerIp ->
         viewModelScope.launch(Dispatchers.IO) {
@@ -103,6 +110,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     val isRecordingVoice: StateFlow<Boolean> = voiceNoteManager.isRecording
     val playingVoicePath: StateFlow<String?> = voiceNoteManager.playingPath
+    val isDictating: StateFlow<Boolean> = speechTranscriber.isListening
+    val dictationPartial: StateFlow<String> = speechTranscriber.partialText
     val vaultItems: StateFlow<List<VaultItem>> = vaultManager.items
     val wifiDirectState: StateFlow<WifiDirectGroupState> = wifiDirectManager.groupState
 
@@ -129,6 +138,13 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     val pendingMeshQueue: StateFlow<List<PendingMeshPacketEntity>> = historyRepo.pendingMeshQueue
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val peerPreferences: StateFlow<Map<String, PeerPreferenceEntity>> = historyRepo.peerPreferences
+        .combine(_fingerprint) { list, _ -> list.associateBy { it.fingerprint } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    @Volatile
+    private var cachedPeerPrefs: Map<String, PeerPreferenceEntity> = emptyMap()
 
     private val _selectedSwarmIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedSwarmIds: StateFlow<Set<String>> = _selectedSwarmIds.asStateFlow()
@@ -166,6 +182,13 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     private val _isAutoScanning = MutableStateFlow(false)
     val isAutoScanning: StateFlow<Boolean> = _isAutoScanning.asStateFlow()
     private var autoScanJob: Job? = null
+
+    private val _hasLocalNetworkPermission = MutableStateFlow(LocalNetworkAccess.isGranted(application))
+    val hasLocalNetworkPermission: StateFlow<Boolean> = _hasLocalNetworkPermission.asStateFlow()
+
+    private val _typingPeers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val typingPeers: StateFlow<Map<String, String>> = _typingPeers.asStateFlow()
+    private val typingExpiryJobs = mutableMapOf<String, Job>()
 
     @Volatile
     private var cachedTrustedPeers: List<TrustedPeerEntity> = emptyList()
@@ -213,7 +236,15 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 )
                 if (inserted) {
                     _unreadMeshCount.update { it + 1 }
-                    feedback.play(FeedbackCue.MESH_MESSAGE)
+                    val pref = cachedPeerPrefs[incoming.senderFingerprint]
+                    val overrideChime = pref?.chimeName?.takeIf { it.isNotBlank() }?.let { name ->
+                        runCatching { ReceiveChime.valueOf(name) }.getOrNull()
+                    }
+                    feedback.playForPeer(
+                        cue = FeedbackCue.MESH_MESSAGE,
+                        isMuted = pref?.isMuted == true,
+                        overrideChime = overrideChime,
+                    )
                 }
             }
         },
@@ -237,12 +268,46 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         onSaveIncomingAttachment = { type, b64 ->
             voiceNoteManager.saveIncomingAttachment(type, b64)
         },
+        onMessageDeleted = { targetMsgId ->
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.deleteMeshMessage(targetMsgId)
+            }
+        },
+        onMessageEdited = { targetMsgId, newText ->
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.editMeshMessage(targetMsgId, newText)
+            }
+        },
+        onMessageReacted = { targetMsgId, emoji ->
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.setMeshMessageReaction(targetMsgId, emoji)
+            }
+        },
+        onTypingReceived = { senderFp, senderAlias, isTyping ->
+            if (senderFp.isNotBlank()) {
+                typingExpiryJobs[senderFp]?.cancel()
+                if (isTyping) {
+                    _typingPeers.update { it + (senderFp to senderAlias) }
+                    typingExpiryJobs[senderFp] = viewModelScope.launch {
+                        delay(4200L)
+                        _typingPeers.update { it - senderFp }
+                    }
+                } else {
+                    _typingPeers.update { it - senderFp }
+                }
+            }
+        },
+        onReadAckReceived = { targetMsgId ->
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.markMeshMessageRead(targetMsgId)
+            }
+        },
     )
 
     private val server = FluxDropServer(
         context = application,
         onPeerRegistered = { peer -> discoveryEngine.registerExternalPeer(peer) },
-        onIncomingPrompt = { feedback.play(FeedbackCue.INCOMING_REQUEST) },
+        onIncomingPrompt = { handleIncomingPrompt() },
         onTransferUpdate = { transfer -> upsertActiveTransfer(transfer) },
         onTransferCompleted = { transfer, previewText ->
             upsertActiveTransfer(transfer)
@@ -308,18 +373,28 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
-            server.start(effectiveServerSettings(initial), fp) { _queuedItems.value }
-            discoveryEngine.start(effectiveServerSettings(initial), fp)
-            meshChatEngine.start(effectiveServerSettings(initial), fp)
+            if (LocalNetworkAccess.isGranted(getApplication())) {
+                _hasLocalNetworkPermission.value = true
+                startLanServices(effectiveServerSettings(initial), fp)
+            } else {
+                // On Android 17+, wait for explicit inline user tap before touching LAN/mDNS sockets
+                // so the OS never shows an unsolicited "Choose a device to connect" popup on launch.
+                _hasLocalNetworkPermission.value = false
+            }
             if (initial.bleDiscoveryEnabled) bleBeacon.start(fp)
-            syncSystemSurfaces(true, initial.deviceAlias)
-            if (initial.visibilityTimerMinutes > 0) startVisibilityCountdown(initial.visibilityTimerMinutes)
-            // Silently probe multicast + local /24 subnet on startup with zero popup dialogs
-            runSilentAutoScan(initial.port, announceResult = false)
+            syncSystemSurfaces(server.isRunning.value, initial.deviceAlias)
+            if (initial.visibilityTimerMinutes > 0 && _hasLocalNetworkPermission.value) {
+                startVisibilityCountdown(initial.visibilityTimerMinutes)
+            }
 
             ReceiveModeBus.onToggleRequested = { active ->
                 viewModelScope.launch {
                     if (active && !server.isRunning.value) {
+                        if (!_hasLocalNetworkPermission.value) {
+                            showBanner("Open kiraDrop and enable local Wi-Fi access first")
+                            syncSystemSurfaces(false, settings.value.deviceAlias)
+                            return@launch
+                        }
                         val eff = effectiveServerSettings(settings.value)
                         server.start(eff, _fingerprint.value) { _queuedItems.value }
                         discoveryEngine.start(eff, _fingerprint.value)
@@ -347,6 +422,16 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                     cachedTrustedPeers = list
                     ShareShortcutHelper.publishFavouriteShortcuts(getApplication(), list)
                 }
+            }
+
+            launch {
+                historyRepo.peerPreferences.collect { list ->
+                    cachedPeerPrefs = list.associateBy { it.fingerprint }
+                }
+            }
+
+            if (initial.vaultBackupSchedule != VaultBackupSchedule.OFF) {
+                VaultBackupScheduler.syncSchedule(getApplication(), initial.vaultBackupSchedule)
             }
 
             settingsRepo.settingsFlow.collect { updated ->
@@ -377,12 +462,26 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         TransferController.onCancelAllCallback = null
         TransferForegroundService.stop(getApplication())
         voiceNoteManager.release()
+        speechTranscriber.release()
         wifiDirectManager.release()
         vaultManager.clearTempShareCache()
         bleBeacon.stop()
         meshChatEngine.stop()
         discoveryEngine.stop()
         server.stop()
+    }
+
+    private fun handleIncomingPrompt() {
+        val latestSenderFp = server.pendingRequests.value.lastOrNull()?.senderFingerprint.orEmpty()
+        val pref = cachedPeerPrefs[latestSenderFp]
+        val overrideChime = pref?.chimeName?.takeIf { it.isNotBlank() }?.let { name ->
+            runCatching { ReceiveChime.valueOf(name) }.getOrNull()
+        }
+        feedback.playForPeer(
+            cue = FeedbackCue.INCOMING_REQUEST,
+            isMuted = pref?.isMuted == true,
+            overrideChime = overrideChime,
+        )
     }
 
     private fun flushOfflineQueueForPeer(peer: PeerDevice) {
@@ -556,6 +655,52 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         voiceNoteManager.togglePlayback(path)
     }
 
+    fun startDictation(onTranscribed: (String) -> Unit) {
+        speechTranscriber.start(
+            onResult = { text -> onTranscribed(text) },
+            onError = { err -> showBanner(err) },
+        )
+    }
+
+    fun stopDictation() {
+        speechTranscriber.stop()
+    }
+
+    fun setPeerMuted(fingerprint: String, alias: String, muted: Boolean) {
+        if (fingerprint.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = cachedPeerPrefs[fingerprint]
+            val updated = PeerPreferenceEntity(
+                fingerprint = fingerprint,
+                alias = alias.ifBlank { existing?.alias.orEmpty() },
+                isMuted = muted,
+                chimeName = existing?.chimeName.orEmpty(),
+            )
+            historyRepo.upsertPeerPreference(updated)
+            showBanner(if (muted) "Muted $alias" else "Unmuted $alias")
+        }
+    }
+
+    fun setPeerChime(fingerprint: String, alias: String, chime: ReceiveChime?) {
+        if (fingerprint.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = cachedPeerPrefs[fingerprint]
+            val updated = PeerPreferenceEntity(
+                fingerprint = fingerprint,
+                alias = alias.ifBlank { existing?.alias.orEmpty() },
+                isMuted = existing?.isMuted ?: false,
+                chimeName = chime?.name.orEmpty(),
+            )
+            historyRepo.upsertPeerPreference(updated)
+            if (chime != null) {
+                feedback.previewChime(chime)
+                showBanner("$alias chime set to ${chime.label}")
+            } else {
+                showBanner("$alias reset to default chime")
+            }
+        }
+    }
+
     fun sendMeshImage(
         uri: Uri,
         targetFingerprint: String = "",
@@ -585,6 +730,154 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             voiceNoteManager.deleteAttachmentFile(msg.attachmentPath)
             historyRepo.deleteMeshMessage(msg.msgId)
+        }
+    }
+
+    fun deleteMeshMessage(msg: MeshMessageEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (playingVoicePath.value == msg.attachmentPath && msg.attachmentPath.isNotBlank()) {
+                voiceNoteManager.stopPlayback()
+            }
+            voiceNoteManager.deleteAttachmentFile(msg.attachmentPath)
+            historyRepo.deleteMeshMessage(msg.msgId)
+            meshChatEngine.broadcastDelete(msg.msgId, msg.targetFingerprint)
+            showBanner("Message deleted across mesh")
+        }
+    }
+
+    fun deleteMeshMessages(msgs: List<MeshMessageEntity>) {
+        if (msgs.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            msgs.forEach { msg ->
+                if (playingVoicePath.value == msg.attachmentPath && msg.attachmentPath.isNotBlank()) {
+                    voiceNoteManager.stopPlayback()
+                }
+                voiceNoteManager.deleteAttachmentFile(msg.attachmentPath)
+                meshChatEngine.broadcastDelete(msg.msgId, msg.targetFingerprint)
+            }
+            historyRepo.deleteMeshMessages(msgs.map { it.msgId })
+            showBanner("Deleted ${msgs.size} message(s)")
+        }
+    }
+
+    fun starMeshMessages(msgs: List<MeshMessageEntity>, starred: Boolean) {
+        if (msgs.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            msgs.forEach { historyRepo.setMeshMessageStarred(it.msgId, starred) }
+            showBanner(if (starred) "Starred ${msgs.size} message(s)" else "Removed stars")
+        }
+    }
+
+    fun editMeshMessage(msg: MeshMessageEntity, newText: String) {
+        val clean = newText.trim().take(1500)
+        if (clean.isEmpty() || clean == msg.text) return
+        feedback.play(FeedbackCue.TAP)
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.editMeshMessage(msg.msgId, clean)
+            meshChatEngine.broadcastEdit(msg.msgId, clean, msg.targetFingerprint)
+            showBanner("Message edited")
+        }
+    }
+
+    fun toggleMeshMessagePin(msg: MeshMessageEntity) {
+        feedback.play(FeedbackCue.TAP)
+        val next = !msg.isPinned
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.setMeshMessagePinned(msg.msgId, next)
+            showBanner(if (next) "Pinned message to top" else "Unpinned message")
+        }
+    }
+
+    fun sendTypingStatus(targetFingerprint: String, isTyping: Boolean) {
+        if (!_hasLocalNetworkPermission.value) return
+        meshChatEngine.broadcastTyping(isTyping, targetFingerprint)
+    }
+
+    fun toggleMeshMessageStar(msg: MeshMessageEntity) {
+        feedback.play(FeedbackCue.TAP)
+        val next = !msg.isStarred
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.setMeshMessageStarred(msg.msgId, next)
+            showBanner(if (next) "Starred message" else "Removed star")
+        }
+    }
+
+    fun setMeshMessageReaction(msg: MeshMessageEntity, emoji: String) {
+        feedback.play(FeedbackCue.TAP)
+        val next = if (msg.reaction == emoji) "" else emoji
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.setMeshMessageReaction(msg.msgId, next)
+            meshChatEngine.broadcastReaction(msg.msgId, next, msg.targetFingerprint)
+        }
+    }
+
+    fun saveMeshMessageToVault(msg: MeshMessageEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = if (msg.attachmentPath.isNotBlank() && File(msg.attachmentPath).exists()) {
+                val f = File(msg.attachmentPath)
+                val mime = if (msg.attachmentType == "IMAGE") "image/jpeg" else "audio/mp4"
+                vaultManager.encryptAndSave(f.name, mime, f.length(), f.inputStream())
+            } else {
+                val bytes = "${msg.senderAlias}: ${msg.text}".toByteArray(Charsets.UTF_8)
+                vaultManager.encryptAndSave(
+                    "chat_note_${System.currentTimeMillis() % 100000}.txt",
+                    "text/plain",
+                    bytes.size.toLong(),
+                    bytes.inputStream(),
+                )
+            }
+            if (saved != null) {
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Saved to Encrypted Vault")
+            } else {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Could not save to Vault")
+            }
+        }
+    }
+
+    fun exportChatTranscript(targetUri: Uri, messages: List<MeshMessageEntity>, asJson: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val content = if (asJson) {
+                    val arr = org.json.JSONArray()
+                    messages.forEach { m ->
+                        arr.put(
+                            org.json.JSONObject().apply {
+                                put("msgId", m.msgId)
+                                put("sender", m.senderAlias)
+                                put("text", m.text)
+                                put("timestampMs", m.timestampMs)
+                                put("encrypted", m.isEncrypted)
+                                put("starred", m.isStarred)
+                                put("pinned", m.isPinned)
+                                put("edited", m.isEdited)
+                                if (m.reaction.isNotBlank()) put("reaction", m.reaction)
+                            }
+                        )
+                    }
+                    arr.toString(2)
+                } else {
+                    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                    buildString {
+                        appendLine("kiraDrop Mesh Chat Transcript")
+                        appendLine("Exported: ${fmt.format(java.util.Date())}")
+                        appendLine("====================================")
+                        messages.forEach { m ->
+                            val tag = if (m.isEdited) " (edited)" else ""
+                            appendLine("[${fmt.format(java.util.Date(m.timestampMs))}] ${m.senderAlias}$tag: ${m.text}")
+                        }
+                    }
+                }
+                getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: error("Cannot write transcript")
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Exported ${messages.size} chat message(s)")
+            }.onFailure {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Export failed: ${it.localizedMessage}")
+            }
         }
     }
 
@@ -712,6 +1005,91 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setVaultBackupTarget(peer: PeerDevice?) {
+        viewModelScope.launch {
+            if (peer == null) {
+                settingsRepo.updateVaultBackupTarget("", "", "")
+                showBanner("Vault backup target cleared")
+            } else {
+                settingsRepo.updateVaultBackupTarget(peer.fingerprint, peer.alias, peer.baseUrl)
+                showBanner("Backup companion set to ${peer.alias}")
+            }
+        }
+    }
+
+    fun setVaultBackupSchedule(schedule: VaultBackupSchedule) {
+        viewModelScope.launch {
+            settingsRepo.updateVaultBackupSchedule(schedule)
+            VaultBackupScheduler.syncSchedule(getApplication(), schedule)
+            showBanner(
+                if (schedule == VaultBackupSchedule.OFF) "Auto-backup turned off"
+                else "Vault auto-backup scheduled (${schedule.label})"
+            )
+        }
+    }
+
+    fun backupVaultNow() {
+        val current = settings.value
+        if (current.vaultBackupTargetUrl.isBlank()) {
+            showBanner("Select a backup companion device first")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val zip = VaultBackupArchive.createEncryptedZip(getApplication())
+            if (zip == null) {
+                showBanner("Vault is empty — nothing to back up")
+                return@launch
+            }
+            val parsed = runCatching { Uri.parse(current.vaultBackupTargetUrl) }.getOrNull()
+            val host = parsed?.host.orEmpty()
+            if (host.isBlank()) {
+                showBanner("Invalid backup target address")
+                return@launch
+            }
+            val peer = PeerDevice(
+                id = current.vaultBackupTargetFp.ifBlank { current.vaultBackupTargetUrl },
+                alias = current.vaultBackupTargetAlias.ifBlank { "Backup Companion" },
+                ip = host,
+                port = if ((parsed?.port ?: -1) > 0) parsed!!.port else 53317,
+                protocol = parsed?.scheme ?: "http",
+                deviceModel = "Backup Companion",
+                deviceType = DevicePlatform.DESKTOP,
+                fingerprint = current.vaultBackupTargetFp,
+                channel = com.example.core.protocol.DiscoveryChannel.MANUAL,
+            )
+            val item = QueuedItem(
+                name = zip.name,
+                mimeType = "application/zip",
+                sizeBytes = zip.length(),
+                kind = QueuedItemKind.FILE,
+                uriString = Uri.fromFile(zip).toString(),
+            )
+            showBanner("Backing up encrypted Vault to ${peer.alias}…")
+            val outcome = transferClient.sendItems(
+                peer = peer,
+                items = listOf(item),
+                settings = current,
+                selfFingerprint = _fingerprint.value,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = { upsertActiveTransfer(it) },
+            )
+            when (outcome) {
+                is SendOutcome.Success -> {
+                    settingsRepo.updateVaultBackupLastMs(System.currentTimeMillis())
+                    feedback.play(FeedbackCue.SUCCESS)
+                    showBanner("Encrypted Vault backup sent to ${peer.alias}")
+                }
+                is SendOutcome.Failed -> {
+                    feedback.play(FeedbackCue.ERROR)
+                    showBanner("Backup failed: ${outcome.message}")
+                }
+                is SendOutcome.PinRequired -> {
+                    showBanner("${peer.alias} requires a transfer PIN")
+                }
+            }
+        }
+    }
+
     fun clearMeshChat() {
         viewModelScope.launch(Dispatchers.IO) {
             voiceNoteManager.stopPlayback()
@@ -783,7 +1161,44 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun startLanServices(eff: FluxSettings, fp: String) {
+        if (fp.isBlank()) return
+        server.start(eff, fp) { _queuedItems.value }
+        discoveryEngine.start(eff, fp)
+        meshChatEngine.start(eff, fp)
+        syncSystemSurfaces(true, eff.deviceAlias)
+        runSilentAutoScan(eff.port, announceResult = false)
+    }
+
+    fun syncLocalNetworkPermission() {
+        val granted = LocalNetworkAccess.isGranted(getApplication())
+        val wasGranted = _hasLocalNetworkPermission.value
+        _hasLocalNetworkPermission.value = granted
+        if (granted && (!wasGranted || !server.isRunning.value) && _fingerprint.value.isNotBlank()) {
+            val eff = effectiveServerSettings(settings.value)
+            startLanServices(eff, _fingerprint.value)
+        } else if (!granted && server.isRunning.value) {
+            stopVisibilityCountdown()
+            server.stop()
+            discoveryEngine.stop()
+            meshChatEngine.stop()
+            syncSystemSurfaces(false, settings.value.deviceAlias)
+        }
+    }
+
+    fun onLocalNetworkPermissionResult(granted: Boolean) {
+        _hasLocalNetworkPermission.value = granted
+        if (granted && _fingerprint.value.isNotBlank()) {
+            val eff = effectiveServerSettings(settings.value)
+            startLanServices(eff, _fingerprint.value)
+            showBanner("Local Wi-Fi discovery enabled")
+        } else {
+            showBanner("Local Wi-Fi access needed to discover nearby devices")
+        }
+    }
+
     private fun runSilentAutoScan(port: Int, announceResult: Boolean = false) {
+        if (!_hasLocalNetworkPermission.value) return
         if (autoScanJob?.isActive == true) return
         autoScanJob = viewModelScope.launch(Dispatchers.IO) {
             _isAutoScanning.value = true
@@ -809,16 +1224,25 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshNetwork() {
         feedback.play(FeedbackCue.TAP)
+        if (!_hasLocalNetworkPermission.value) return
         runSilentAutoScan(settings.value.port, announceResult = false)
     }
 
     fun scanSubnet() {
         feedback.play(FeedbackCue.TAP)
+        if (!_hasLocalNetworkPermission.value) {
+            showBanner("Allow local Wi-Fi access to scan your network")
+            return
+        }
         runSilentAutoScan(settings.value.port, announceResult = true)
     }
 
     fun restartServer() {
         feedback.play(FeedbackCue.TAP)
+        if (!_hasLocalNetworkPermission.value) {
+            showBanner("Allow local Wi-Fi access to start the server")
+            return
+        }
         val eff = effectiveServerSettings(settings.value)
         server.stop()
         server.start(eff, _fingerprint.value) { _queuedItems.value }
@@ -838,6 +1262,10 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             syncSystemSurfaces(false, settings.value.deviceAlias)
             showBanner("Server stopped")
         } else {
+            if (!_hasLocalNetworkPermission.value) {
+                showBanner("Allow local Wi-Fi access to turn on Receive mode")
+                return
+            }
             val eff = effectiveServerSettings(settings.value)
             server.start(eff, _fingerprint.value) { _queuedItems.value }
             discoveryEngine.start(eff, _fingerprint.value)

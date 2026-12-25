@@ -397,10 +397,21 @@ fun PairingMatrixCode(
     payload: String,
     modifier: Modifier = Modifier,
 ) {
-    val hashBytes = remember(payload) {
-        MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))
+    val bitMatrix = remember(payload) {
+        runCatching {
+            val hints = mapOf(
+                com.google.zxing.EncodeHintType.MARGIN to 0,
+                com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+            )
+            com.google.zxing.qrcode.QRCodeWriter().encode(
+                payload.ifBlank { "kiradrop://pair" },
+                com.google.zxing.BarcodeFormat.QR_CODE,
+                1,
+                1,
+                hints,
+            )
+        }.getOrNull()
     }
-    val gridSize = 19
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
@@ -411,28 +422,20 @@ fun PairingMatrixCode(
                 .fillMaxSize()
                 .padding(14.dp),
         ) {
-            val cell = size.width / gridSize
-            fun isFinder(x: Int, y: Int): Boolean =
-                (x in 0..5 && y in 0..5) ||
-                    (x in (gridSize - 6) until gridSize && y in 0..5) ||
-                    (x in 0..5 && y in (gridSize - 6) until gridSize)
+            val matrix = bitMatrix ?: return@Canvas
+            val cols = matrix.width
+            val rows = matrix.height
+            val cellW = size.width / cols
+            val cellH = size.height / rows
+            val darkColor = Color(0xFF1C1914)
 
-            for (y in 0 until gridSize) {
-                for (x in 0 until gridSize) {
-                    val dark = if (isFinder(x, y)) {
-                        val lx = if (x > 6) x - (gridSize - 6) else x
-                        val ly = if (y > 6) y - (gridSize - 6) else y
-                        lx == 0 || lx == 5 || ly == 0 || ly == 5 || (lx in 2..3 && ly in 2..3)
-                    } else {
-                        val idx = y * gridSize + x
-                        val byteVal = hashBytes[idx % hashBytes.size].toInt() and 0xFF
-                        ((byteVal shr (idx % 8)) and 1) == 1
-                    }
-                    if (dark) {
+            for (y in 0 until rows) {
+                for (x in 0 until cols) {
+                    if (matrix.get(x, y)) {
                         drawRect(
-                            color = Color(0xFF1C1914),
-                            topLeft = Offset(x * cell, y * cell),
-                            size = Size(cell * 0.92f, cell * 0.92f),
+                            color = darkColor,
+                            topLeft = Offset(x * cellW, y * cellH),
+                            size = Size(cellW + 0.5f, cellH + 0.5f),
                         )
                     }
                 }

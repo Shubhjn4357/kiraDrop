@@ -85,6 +85,13 @@ class FluxDropServer(
 
     private val decisionDeferreds = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val activeSessions = ConcurrentHashMap<String, ReceiveSession>()
+    private val signalRooms = ConcurrentHashMap<String, SignalRoom>()
+
+    private data class SignalRoom(
+        @Volatile var offer: String = "",
+        @Volatile var answer: String = "",
+        @Volatile var updatedAtMs: Long = System.currentTimeMillis(),
+    )
 
     @Volatile
     private var currentSettings: FluxSettings = FluxSettings()
@@ -242,6 +249,12 @@ class FluxDropServer(
                         if (body.isNotBlank()) onMeshChatPacket(body, senderIp)
                         sendResponse(out, 200, "OK", "application/json", """{"ok":true}""".toByteArray())
                     }
+                    method == "POST" && path == FluxProtocol.PATH_WEBRTC_SIGNAL -> {
+                        handleSignalPost(input, contentLength, query, out)
+                    }
+                    method == "GET" && path == FluxProtocol.PATH_WEBRTC_SIGNAL -> {
+                        handleSignalGet(query, out)
+                    }
                     method == "GET" && path == FluxProtocol.PATH_WEB_DOWNLOAD && currentSettings.webPortalEnabled -> {
                         val id = query["id"]
                         val item = sharedQueueProvider().firstOrNull { it.id == id }
@@ -265,6 +278,50 @@ class FluxDropServer(
                 Log.w(TAG, "Client handling error: ${e.localizedMessage}")
             }
         }
+    }
+
+    private fun pruneSignalRooms() {
+        val cutoff = System.currentTimeMillis() - 10 * 60_000L
+        signalRooms.entries.removeIf { it.value.updatedAtMs < cutoff }
+        while (signalRooms.size > 64) {
+            val oldest = signalRooms.entries.minByOrNull { it.value.updatedAtMs } ?: break
+            signalRooms.remove(oldest.key)
+        }
+    }
+
+    private fun handleSignalPost(
+        input: BufferedInputStream,
+        contentLength: Long,
+        query: Map<String, String>,
+        out: OutputStream,
+    ) {
+        pruneSignalRooms()
+        val room = query["room"].orEmpty().trim().uppercase().take(12)
+        val kind = query["kind"].orEmpty().trim().lowercase()
+        if (!room.matches(Regex("^[A-Z0-9]{3,12}$")) || (kind != "offer" && kind != "answer")) {
+            sendResponse(out, 400, "Bad Request", "application/json", """{"error":"Invalid room or kind"}""".toByteArray())
+            return
+        }
+        val payload = readBytes(input, contentLength.coerceAtMost(64 * 1024)).toString(Charsets.UTF_8).trim()
+        if (payload.isEmpty()) {
+            sendResponse(out, 400, "Bad Request", "application/json", """{"error":"Empty SDP"}""".toByteArray())
+            return
+        }
+        val slot = signalRooms.computeIfAbsent(room) { SignalRoom() }
+        if (kind == "offer") slot.offer = payload else slot.answer = payload
+        slot.updatedAtMs = System.currentTimeMillis()
+        sendResponse(out, 200, "OK", "application/json", """{"ok":true}""".toByteArray())
+    }
+
+    private fun handleSignalGet(query: Map<String, String>, out: OutputStream) {
+        pruneSignalRooms()
+        val room = query["room"].orEmpty().trim().uppercase().take(12)
+        val slot = signalRooms[room]
+        val json = JSONObject().apply {
+            put("offer", slot?.offer.orEmpty())
+            put("answer", slot?.answer.orEmpty())
+        }.toString()
+        sendResponse(out, 200, "OK", "application/json", json.toByteArray(Charsets.UTF_8))
     }
 
     private fun handleInfo(out: OutputStream) {

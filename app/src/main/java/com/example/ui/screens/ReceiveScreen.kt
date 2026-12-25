@@ -89,6 +89,8 @@ fun ReceiveScreen(
     visibilityRemainingSec: Int = 0,
     peerCount: Int = 0,
     isAutoScanning: Boolean = false,
+    hasLocalNetworkPermission: Boolean = true,
+    onRequestLocalNetwork: () -> Unit = {},
     onOpenHistory: () -> Unit,
     onOpenReceiveViaLink: () -> Unit,
     modifier: Modifier = Modifier,
@@ -177,6 +179,7 @@ fun ReceiveScreen(
             Surface(
                 shape = CircleShape,
                 color = when {
+                    !hasLocalNetworkPermission -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     !isServerRunning -> StatusError.copy(alpha = 0.14f)
                     peerCount > 0 -> StatusSuccess.copy(alpha = 0.14f)
                     isAutoScanning -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
@@ -185,8 +188,11 @@ fun ReceiveScreen(
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable {
-                        if (!isServerRunning) viewModel.toggleServerRunning()
-                        else viewModel.refreshNetwork()
+                        when {
+                            !hasLocalNetworkPermission -> onRequestLocalNetwork()
+                            !isServerRunning -> viewModel.toggleServerRunning()
+                            else -> viewModel.refreshNetwork()
+                        }
                     }
                     .testTag("receive_network_status_pill"),
             ) {
@@ -195,7 +201,7 @@ fun ReceiveScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isServerRunning && isAutoScanning) {
+                    if (hasLocalNetworkPermission && isServerRunning && isAutoScanning) {
                         CircularProgressIndicator(
                             strokeWidth = 1.8.dp,
                             color = MaterialTheme.colorScheme.primary,
@@ -208,6 +214,7 @@ fun ReceiveScreen(
                                 .clip(CircleShape)
                                 .background(
                                     when {
+                                        !hasLocalNetworkPermission -> MaterialTheme.colorScheme.primary
                                         !isServerRunning -> StatusError
                                         peerCount > 0 -> StatusSuccess
                                         else -> MaterialTheme.colorScheme.primary
@@ -217,6 +224,7 @@ fun ReceiveScreen(
                     }
                     Text(
                         text = when {
+                            !hasLocalNetworkPermission -> "Tap to enable local Wi-Fi"
                             !isServerRunning -> "Receive paused · Tap to resume"
                             isAutoScanning && peerCount > 0 -> "Scanning · $peerCount nearby"
                             isAutoScanning -> "Scanning Wi-Fi · $localIp"
@@ -225,6 +233,7 @@ fun ReceiveScreen(
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = when {
+                            !hasLocalNetworkPermission -> MaterialTheme.colorScheme.primary
                             !isServerRunning -> StatusError
                             peerCount > 0 -> StatusSuccess
                             isAutoScanning -> MaterialTheme.colorScheme.primary

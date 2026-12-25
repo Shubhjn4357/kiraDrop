@@ -62,6 +62,24 @@ class FeedbackManager(context: Context) {
         }
     }
 
+    fun playForPeer(cue: FeedbackCue, isMuted: Boolean, overrideChime: ReceiveChime?) {
+        if (isMuted) return
+        val chosenChime = overrideChime ?: receiveChime
+        if (hapticEnabled) triggerHaptic(cue)
+        if (soundEnabled && chosenChime != ReceiveChime.SILENT) {
+            scope.launch {
+                runCatching {
+                    val effectiveCue = if (overrideChime != null && cue == FeedbackCue.MESH_MESSAGE) {
+                        FeedbackCue.INCOMING_REQUEST
+                    } else {
+                        cue
+                    }
+                    playToneSequence(effectiveCue, chosenChime)
+                }
+            }
+        }
+    }
+
     fun previewChime(chime: ReceiveChime) {
         if (chime == ReceiveChime.SILENT) return
         scope.launch {

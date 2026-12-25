@@ -5,8 +5,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +65,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -69,6 +75,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.feedback.FeedbackCue
+import com.example.core.network.LocalNetworkAccess
 import com.example.ui.components.FilePreviewDialog
 import com.example.ui.components.FloatingSpringBottomBar
 import com.example.ui.screens.HistoryScreen
@@ -241,10 +248,14 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val trustedPeers by fluxViewModel.trustedPeers.collectAsStateWithLifecycle()
     val meshMessages by fluxViewModel.meshMessages.collectAsStateWithLifecycle()
     val pendingMeshQueue by fluxViewModel.pendingMeshQueue.collectAsStateWithLifecycle()
+    val typingPeers by fluxViewModel.typingPeers.collectAsStateWithLifecycle()
     val bleNearbyCount by fluxViewModel.bleNearbyCount.collectAsStateWithLifecycle()
     val selectedSwarmIds by fluxViewModel.selectedSwarmIds.collectAsStateWithLifecycle()
     val isRecordingVoice by fluxViewModel.isRecordingVoice.collectAsStateWithLifecycle()
     val playingVoicePath by fluxViewModel.playingVoicePath.collectAsStateWithLifecycle()
+    val isDictating by fluxViewModel.isDictating.collectAsStateWithLifecycle()
+    val dictationPartial by fluxViewModel.dictationPartial.collectAsStateWithLifecycle()
+    val peerPreferences by fluxViewModel.peerPreferences.collectAsStateWithLifecycle()
     val vaultItems by fluxViewModel.vaultItems.collectAsStateWithLifecycle()
     val wifiDirectState by fluxViewModel.wifiDirectState.collectAsStateWithLifecycle()
     val unreadMeshCount by fluxViewModel.unreadMeshCount.collectAsStateWithLifecycle()
@@ -252,6 +263,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val visibilityRemainingSec by fluxViewModel.visibilityRemainingSec.collectAsStateWithLifecycle()
     val isAddingManual by fluxViewModel.isAddingManualPeer.collectAsStateWithLifecycle()
     val isAutoScanning by fluxViewModel.isAutoScanning.collectAsStateWithLifecycle()
+    val hasLocalNetworkPermission by fluxViewModel.hasLocalNetworkPermission.collectAsStateWithLifecycle()
     val isServerRunning by fluxViewModel.isServerRunning.collectAsStateWithLifecycle()
     val serverError by fluxViewModel.serverError.collectAsStateWithLifecycle()
     val pendingIncoming by fluxViewModel.pendingIncoming.collectAsStateWithLifecycle()
@@ -262,6 +274,29 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val localNetworkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        fluxViewModel.onLocalNetworkPermissionResult(granted)
+    }
+    val requestLocalNetwork: () -> Unit = {
+        if (LocalNetworkAccess.isRequiredOnThisOs()) {
+            localNetworkLauncher.launch(LocalNetworkAccess.PERMISSION)
+        } else {
+            fluxViewModel.onLocalNetworkPermissionResult(true)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                fluxViewModel.syncLocalNetworkPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(bannerMessage) {
         bannerMessage?.let { msg ->
@@ -352,6 +387,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     visibilityRemainingSec = visibilityRemainingSec,
                                     peerCount = peers.size,
                                     isAutoScanning = isAutoScanning,
+                                    hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                    onRequestLocalNetwork = requestLocalNetwork,
                                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                                     onOpenReceiveViaLink = { navController.navigate(ROUTE_RECEIVE_LINK) },
                                 )
@@ -368,6 +405,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     isAddingManual = isAddingManual,
                                     selectedSwarmIds = selectedSwarmIds,
                                     isAutoScanning = isAutoScanning,
+                                    hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                    onRequestLocalNetwork = requestLocalNetwork,
                                 )
                             }
                             composable(FluxDestination.Mesh.route) {
@@ -382,6 +421,10 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     trustedPeers = trustedPeers,
                                     isRecordingVoice = isRecordingVoice,
                                     playingVoicePath = playingVoicePath,
+                                    isDictating = isDictating,
+                                    dictationPartial = dictationPartial,
+                                    peerPreferences = peerPreferences,
+                                    typingPeers = typingPeers,
                                 )
                             }
                             composable(FluxDestination.Settings.route) {
@@ -390,6 +433,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     settings = settings,
                                     activePort = activePort,
                                     isServerRunning = isServerRunning,
+                                    hasLocalNetworkPermission = hasLocalNetworkPermission,
+                                    onRequestLocalNetwork = requestLocalNetwork,
                                     onOpenVault = { navController.navigate(ROUTE_VAULT) },
                                 )
                             }
@@ -416,6 +461,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     viewModel = fluxViewModel,
                                     settings = settings,
                                     vaultItems = vaultItems,
+                                    peers = peers,
                                     onBack = { navController.popBackStack() },
                                 )
                             }

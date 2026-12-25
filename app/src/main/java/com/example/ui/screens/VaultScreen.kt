@@ -23,11 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
@@ -57,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.model.FluxSettings
+import com.example.core.model.PeerDevice
+import com.example.core.model.VaultBackupSchedule
 import com.example.core.model.formatBytes
 import com.example.core.security.EncryptedVaultManager
 import com.example.core.security.VaultItem
@@ -73,6 +78,7 @@ fun VaultScreen(
     vaultItems: List<VaultItem>,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    peers: List<PeerDevice> = emptyList(),
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -81,6 +87,7 @@ fun VaultScreen(
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
     var showSetPinDialog by remember { mutableStateOf(false) }
+    var showTargetPicker by remember { mutableStateOf(false) }
     var newPinDraft by remember { mutableStateOf("") }
     var exportTarget by remember { mutableStateOf<VaultItem?>(null) }
 
@@ -231,7 +238,84 @@ fun VaultScreen(
                             }
                         }
                     }
-                } else if (vaultItems.isEmpty()) {
+                } else {
+                    // Auto-backup card for encrypted snapshots to a trusted LAN companion
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .testTag("vault_backup_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Backup,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Encrypted LAN Auto-Backup",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    val targetLabel = settings.vaultBackupTargetAlias.ifBlank { "No companion selected" }
+                                    val lastLabel = if (settings.vaultBackupLastMs > 0L) {
+                                        "Last: ${dateFmt.format(Date(settings.vaultBackupLastMs))}"
+                                    } else {
+                                        "Never backed up"
+                                    }
+                                    Text(
+                                        text = "$targetLabel · $lastLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VaultBackupSchedule.entries.forEach { sched ->
+                                    FilterChip(
+                                        selected = settings.vaultBackupSchedule == sched,
+                                        onClick = { viewModel.setVaultBackupSchedule(sched) },
+                                        label = { Text(sched.label) },
+                                        modifier = Modifier.testTag("vault_backup_sched_${sched.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showTargetPicker = true },
+                                    modifier = Modifier.weight(1f).testTag("vault_pick_backup_target"),
+                                ) {
+                                    Text(
+                                        text = if (settings.vaultBackupTargetAlias.isBlank()) "Choose device" else "Change",
+                                        maxLines = 1,
+                                    )
+                                }
+                                Button(
+                                    onClick = { viewModel.backupVaultNow() },
+                                    enabled = settings.vaultBackupTargetUrl.isNotBlank() && vaultItems.isNotEmpty(),
+                                    modifier = Modifier.weight(1f).testTag("vault_backup_now_button"),
+                                ) {
+                                    Text("Back up now", maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    if (vaultItems.isEmpty()) {
                     Box(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center,
@@ -319,6 +403,7 @@ fun VaultScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -367,6 +452,62 @@ fun VaultScreen(
                     }
                     TextButton(onClick = { showSetPinDialog = false }) { Text("Cancel") }
                 }
+            },
+        )
+    }
+
+    if (showTargetPicker) {
+        AlertDialog(
+            onDismissRequest = { showTargetPicker = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Choose backup companion") },
+            text = {
+                if (peers.isEmpty()) {
+                    Text(
+                        "No nearby kiraDrop devices found right now. Keep your desktop companion open on the same Wi-Fi and try again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        peers.forEach { peer ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (peer.baseUrl == settings.vaultBackupTargetUrl) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.setVaultBackupTarget(peer)
+                                        showTargetPicker = false
+                                    },
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(peer.alias, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                                    Text(
+                                        "${peer.ip}:${peer.port} · ${peer.deviceType.displayLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (settings.vaultBackupTargetUrl.isNotBlank()) {
+                    TextButton(onClick = {
+                        viewModel.setVaultBackupTarget(null)
+                        showTargetPicker = false
+                    }) { Text("Clear") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTargetPicker = false }) { Text("Close") }
             },
         )
     }

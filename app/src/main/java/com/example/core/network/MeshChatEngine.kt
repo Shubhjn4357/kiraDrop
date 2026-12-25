@@ -41,6 +41,11 @@ class MeshChatEngine(
     private val onClipboardReceived: (senderAlias: String, text: String) -> Unit = { _, _ -> },
     private val onEnqueueOffline: (msgId: String, targetFp: String, rawJson: String) -> Unit = { _, _, _ -> },
     private val onSaveIncomingAttachment: (type: String, base64Data: String) -> String? = { _, _ -> null },
+    private val onMessageDeleted: (targetMsgId: String) -> Unit = {},
+    private val onMessageEdited: (targetMsgId: String, newText: String) -> Unit = { _, _ -> },
+    private val onMessageReacted: (targetMsgId: String, emoji: String) -> Unit = { _, _ -> },
+    private val onTypingReceived: (senderFingerprint: String, senderAlias: String, isTyping: Boolean) -> Unit = { _, _, _ -> },
+    private val onReadAckReceived: (targetMsgId: String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var multicastSocket: MulticastSocket? = null
@@ -198,6 +203,86 @@ class MeshChatEngine(
         }
     }
 
+    fun broadcastDelete(targetMsgId: String, targetFingerprint: String = "") {
+        sendControlPacket(
+            kind = "DELETE",
+            targetMsgId = targetMsgId,
+            targetFingerprint = targetFingerprint,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastReaction(targetMsgId: String, emoji: String, targetFingerprint: String = "") {
+        sendControlPacket(
+            kind = "REACT",
+            targetMsgId = targetMsgId,
+            targetFingerprint = targetFingerprint,
+            extraText = emoji,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastEdit(targetMsgId: String, newText: String, targetFingerprint: String = "") {
+        sendControlPacket(
+            kind = "EDIT",
+            targetMsgId = targetMsgId,
+            targetFingerprint = targetFingerprint,
+            extraText = newText.trim().take(1500),
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastTyping(isTyping: Boolean, targetFingerprint: String = "") {
+        sendControlPacket(
+            kind = "TYPING",
+            targetMsgId = "",
+            targetFingerprint = targetFingerprint,
+            extraFlag = isTyping,
+            ttl = 1,
+        )
+    }
+
+    fun sendReadAck(targetMsgId: String, senderFingerprint: String) {
+        if (targetMsgId.isBlank() || senderFingerprint.isBlank()) return
+        sendControlPacket(
+            kind = "READ_ACK",
+            targetMsgId = targetMsgId,
+            targetFingerprint = senderFingerprint,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    private fun sendControlPacket(
+        kind: String,
+        targetMsgId: String,
+        targetFingerprint: String,
+        extraText: String = "",
+        extraFlag: Boolean = false,
+        ttl: Int = 2,
+    ) {
+        val msgId = UUID.randomUUID().toString()
+        markSeen(msgId)
+        val payload = JSONObject().apply {
+            put("kind", kind)
+            put("msgId", msgId)
+            put("targetMsgId", targetMsgId)
+            put("senderAlias", currentSettings.deviceAlias)
+            put("senderFingerprint", selfFingerprint)
+            put("targetFingerprint", targetFingerprint)
+            put("text", extraText)
+            put("flag", extraFlag)
+            put("timestampMs", System.currentTimeMillis())
+            put("ttl", ttl)
+            put("hopCount", 0)
+        }.toString()
+        scope.launch {
+            broadcastUdp(payload)
+            if (kind != "TYPING") {
+                relayHttp(payload, excludeIp = "", targetFingerprint = targetFingerprint)
+            }
+        }
+    }
+
     suspend fun deliverQueuedPacket(peer: PeerDevice, rawJson: String): Boolean {
         return runCatching {
             val body = rawJson.toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -228,12 +313,23 @@ class MeshChatEngine(
 
         if (isForMe) {
             val senderAlias = obj.optString("senderAlias", "Mesh Node").take(32)
-            if (kind == "CLIPBOARD") {
-                val clip = obj.optString("text").trim().take(2000)
-                if (clip.isNotEmpty() && currentSettings.sharedClipboardSync) {
-                    onClipboardReceived(senderAlias, clip)
+            val targetMsgId = obj.optString("targetMsgId", "")
+            when (kind) {
+                "CLIPBOARD" -> {
+                    val clip = obj.optString("text").trim().take(2000)
+                    if (clip.isNotEmpty() && currentSettings.sharedClipboardSync) {
+                        onClipboardReceived(senderAlias, clip)
+                    }
                 }
-            } else {
+                "DELETE" -> if (targetMsgId.isNotBlank()) onMessageDeleted(targetMsgId)
+                "REACT" -> if (targetMsgId.isNotBlank()) onMessageReacted(targetMsgId, obj.optString("text", ""))
+                "EDIT" -> {
+                    val updated = obj.optString("text").trim().take(1500)
+                    if (targetMsgId.isNotBlank() && updated.isNotEmpty()) onMessageEdited(targetMsgId, updated)
+                }
+                "TYPING" -> onTypingReceived(originFp, senderAlias, obj.optBoolean("flag", false))
+                "READ_ACK" -> if (targetMsgId.isNotBlank()) onReadAckReceived(targetMsgId)
+                else -> {
                 val encObj = obj.optJSONObject("enc")
                 val senderPubKey = obj.optString("senderPubKey", "")
                     .ifBlank { peersProvider().firstOrNull { it.fingerprint == originFp }?.meshPublicKey.orEmpty() }
@@ -289,6 +385,11 @@ class MeshChatEngine(
                             burnAfterRead = burnAfterRead,
                         )
                     )
+                    // Send delivery/read ack back to sender
+                    if (originFp.isNotBlank()) {
+                        sendReadAck(msgId, originFp)
+                    }
+                }
                 }
             }
         }

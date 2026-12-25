@@ -62,6 +62,11 @@ data class MeshMessageEntity(
     val attachmentDurationSec: Int = 0,
     val expiresAtMs: Long = 0L,
     val burnAfterRead: Boolean = false,
+    val isStarred: Boolean = false,
+    val reaction: String = "",
+    val isEdited: Boolean = false,
+    val isPinned: Boolean = false,
+    val isRead: Boolean = false,
 )
 
 @Entity(tableName = "pending_mesh_queue")
@@ -70,6 +75,14 @@ data class PendingMeshPacketEntity(
     val targetFingerprint: String,
     val rawPacketJson: String,
     val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "peer_preferences")
+data class PeerPreferenceEntity(
+    @PrimaryKey val fingerprint: String,
+    val alias: String = "",
+    val isMuted: Boolean = false,
+    val chimeName: String = "", // empty = global default ReceiveChime
 )
 
 @Dao
@@ -125,6 +138,24 @@ interface MeshMessageDao {
     @Query("DELETE FROM mesh_messages WHERE msgId = :msgId")
     suspend fun deleteById(msgId: String)
 
+    @Query("UPDATE mesh_messages SET isStarred = :starred WHERE msgId = :msgId")
+    suspend fun setStarred(msgId: String, starred: Boolean)
+
+    @Query("UPDATE mesh_messages SET reaction = :reaction WHERE msgId = :msgId")
+    suspend fun setReaction(msgId: String, reaction: String)
+
+    @Query("UPDATE mesh_messages SET text = :newText, isEdited = 1 WHERE msgId = :msgId")
+    suspend fun editText(msgId: String, newText: String)
+
+    @Query("UPDATE mesh_messages SET isPinned = :pinned WHERE msgId = :msgId")
+    suspend fun setPinned(msgId: String, pinned: Boolean)
+
+    @Query("UPDATE mesh_messages SET isRead = 1, isPending = 0 WHERE msgId = :msgId")
+    suspend fun markRead(msgId: String)
+
+    @Query("DELETE FROM mesh_messages WHERE msgId IN (:msgIds)")
+    suspend fun deleteByIds(msgIds: List<String>)
+
     @Query("SELECT * FROM mesh_messages WHERE expiresAtMs > 0 AND expiresAtMs <= :nowMs")
     suspend fun getExpired(nowMs: Long): List<MeshMessageEntity>
 
@@ -151,6 +182,18 @@ interface PendingMeshQueueDao {
 
     @Query("DELETE FROM pending_mesh_queue")
     suspend fun clearAll()
+}
+
+@Dao
+interface PeerPreferenceDao {
+    @Query("SELECT * FROM peer_preferences")
+    fun observeAll(): Flow<List<PeerPreferenceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(pref: PeerPreferenceEntity)
+
+    @Query("DELETE FROM peer_preferences WHERE fingerprint = :fingerprint")
+    suspend fun delete(fingerprint: String)
 }
 
 private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -203,14 +246,45 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN isStarred INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN reaction TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN isEdited INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE mesh_messages ADD COLUMN isRead INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS peer_preferences (
+                fingerprint TEXT NOT NULL PRIMARY KEY,
+                alias TEXT NOT NULL DEFAULT '',
+                isMuted INTEGER NOT NULL DEFAULT 0,
+                chimeName TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent()
+        )
+    }
+}
+
 @Database(
     entities = [
         TransferRecordEntity::class,
         TrustedPeerEntity::class,
         MeshMessageEntity::class,
         PendingMeshPacketEntity::class,
+        PeerPreferenceEntity::class,
     ],
-    version = 4,
+    version = 7,
     exportSchema = false,
 )
 abstract class FluxDatabase : RoomDatabase() {
@@ -218,6 +292,7 @@ abstract class FluxDatabase : RoomDatabase() {
     abstract fun trustedPeerDao(): TrustedPeerDao
     abstract fun meshMessageDao(): MeshMessageDao
     abstract fun pendingMeshQueueDao(): PendingMeshQueueDao
+    abstract fun peerPreferenceDao(): PeerPreferenceDao
 
     companion object {
         @Volatile
@@ -229,7 +304,14 @@ abstract class FluxDatabase : RoomDatabase() {
                     context.applicationContext,
                     FluxDatabase::class.java,
                     "fluxdrop_local.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
@@ -242,6 +324,7 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
     val trustedPeers: Flow<List<TrustedPeerEntity>> = database.trustedPeerDao().observeAll()
     val meshMessages: Flow<List<MeshMessageEntity>> = database.meshMessageDao().observeAll()
     val pendingMeshQueue: Flow<List<PendingMeshPacketEntity>> = database.pendingMeshQueueDao().observeAll()
+    val peerPreferences: Flow<List<PeerPreferenceEntity>> = database.peerPreferenceDao().observeAll()
 
     suspend fun getHistorySnapshot(): List<TransferRecordEntity> =
         database.transferHistoryDao().getAllSnapshot()
@@ -289,6 +372,30 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
         database.meshMessageDao().deleteById(msgId)
     }
 
+    suspend fun setMeshMessageStarred(msgId: String, starred: Boolean) {
+        database.meshMessageDao().setStarred(msgId, starred)
+    }
+
+    suspend fun setMeshMessageReaction(msgId: String, reaction: String) {
+        database.meshMessageDao().setReaction(msgId, reaction)
+    }
+
+    suspend fun editMeshMessage(msgId: String, newText: String) {
+        database.meshMessageDao().editText(msgId, newText)
+    }
+
+    suspend fun setMeshMessagePinned(msgId: String, pinned: Boolean) {
+        database.meshMessageDao().setPinned(msgId, pinned)
+    }
+
+    suspend fun markMeshMessageRead(msgId: String) {
+        database.meshMessageDao().markRead(msgId)
+    }
+
+    suspend fun deleteMeshMessages(msgIds: List<String>) {
+        if (msgIds.isNotEmpty()) database.meshMessageDao().deleteByIds(msgIds)
+    }
+
     suspend fun purgeExpiredMeshMessages(nowMs: Long): List<MeshMessageEntity> {
         val expired = database.meshMessageDao().getExpired(nowMs)
         if (expired.isNotEmpty()) database.meshMessageDao().deleteExpired(nowMs)
@@ -309,5 +416,13 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
     suspend fun clearMeshMessages() {
         database.meshMessageDao().clearAll()
         database.pendingMeshQueueDao().clearAll()
+    }
+
+    suspend fun upsertPeerPreference(pref: PeerPreferenceEntity) {
+        database.peerPreferenceDao().upsert(pref)
+    }
+
+    suspend fun deletePeerPreference(fingerprint: String) {
+        database.peerPreferenceDao().delete(fingerprint)
     }
 }

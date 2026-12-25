@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AccentPalette
@@ -14,6 +15,7 @@ import com.example.core.model.FluxSettings
 import com.example.core.model.ReceiveChime
 import com.example.core.model.SendMode
 import com.example.core.model.ThemePreference
+import com.example.core.model.VaultBackupSchedule
 import com.example.core.protocol.DevicePlatform
 import com.example.core.protocol.FluxProtocol
 import com.example.core.protocol.LocalSendJsonCodec
@@ -60,6 +62,11 @@ class SettingsRepository(private val context: Context) {
         val BLE_DISCOVERY = booleanPreferencesKey("ble_discovery_enabled")
         val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
         val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
+        val VAULT_BACKUP_SCHEDULE = stringPreferencesKey("vault_backup_schedule")
+        val VAULT_BACKUP_TARGET_FP = stringPreferencesKey("vault_backup_target_fp")
+        val VAULT_BACKUP_TARGET_ALIAS = stringPreferencesKey("vault_backup_target_alias")
+        val VAULT_BACKUP_TARGET_URL = stringPreferencesKey("vault_backup_target_url")
+        val VAULT_BACKUP_LAST_MS = longPreferencesKey("vault_backup_last_ms")
         val FINGERPRINT = stringPreferencesKey("device_fingerprint")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -83,6 +90,9 @@ class SettingsRepository(private val context: Context) {
         val chime = runCatching {
             ReceiveChime.valueOf(prefs[Keys.RECEIVE_CHIME] ?: ReceiveChime.CRYSTAL.name)
         }.getOrDefault(ReceiveChime.CRYSTAL)
+        val backupSchedule = runCatching {
+            VaultBackupSchedule.valueOf(prefs[Keys.VAULT_BACKUP_SCHEDULE] ?: VaultBackupSchedule.OFF.name)
+        }.getOrDefault(VaultBackupSchedule.OFF)
 
         FluxSettings(
             deviceAlias = prefs[Keys.ALIAS]?.takeIf { it.isNotBlank() } ?: LocalSendJsonCodec.generateFriendlyAlias(),
@@ -120,6 +130,11 @@ class SettingsRepository(private val context: Context) {
             bleDiscoveryEnabled = prefs[Keys.BLE_DISCOVERY] ?: false,
             vaultPinHash = prefs[Keys.VAULT_PIN_HASH].orEmpty(),
             vaultPinSalt = prefs[Keys.VAULT_PIN_SALT].orEmpty(),
+            vaultBackupSchedule = backupSchedule,
+            vaultBackupTargetFp = prefs[Keys.VAULT_BACKUP_TARGET_FP].orEmpty(),
+            vaultBackupTargetAlias = prefs[Keys.VAULT_BACKUP_TARGET_ALIAS].orEmpty(),
+            vaultBackupTargetUrl = prefs[Keys.VAULT_BACKUP_TARGET_URL].orEmpty(),
+            vaultBackupLastMs = prefs[Keys.VAULT_BACKUP_LAST_MS] ?: 0L,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
@@ -194,6 +209,19 @@ class SettingsRepository(private val context: Context) {
             it[Keys.VAULT_PIN_HASH] = hash
             it[Keys.VAULT_PIN_SALT] = salt
         }
+    }
+    suspend fun updateVaultBackupSchedule(schedule: VaultBackupSchedule) {
+        context.fluxSettingsDataStore.edit { it[Keys.VAULT_BACKUP_SCHEDULE] = schedule.name }
+    }
+    suspend fun updateVaultBackupTarget(fp: String, alias: String, url: String) {
+        context.fluxSettingsDataStore.edit {
+            it[Keys.VAULT_BACKUP_TARGET_FP] = fp
+            it[Keys.VAULT_BACKUP_TARGET_ALIAS] = alias
+            it[Keys.VAULT_BACKUP_TARGET_URL] = url
+        }
+    }
+    suspend fun updateVaultBackupLastMs(timestampMs: Long) {
+        context.fluxSettingsDataStore.edit { it[Keys.VAULT_BACKUP_LAST_MS] = timestampMs }
     }
     suspend fun setOnboardingCompleted(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = v } }
 }

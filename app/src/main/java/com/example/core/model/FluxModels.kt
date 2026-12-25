@@ -56,6 +56,12 @@ enum class EphemeralTimer(val seconds: Long, val label: String) {
     BURN_AFTER_READ(-1L, "Burn"),
 }
 
+enum class VaultBackupSchedule(val intervalHours: Long, val label: String) {
+    OFF(0L, "Off"),
+    DAILY(24L, "Daily"),
+    WEEKLY(168L, "Weekly"),
+}
+
 data class MeshChatMessage(
     val msgId: String,
     val senderAlias: String,
@@ -111,6 +117,11 @@ data class FluxSettings(
     val bleDiscoveryEnabled: Boolean = false,
     val vaultPinHash: String = "",
     val vaultPinSalt: String = "",
+    val vaultBackupSchedule: VaultBackupSchedule = VaultBackupSchedule.OFF,
+    val vaultBackupTargetFp: String = "",
+    val vaultBackupTargetAlias: String = "",
+    val vaultBackupTargetUrl: String = "",
+    val vaultBackupLastMs: Long = 0L,
     val onboardingCompleted: Boolean = false,
 ) {
     val shortTag: String

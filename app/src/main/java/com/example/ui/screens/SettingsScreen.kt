@@ -78,6 +78,8 @@ fun SettingsScreen(
     activePort: Int,
     isServerRunning: Boolean,
     modifier: Modifier = Modifier,
+    hasLocalNetworkPermission: Boolean = true,
+    onRequestLocalNetwork: () -> Unit = {},
     onOpenVault: () -> Unit = {},
 ) {
     var showAliasDialog by remember { mutableStateOf(false) }
@@ -384,6 +386,18 @@ fun SettingsScreen(
             // Network group
             item(key = "network") {
                 SettingsGroupCard(title = "Network") {
+                    if (com.example.core.network.LocalNetworkAccess.isRequiredOnThisOs()) {
+                        SettingRow(label = "Local Wi-Fi access") {
+                            PillValueButton(
+                                text = if (hasLocalNetworkPermission) "Allowed" else "Allow",
+                                onClick = {
+                                    if (!hasLocalNetworkPermission) onRequestLocalNetwork()
+                                    else viewModel.showBanner("Local Wi-Fi access is already allowed")
+                                },
+                                testTag = "settings_local_network_button",
+                            )
+                        }
+                    }
                     SettingRow(label = "Server") {
                         Row(
                             modifier = Modifier

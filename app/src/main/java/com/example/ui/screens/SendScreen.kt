@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.BorderStroke
@@ -83,6 +84,7 @@ import com.example.core.model.SendMode
 import com.example.core.model.formatBytes
 import com.example.core.protocol.DevicePlatform
 import com.example.data.TrustedPeerEntity
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.SkeletonPeerCard
 import com.example.ui.components.fileCategoryIcon
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -102,6 +104,8 @@ fun SendScreen(
     modifier: Modifier = Modifier,
     selectedSwarmIds: Set<String> = emptySet(),
     isAutoScanning: Boolean = false,
+    hasLocalNetworkPermission: Boolean = true,
+    onRequestLocalNetwork: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
@@ -110,6 +114,7 @@ fun SendScreen(
     var showModeDialog by remember { mutableStateOf(false) }
     var showTroubleshootDialog by remember { mutableStateOf(false) }
     var showAppsDialog by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var manualIpText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
 
@@ -324,6 +329,9 @@ fun SendScreen(
                     IconButton(onClick = { viewModel.refreshNetwork() }, modifier = Modifier.testTag("rescan_devices_button")) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.cd_scan_devices))
                     }
+                    IconButton(onClick = { showQrScanner = true }, modifier = Modifier.testTag("send_scan_qr_button")) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan pairing QR code")
+                    }
                     IconButton(onClick = { showManualDialog = true }, modifier = Modifier.testTag("add_manual_peer_button")) {
                         Icon(Icons.Rounded.MyLocation, contentDescription = stringResource(R.string.cd_add_manual))
                     }
@@ -336,7 +344,37 @@ fun SendScreen(
                 }
             }
 
-            if (peers.isEmpty()) {
+            if (!hasLocalNetworkPermission) {
+                item(key = "local_network_inline_card") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth().testTag("send_local_network_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Local Wi-Fi access required", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Android 17 asks once before apps can scan nearby devices on your Wi-Fi.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = onRequestLocalNetwork,
+                                modifier = Modifier.testTag("send_enable_local_network_button"),
+                            ) {
+                                Text("Enable")
+                            }
+                        }
+                    }
+                }
+            } else if (peers.isEmpty()) {
                 item(key = "inline_scan_status") {
                     Row(
                         modifier = Modifier
@@ -678,6 +716,16 @@ fun SendScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showAppsDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showQrScanner) {
+        QrScannerDialog(
+            onQrScanned = { raw ->
+                showQrScanner = false
+                viewModel.handlePairingLink(raw)
+            },
+            onDismiss = { showQrScanner = false },
         )
     }
 }

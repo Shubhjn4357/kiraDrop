@@ -103,6 +103,7 @@ import com.example.core.feedback.FeedbackCue
 import com.example.core.model.AccentPalette
 import com.example.core.model.FluxSettings
 import com.example.core.model.ThemePreference
+import com.example.core.network.LocalNetworkAccess
 import com.example.ui.components.FluxDropEmblem
 import com.example.ui.components.ReferenceCapsuleSwitch
 import com.example.ui.theme.AmberGold
@@ -317,7 +318,10 @@ fun OnboardingScreen(
                             viewModel.updateAccent(pal)
                         },
                     )
-                    2 -> SilentConnectOnboardingStep(animate = settings.animationsEnabled)
+                    2 -> SilentConnectOnboardingStep(
+                        animate = settings.animationsEnabled,
+                        onLocalNetworkGranted = { viewModel.onLocalNetworkPermissionResult(it) },
+                    )
                     else -> DeviceSetupOnboardingStep(
                         settings = settings,
                         aliasDraft = aliasDraft,
@@ -656,7 +660,19 @@ private fun ThemeStudioOnboardingStep(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SilentConnectOnboardingStep(animate: Boolean) {
+private fun SilentConnectOnboardingStep(
+    animate: Boolean,
+    onLocalNetworkGranted: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    var wifiGranted by remember { mutableStateOf(LocalNetworkAccess.isGranted(context)) }
+    val wifiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        wifiGranted = granted
+        onLocalNetworkGranted(granted)
+    }
+
     val pulseTransition = rememberInfiniteTransition(label = "radar_pulse")
     val pulse by pulseTransition.animateFloat(
         initialValue = 0f,
@@ -735,6 +751,22 @@ private fun SilentConnectOnboardingStep(animate: Boolean) {
             OnboardingTagPill(icon = Icons.Rounded.Wifi, label = "Auto-discovery")
             OnboardingTagPill(icon = Icons.Rounded.Check, label = "No startup popups")
             OnboardingTagPill(icon = Icons.Rounded.Shield, label = "Offline only")
+        }
+        if (LocalNetworkAccess.isRequiredOnThisOs()) {
+            Spacer(Modifier.height(18.dp))
+            if (wifiGranted) {
+                OnboardingTagPill(icon = Icons.Rounded.Check, label = "Local Wi-Fi enabled")
+            } else {
+                OutlinedButton(
+                    onClick = { wifiLauncher.launch(LocalNetworkAccess.PERMISSION) },
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("onboarding_local_wifi_button"),
+                ) {
+                    Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Allow local Wi-Fi now")
+                }
+            }
         }
     }
 }

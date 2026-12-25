@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
@@ -67,6 +68,7 @@ import com.example.core.model.FluxSettings
 import com.example.core.network.WifiDirectGroupState
 import com.example.core.network.WifiDirectManager
 import com.example.ui.components.PairingMatrixCode
+import com.example.ui.components.QrScannerDialog
 import com.example.ui.viewmodel.FluxDropViewModel
 import java.net.URLEncoder
 
@@ -91,6 +93,7 @@ fun ReceiveViaLinkScreen(
     val isHotspotIp = effectiveIp.startsWith("192.168.43.") || effectiveIp.startsWith("192.168.49.")
     var showQrDialog by remember { mutableStateOf(false) }
     var showHotspotQr by remember { mutableStateOf(false) }
+    var showScannerDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var pinDraft by remember(settings.receivePin) { mutableStateOf(settings.receivePin) }
 
@@ -359,17 +362,28 @@ fun ReceiveViaLinkScreen(
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            if (clip.isNotBlank()) viewModel.handlePairingLink(clip)
-                            else viewModel.showBanner("Copy a kiradrop://pair link first")
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().testTag("paste_pairing_link_button"),
-                    ) {
-                        Text("Pair from Copied Link")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { showScannerDialog = true },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).testTag("scan_pairing_qr_button"),
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Scan QR")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clip = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                if (clip.isNotBlank()) viewModel.handlePairingLink(clip)
+                                else viewModel.showBanner("Copy a kiradrop://pair link first")
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f).testTag("paste_pairing_link_button"),
+                        ) {
+                            Text("Paste Link")
+                        }
                     }
                 }
             }
@@ -415,6 +429,16 @@ fun ReceiveViaLinkScreen(
             confirmButton = {
                 TextButton(onClick = { showQrDialog = false; showHotspotQr = false }) { Text("Close") }
             },
+        )
+    }
+
+    if (showScannerDialog) {
+        QrScannerDialog(
+            onQrScanned = { raw ->
+                showScannerDialog = false
+                viewModel.handlePairingLink(raw)
+            },
+            onDismiss = { showScannerDialog = false },
         )
     }
 

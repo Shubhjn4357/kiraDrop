@@ -1,9 +1,21 @@
 {
+  "id": "/",
   "name": "kiraDrop Web Companion",
   "short_name": "kiraDrop",
-  "start_url": ".",
+  "description": "Connect to any kiraDrop phone on your local Wi-Fi network without installing an app.",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#18140F",
   "theme_color": "#E5C687",
-  "description": "Connect to any nearby kiraDrop phone over local Wi-Fi — zero internet, zero accounts."
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

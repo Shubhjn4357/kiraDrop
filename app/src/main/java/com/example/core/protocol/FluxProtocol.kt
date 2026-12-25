@@ -26,6 +26,7 @@ object FluxProtocol {
     const val PATH_WEB_DOWNLOAD = "/api/fluxdrop/download"
     const val PATH_WEB_DOWNLOAD_ALL = "/api/fluxdrop/download-all"
     const val PATH_MESH_CHAT = "/api/kiradrop/mesh-chat"
+    const val PATH_WEBRTC_SIGNAL = "/api/kiradrop/signal"
 
     // Offline LAN mesh chat multicast port (separate from LocalSend v2 discovery port)
     const val MESH_CHAT_PORT = 53318

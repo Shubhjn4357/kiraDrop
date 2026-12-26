@@ -110,6 +110,7 @@ fun main(args: Array<String>) {
 
     val sessions = ConcurrentHashMap<String, DesktopUploadSession>()
     val signalRooms = ConcurrentHashMap<String, SignalSlot>()
+    val geoRelay = DesktopGeohashRelay(selfAlias = alias, selfFpShort = fingerprint.take(12))
     val server = HttpServer.create(InetSocketAddress(port), 0)
     server.executor = Executors.newCachedThreadPool()
 
@@ -330,6 +331,52 @@ fun main(args: Array<String>) {
         val version = parseJsonString(body, "version").orEmpty().trim()
         val saved = DesktopUpdater.savePrefs(DesktopUpdater.loadPrefs().copy(skippedVersion = version))
         sendJson(ex, 200, updatePrefsJson(saved))
+    }
+
+    server.createContext("/api/kiradrop/geo/state") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        sendJson(ex, 200, geoRelay.stateJson())
+    }
+
+    server.createContext("/api/kiradrop/geo/join") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        val rawHash = parseJsonString(body, "geohash").orEmpty()
+        val relay = parseJsonString(body, "relayUrl")
+        geoRelay.join(rawHash, relay).fold(
+            onSuccess = { hash -> sendJson(ex, 200, """{"ok":true,"geohash":"$hash","state":${geoRelay.stateJson()}}""") },
+            onFailure = { e -> sendJson(ex, 400, """{"ok":false,"error":"${escapeJson(e.message ?: "Invalid geohash")}"}""") },
+        )
+    }
+
+    server.createContext("/api/kiradrop/geo/leave") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        geoRelay.leave(parseJsonString(body, "geohash").orEmpty())
+        sendJson(ex, 200, """{"ok":true,"state":${geoRelay.stateJson()}}""")
+    }
+
+    server.createContext("/api/kiradrop/geo/send") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        val hash = parseJsonString(body, "geohash").orEmpty()
+        val text = parseJsonString(body, "text").orEmpty()
+        geoRelay.send(hash, text).fold(
+            onSuccess = { sendJson(ex, 200, """{"ok":true,"state":${geoRelay.stateJson()}}""") },
+            onFailure = { e -> sendJson(ex, 400, """{"ok":false,"error":"${escapeJson(e.message ?: "Send failed")}"}""") },
+        )
     }
 
     server.createContext("/") { ex ->

@@ -105,6 +105,7 @@ class SettingsRepository(private val context: Context) {
         val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
         val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val GEOHASH_RELAY_URL = stringPreferencesKey("geohash_relay_url")
         val FINGERPRINT = stringPreferencesKey("device_fingerprint")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -218,6 +219,7 @@ class SettingsRepository(private val context: Context) {
                 ?: FluxProtocol.DEFAULT_GITHUB_REPO,
             skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION].orEmpty(),
             lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            geohashRelayUrl = com.example.core.geo.GeohashRelayManager.sanitizeRelayBaseUrl(prefs[Keys.GEOHASH_RELAY_URL]),
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
@@ -658,5 +660,9 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun updateLastUpdateCheckMs(ms: Long) {
         context.fluxSettingsDataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = ms }
+    }
+    suspend fun updateGeohashRelayUrl(url: String) {
+        val clean = com.example.core.geo.GeohashRelayManager.sanitizeRelayBaseUrl(url)
+        context.fluxSettingsDataStore.edit { it[Keys.GEOHASH_RELAY_URL] = clean }
     }
 }

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
@@ -136,6 +138,10 @@ import com.example.data.MeshChannelEntity
 import com.example.data.MeshMessageEntity
 import com.example.data.PeerPreferenceEntity
 import com.example.data.TrustedPeerEntity
+import com.example.core.geo.Geohash
+import com.example.core.geo.GeohashRelayManager
+import com.example.core.geo.RelayConnState
+import com.example.ui.components.GeohashChannelDialog
 import com.example.ui.components.MeshTopologyMap
 import com.example.ui.components.SafetyNumberDialog
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -177,6 +183,8 @@ fun MeshChatScreen(
     selfFingerprint: String = "",
     quickSnippets: List<QuickSnippet> = emptyList(),
     walkieAutoPlay: Boolean = false,
+    geohashRelayStates: Map<String, RelayConnState> = emptyMap(),
+    geohashRelayUrl: String = GeohashRelayManager.DEFAULT_RELAY_URL,
     bottomDockPadding: Dp = 96.dp,
 ) {
     val context = LocalContext.current
@@ -192,6 +200,7 @@ fun MeshChatScreen(
     var targetFingerprint by remember { mutableStateOf("") }
     var activeChannel by remember { mutableStateOf("") }
     var showCreateChannelDialog by remember { mutableStateOf(false) }
+    var showGeohashDialog by remember { mutableStateOf(false) }
     var channelDraft by remember { mutableStateOf("") }
     var manageChannel by remember { mutableStateOf<MeshChannelEntity?>(null) }
     var showClipboardSheet by remember { mutableStateOf(false) }
@@ -650,6 +659,9 @@ fun MeshChatScreen(
                 }
                 items(meshChannels, key = { "ch_${it.name}" }) { ch ->
                     val isSelected = activeChannel == ch.name
+                    val isGeo = Geohash.isGeohashChannel(ch.name)
+                    val displayLabel = if (isGeo) Geohash.displayHash(ch.name) else ch.name
+                    val geoState = if (isGeo) geohashRelayStates[displayLabel] else null
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -682,7 +694,20 @@ fun MeshChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (ch.isMuted) {
+                            if (isGeo) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when (geoState) {
+                                                RelayConnState.CONNECTED -> Color(0xFF4CAF50)
+                                                RelayConnState.CONNECTING -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
+                                            },
+                                        ),
+                                )
+                            } else if (ch.isMuted) {
                                 Icon(
                                     imageVector = Icons.Rounded.NotificationsOff,
                                     contentDescription = "Muted channel",
@@ -691,7 +716,7 @@ fun MeshChatScreen(
                                 )
                             }
                             Text(
-                                text = "#${ch.name}",
+                                text = "#$displayLabel",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -699,13 +724,22 @@ fun MeshChatScreen(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Manage or delete channel #${ch.name}",
+                                    contentDescription = "Manage or delete channel #$displayLabel",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
                     }
+                }
+                item(key = "add_geohash") {
+                    FilterChip(
+                        selected = false,
+                        onClick = { showGeohashDialog = true },
+                        leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = "Join online geohash channel", modifier = Modifier.size(16.dp)) },
+                        label = { Text("Geohash") },
+                        modifier = Modifier.testTag("mesh_add_geohash_chip"),
+                    )
                 }
                 item(key = "add_channel") {
                     FilterChip(
@@ -739,6 +773,58 @@ fun MeshChatScreen(
                         },
                         label = { Text(peer.alias, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
+                }
+            }
+
+            if (Geohash.isGeohashChannel(activeChannel)) {
+                val geoHash = Geohash.displayHash(activeChannel)
+                val connState = geohashRelayStates[geoHash] ?: RelayConnState.OFFLINE
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (connState) {
+                                        RelayConnState.CONNECTED -> Color(0xFF4CAF50)
+                                        RelayConnState.CONNECTING -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.error
+                                    },
+                                ),
+                        )
+                        Text(
+                            text = "Online #$geoHash · ${
+                                when (connState) {
+                                    RelayConnState.CONNECTED -> "Live relay"
+                                    RelayConnState.CONNECTING -> "Connecting…"
+                                    RelayConnState.ERROR -> "Relay offline"
+                                    RelayConnState.OFFLINE -> "Disconnected"
+                                }
+                            }",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (connState == RelayConnState.ERROR || connState == RelayConnState.OFFLINE) {
+                            TextButton(
+                                onClick = { viewModel.reconnectGeohashChannel(activeChannel) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp),
+                            ) { Text("Retry", style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
                 }
             }
 
@@ -1424,10 +1510,31 @@ fun MeshChatScreen(
         )
     }
 
+    if (showGeohashDialog) {
+        GeohashChannelDialog(
+            currentRelayUrl = geohashRelayUrl,
+            onDismiss = { showGeohashDialog = false },
+            onJoin = { hash, relay ->
+                val ch = viewModel.joinGeohashChannel(hash, relay)
+                if (ch != null) {
+                    activeChannel = ch
+                    targetFingerprint = ""
+                    showStarredOnly = false
+                }
+                showGeohashDialog = false
+            },
+        )
+    }
+
     manageChannel?.let { ch ->
         AlertDialog(
             onDismissRequest = { manageChannel = null },
-            title = { Text("#${ch.name}") },
+            title = {
+                Text(
+                    if (Geohash.isGeohashChannel(ch.name)) "Online #${Geohash.displayHash(ch.name)}"
+                    else "#${ch.name}",
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(

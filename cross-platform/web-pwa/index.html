@@ -513,6 +513,201 @@
     .scanner-frame { position: absolute; inset: 18%; border: 2px solid var(--accent); border-radius: 16px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 
     .update-notes { max-height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; margin: 0; }
+
+    /* Custom Upload Composer (replaces native file input) */
+    .dropzone {
+      border: 1.5px dashed var(--outline);
+      border-radius: 16px;
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--bg);
+      color: var(--muted);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: var(--control-muted);
+      color: var(--text);
+    }
+    .dropzone strong { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+    .dropzone small { font-size: 12px; }
+    .tile-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 54px;
+      padding: 8px 4px;
+      border-radius: 14px;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface-high);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tile:hover { border-color: var(--accent); background: var(--control-muted); }
+    .tile svg { width: 18px; height: 18px; stroke: var(--accent); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .note-box {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .note-box[hidden] { display: none; }
+    .note-box textarea {
+      width: 100%;
+      min-height: 68px;
+      resize: vertical;
+      border-radius: 10px;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .q-wrap { margin-top: 12px; }
+    .q-wrap[hidden] { display: none; }
+    .q-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .q-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+    .q-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+    }
+    .q-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: var(--control-muted);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .q-meta { flex: 1; min-width: 0; }
+    .q-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-size { font-size: 11.5px; color: var(--muted); }
+    .q-del {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .q-del:hover { background: var(--control-muted); color: var(--danger); }
+
+    /* Online Geohash Channels */
+    .geo-card { margin-top: 16px; }
+    .geo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .geo-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 6px 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--outline-variant);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .geo-chip[data-active="true"] {
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+      border-color: var(--accent);
+    }
+    .geo-del {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      opacity: 0.7;
+      font-size: 15px;
+      line-height: 1;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .geo-del:hover { opacity: 1; background: rgba(128, 128, 128, 0.2); }
+    .online-dot, .wait-dot, .off-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .online-dot { background: var(--ok); }
+    .wait-dot { background: var(--accent); }
+    .off-dot { background: var(--muted); }
+    .geo-feed {
+      min-height: 150px;
+      max-height: 260px;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .geo-msg {
+      align-self: flex-start;
+      max-width: 82%;
+      padding: 8px 12px;
+      border-radius: 14px 14px 14px 4px;
+      background: var(--surface-high);
+      font-size: 13.5px;
+      word-break: break-word;
+    }
+    .geo-msg.out {
+      align-self: flex-end;
+      border-radius: 14px 14px 4px 14px;
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+    }
+    .geo-msg-meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+    .geo-composer { display: flex; gap: 8px; margin-top: 10px; }
+    .geo-composer input { flex: 1; min-width: 0; }
+    .geo-prec-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .geo-prec-btn {
+      padding: 8px 4px;
+      border-radius: 10px;
+      border: 1px solid var(--outline-variant);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .geo-prec-btn[aria-pressed="true"] {
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+      border-color: var(--accent);
+    }
+    .geo-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .geo-note { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.35; }
+
     .footer { text-align: center; font-size: 11.5px; color: var(--muted); opacity: 0.85; padding-top: 6px; }
   </style>
 </head>
@@ -715,8 +910,49 @@
               <div class="card">
                 <div class="card-title"><span>Send Files Directly</span></div>
                 <p class="card-sub">Transfers flow straight browser-to-browser via WebRTC DataChannels.</p>
-                <input id="rtcFileInput" type="file" multiple style="width:100%;color:var(--muted);font-size:13px;">
-                <button type="button" class="primary-btn" id="rtcSendBtn" disabled style="width:100%;margin-top:12px;">Send Files</button>
+                <div id="rtcDropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop files or tap to select">
+                  <strong>Drop files here or tap to browse</strong>
+                  <small>Supports Ctrl/Cmd+V paste, media, folders &amp; text notes</small>
+                </div>
+                <input id="rtcFileInput" type="file" multiple hidden>
+                <input id="rtcMediaInput" type="file" accept="image/*,video/*,audio/*" multiple hidden>
+                <input id="rtcFolderInput" type="file" webkitdirectory multiple hidden>
+                <div class="tile-row">
+                  <button type="button" class="tile" id="rtcTileFiles">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    <span>Files</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileMedia">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                    <span>Media</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileFolder">
+                    <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    <span>Folder</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileText">
+                    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                    <span>Text</span>
+                  </button>
+                </div>
+                <div id="rtcNoteBox" class="note-box" hidden>
+                  <textarea id="rtcNoteText" placeholder="Type a note or link to send as a text file…"></textarea>
+                  <div class="btn-row" style="margin-top:0;">
+                    <button type="button" class="primary-btn small" id="rtcNoteAddBtn">Add Note</button>
+                    <button type="button" class="secondary-btn small" id="rtcNoteCancelBtn">Cancel</button>
+                  </div>
+                </div>
+                <div id="rtcQueueWrap" class="q-wrap" hidden>
+                  <div class="q-head">
+                    <span id="rtcQueueSummary">0 items</span>
+                    <button type="button" class="secondary-btn small" id="rtcClearQueueBtn">Clear all</button>
+                  </div>
+                  <div id="rtcQueueList" class="q-list"></div>
+                </div>
+                <div class="btn-row" style="margin-top:12px;">
+                  <button type="button" class="primary-btn" id="rtcSendBtn" disabled style="flex:1;">Send Queue</button>
+                  <button type="button" class="secondary-btn" id="rtcCancelSendBtn" hidden>Cancel</button>
+                </div>
               </div>
               <div class="card">
                 <div class="card-title"><span>Received Files</span></div>
@@ -725,6 +961,22 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Online Geohash Channels integrated cleanly in Mesh / Chat -->
+          <div class="card geo-card">
+            <div class="card-title">
+              <span>Online Geohash Channels</span>
+              <button type="button" class="secondary-btn small" id="geoOpenModalBtn">+ Geohash</button>
+            </div>
+            <p class="card-sub">Connect with people in your area over public HTTPS relays (shared with Android &amp; Desktop).</p>
+            <div id="geoChips" class="geo-chips"></div>
+            <div id="geoFeed" class="geo-feed" role="log" aria-live="polite"></div>
+            <div class="geo-composer">
+              <input id="geoMsgInput" type="text" maxlength="2000" placeholder="Message active geohash channel…" aria-label="Geohash message">
+              <button type="button" class="primary-btn small" id="geoSendBtn">Send</button>
+            </div>
+            <div id="geoStatus" class="status" role="status" aria-live="polite"></div>
           </div>
         </section>
 
@@ -884,6 +1136,42 @@
         <a class="secondary-btn" id="updateReleaseLink" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Release Page</a>
         <button type="button" class="secondary-btn" id="updateSkipBtn">Skip Version</button>
       </div>
+    </div>
+  </div>
+
+  <!-- JOIN GEOHASH CHANNEL MODAL -->
+  <div id="geoModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="geoModalTitle">
+    <div class="modal">
+      <div class="label-row" style="margin-bottom:0;">
+        <strong id="geoModalTitle" style="font-size:16px;">Join Online Geohash Channel</strong>
+        <button type="button" class="secondary-btn small" id="geoCloseModalBtn">Close</button>
+      </div>
+      <div class="geo-field">
+        <span>Area precision</span>
+        <div class="geo-prec-row" role="group" aria-label="Geohash precision">
+          <button type="button" class="geo-prec-btn" data-geo-prec="4" aria-pressed="false">4 · City</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="5" aria-pressed="true">5 · Area</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="6" aria-pressed="false">6 · Local</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="7" aria-pressed="false">7 · Block</button>
+        </div>
+      </div>
+      <div class="geo-field">
+        <label for="geoHashInput">Geohash code (3–8 chars)</label>
+        <div class="input-group">
+          <input id="geoHashInput" type="text" maxlength="8" placeholder="e.g. tdr1y" autocomplete="off">
+          <button type="button" class="secondary-btn small" id="geoUseLocBtn">Use Area</button>
+        </div>
+      </div>
+      <div class="geo-field">
+        <label for="geoAliasInput">Display name</label>
+        <input id="geoAliasInput" type="text" maxlength="32" placeholder="Web User">
+      </div>
+      <div class="geo-field">
+        <label for="geoRelayInput">HTTPS relay URL</label>
+        <input id="geoRelayInput" type="url" value="https://ntfy.sh" placeholder="https://ntfy.sh">
+      </div>
+      <p class="geo-note">Exact GPS coordinates never leave your browser. Public geohash channels are unencrypted and relayed over HTTPS.</p>
+      <button type="button" class="primary-btn" id="geoJoinConfirmBtn">Join Channel</button>
     </div>
   </div>
 
@@ -1650,5 +1938,6 @@
     })();
   </script>
   <script src="./webrtc-drop.js" defer></script>
+  <script src="./geohash-chat.js" defer></script>
 </body>
 </html>

@@ -225,6 +225,40 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     private var updateJob: Job? = null
 
+    private val geohashRelayManager = com.example.core.geo.GeohashRelayManager(
+        selfFingerprintShort = { _fingerprint.value.take(12) },
+        onMessageReceived = { incoming ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val chName = com.example.core.geo.Geohash.channelNameFor(incoming.geohash)
+                val inserted = historyRepo.insertMeshMessage(
+                    MeshMessageEntity(
+                        msgId = incoming.id,
+                        senderAlias = "${incoming.senderAlias} (${incoming.platform})",
+                        senderFingerprint = incoming.senderFp,
+                        senderIp = "online-relay",
+                        text = incoming.text,
+                        timestampMs = incoming.timestampMs,
+                        hopCount = 1,
+                        isOutgoing = false,
+                        targetFingerprint = "",
+                        isEncrypted = false,
+                        isPending = false,
+                        channelName = chName,
+                    ),
+                )
+                if (inserted) {
+                    _unreadMeshCount.value = _unreadMeshCount.value + 1
+                    val chMuted = meshChannels.value.firstOrNull { it.name == chName }?.isMuted == true
+                    if (!chMuted && !isCurrentlyQuietHours()) {
+                        feedback.play(FeedbackCue.MESH_MESSAGE)
+                    }
+                }
+            }
+        },
+    )
+    val geohashRelayStates: StateFlow<Map<String, com.example.core.geo.RelayConnState>> =
+        geohashRelayManager.connectionStates
+
     private val _previewTarget = MutableStateFlow<PreviewTarget?>(null)
     val previewTarget: StateFlow<PreviewTarget?> = _previewTarget.asStateFlow()
 
@@ -460,6 +494,16 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
+            geohashRelayManager.updateRelayBaseUrl(initial.geohashRelayUrl)
+            launch(Dispatchers.IO) {
+                delay(1_200L)
+                historyRepo.meshChannels.first()
+                    .filter { com.example.core.geo.Geohash.isGeohashChannel(it.name) }
+                    .forEach { ch ->
+                        geohashRelayManager.subscribe(com.example.core.geo.Geohash.displayHash(ch.name))
+                    }
+            }
+
             // Periodically purge expired disappearing mesh messages, expiring web links, and trigger due scheduled drops
             launch(Dispatchers.IO) {
                 while (true) {
@@ -574,6 +618,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         wifiDirectManager.release()
         vaultManager.clearTempShareCache()
         bleBeacon.stop()
+        geohashRelayManager.disconnectAll()
         meshChatEngine.stop()
         discoveryEngine.stop()
         server.stop()
@@ -766,10 +811,44 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteMeshChannel(name: String) {
+        if (com.example.core.geo.Geohash.isGeohashChannel(name)) {
+            geohashRelayManager.unsubscribe(com.example.core.geo.Geohash.displayHash(name))
+        }
         viewModelScope.launch(Dispatchers.IO) {
             historyRepo.deleteMeshChannel(name)
-            showBanner("Removed #$name")
+            val label = if (com.example.core.geo.Geohash.isGeohashChannel(name)) {
+                "Left online #${com.example.core.geo.Geohash.displayHash(name)}"
+            } else {
+                "Removed #$name"
+            }
+            showBanner(label)
         }
+    }
+
+    fun joinGeohashChannel(rawGeohash: String, relayUrl: String? = null): String? {
+        val hash = com.example.core.geo.Geohash.normalize(rawGeohash)
+        if (!com.example.core.geo.Geohash.isValid(hash)) {
+            showBanner("Enter a valid 3–8 character geohash (e.g. tdr1y or 9q8yy)")
+            return null
+        }
+        val chName = com.example.core.geo.Geohash.channelNameFor(hash)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!relayUrl.isNullOrBlank()) {
+                val cleanRelay = geohashRelayManager.updateRelayBaseUrl(relayUrl)
+                settingsRepo.updateGeohashRelayUrl(cleanRelay)
+            }
+            historyRepo.createMeshChannel(chName)
+            geohashRelayManager.subscribe(hash)
+            showBanner("Joined online geohash #$hash")
+        }
+        return chName
+    }
+
+    fun reconnectGeohashChannel(channelName: String) {
+        if (!com.example.core.geo.Geohash.isGeohashChannel(channelName)) return
+        val hash = com.example.core.geo.Geohash.displayHash(channelName)
+        geohashRelayManager.unsubscribe(hash)
+        geohashRelayManager.subscribe(hash)
     }
 
     fun sendMeshMessage(
@@ -781,6 +860,40 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         val clean = text.trim()
         if (clean.isEmpty()) return
         feedback.play(FeedbackCue.SEND_START)
+        if (targetFingerprint.isBlank() && com.example.core.geo.Geohash.isGeohashChannel(channelName)) {
+            val hash = com.example.core.geo.Geohash.displayHash(channelName)
+            val msgId = java.util.UUID.randomUUID().toString()
+            val localMsg = com.example.core.model.MeshChatMessage(
+                msgId = msgId,
+                senderAlias = settings.value.deviceAlias,
+                senderFingerprint = _fingerprint.value,
+                senderIp = "online-relay",
+                text = clean,
+                timestampMs = System.currentTimeMillis(),
+                hopCount = 0,
+                isOutgoing = true,
+                targetFingerprint = "",
+                isEncrypted = false,
+                isPending = true,
+                channelName = channelName,
+            )
+            insertOutgoingMesh(localMsg)
+            viewModelScope.launch(Dispatchers.IO) {
+                geohashRelayManager.subscribe(hash)
+                val res = geohashRelayManager.publish(
+                    rawGeohash = hash,
+                    senderAlias = settings.value.deviceAlias,
+                    text = clean,
+                    msgId = msgId,
+                )
+                res.onSuccess {
+                    historyRepo.markMeshDelivered(msgId)
+                }.onFailure { err ->
+                    showBanner("Online relay offline: ${err.message ?: "check internet"}")
+                }
+            }
+            return
+        }
         val sent = meshChatEngine.sendMessage(
             text = clean,
             targetFingerprint = targetFingerprint,

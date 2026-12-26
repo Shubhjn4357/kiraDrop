@@ -254,6 +254,7 @@ data class FluxSettings(
     val updateRepoSlug: String = com.example.core.protocol.FluxProtocol.DEFAULT_GITHUB_REPO,
     val skippedUpdateVersion: String = "",
     val lastUpdateCheckMs: Long = 0L,
+    val geohashRelayUrl: String = com.example.core.geo.GeohashRelayManager.DEFAULT_RELAY_URL,
     val onboardingCompleted: Boolean = false,
 ) {
     val shortTag: String

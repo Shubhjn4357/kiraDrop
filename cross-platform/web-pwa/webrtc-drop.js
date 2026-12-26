@@ -59,6 +59,19 @@
     const remoteCodeEl = document.getElementById("rtcRemoteCode");
     const copyCodeBtn = document.getElementById("rtcCopyCodeBtn");
     const fileInput = document.getElementById("rtcFileInput");
+    const mediaInput = document.getElementById("rtcMediaInput");
+    const folderInput = document.getElementById("rtcFolderInput");
+    const dropzoneEl = document.getElementById("rtcDropzone");
+    const queueWrapEl = document.getElementById("rtcQueueWrap");
+    const queueListEl = document.getElementById("rtcQueueList");
+    const queueSummaryEl = document.getElementById("rtcQueueSummary");
+    const clearQueueBtn = document.getElementById("rtcClearQueueBtn");
+    const noteToggleBtn = document.getElementById("rtcTileText");
+    const noteBoxEl = document.getElementById("rtcNoteBox");
+    const noteTextEl = document.getElementById("rtcNoteText");
+    const noteAddBtn = document.getElementById("rtcNoteAddBtn");
+    const noteCancelBtn = document.getElementById("rtcNoteCancelBtn");
+    const cancelSendBtn = document.getElementById("rtcCancelSendBtn");
     const sendBtn = document.getElementById("rtcSendBtn");
     const progressEl = document.getElementById("rtcProgress");
     const receivedListEl = document.getElementById("rtcReceivedList");
@@ -70,7 +83,69 @@
     const rtcShareLink = document.getElementById("rtcShareLink");
     const rtcCopyLinkBtn = document.getElementById("rtcCopyLinkBtn");
 
+    let queuedFiles = [];
+    let cancelSendFlag = false;
+
     if (!statusEl || !roomInput) return;
+
+    function fmtSize(n) {
+      return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : (n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B");
+    }
+
+    function updateSendEnabled() {
+      if (sendBtn) sendBtn.disabled = !(dc && dc.readyState === "open" && queuedFiles.length > 0);
+    }
+
+    function renderQueue() {
+      if (!queueWrapEl || !queueListEl) return;
+      const total = queuedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+      queueWrapEl.hidden = queuedFiles.length === 0;
+      if (queueSummaryEl) queueSummaryEl.textContent = `${queuedFiles.length} item(s) · ${fmtSize(total)}`;
+      queueListEl.replaceChildren();
+      queuedFiles.forEach((f, idx) => {
+        const row = document.createElement("div");
+        row.className = "q-item";
+        if (f.type && f.type.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.className = "q-thumb";
+          img.src = URL.createObjectURL(f);
+          row.appendChild(img);
+        } else {
+          const badge = document.createElement("div");
+          badge.className = "q-thumb";
+          badge.textContent = (f.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+          row.appendChild(badge);
+        }
+        const meta = document.createElement("div");
+        meta.className = "q-meta";
+        const nameEl = document.createElement("div");
+        nameEl.className = "q-name";
+        nameEl.textContent = f.webkitRelativePath || f.name;
+        const szEl = document.createElement("div");
+        szEl.className = "q-size";
+        szEl.textContent = fmtSize(f.size);
+        meta.appendChild(nameEl);
+        meta.appendChild(szEl);
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "q-del";
+        del.textContent = "×";
+        del.setAttribute("aria-label", "Remove " + f.name);
+        del.onclick = () => { queuedFiles.splice(idx, 1); renderQueue(); };
+        row.appendChild(meta);
+        row.appendChild(del);
+        queueListEl.appendChild(row);
+      });
+      updateSendEnabled();
+    }
+
+    function addToQueue(files) {
+      Array.from(files || []).forEach((f) => {
+        const dup = queuedFiles.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified);
+        if (!dup) queuedFiles.push(f);
+      });
+      renderQueue();
+    }
 
     function setRtcStatus(text, kind) {
       statusEl.textContent = text;
@@ -160,11 +235,11 @@
       dc.bufferedAmountLowThreshold = MAX_BUFFER / 2;
 
       dc.onopen = () => {
-        sendBtn.disabled = false;
+        updateSendEnabled();
         setRtcStatus("Connected peer-to-peer! Ready to send files.", "ok");
       };
       dc.onclose = () => {
-        sendBtn.disabled = true;
+        updateSendEnabled();
         setRtcStatus("Peer connection closed.");
       };
       dc.onmessage = (event) => {
@@ -425,32 +500,79 @@
       }
     });
 
+    [fileInput, mediaInput, folderInput].forEach((inp) => {
+      inp?.addEventListener("change", () => { addToQueue(inp.files); inp.value = ""; });
+    });
+    document.getElementById("rtcTileFiles")?.addEventListener("click", () => fileInput?.click());
+    document.getElementById("rtcTileMedia")?.addEventListener("click", () => mediaInput?.click());
+    document.getElementById("rtcTileFolder")?.addEventListener("click", () => folderInput?.click());
+    dropzoneEl?.addEventListener("click", () => fileInput?.click());
+    ["dragenter", "dragover"].forEach((ev) => dropzoneEl?.addEventListener(ev, (e) => { e.preventDefault(); dropzoneEl.classList.add("drag"); }));
+    ["dragleave", "drop"].forEach((ev) => dropzoneEl?.addEventListener(ev, (e) => { e.preventDefault(); dropzoneEl.classList.remove("drag"); }));
+    dropzoneEl?.addEventListener("drop", (e) => addToQueue(e.dataTransfer?.files));
+    window.addEventListener("paste", (e) => {
+      if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) addToQueue(e.clipboardData.files);
+    });
+    clearQueueBtn?.addEventListener("click", () => { queuedFiles = []; renderQueue(); });
+    noteToggleBtn?.addEventListener("click", () => {
+      if (!noteBoxEl) return;
+      noteBoxEl.hidden = !noteBoxEl.hidden;
+      if (!noteBoxEl.hidden) noteTextEl?.focus();
+    });
+    noteCancelBtn?.addEventListener("click", () => { if (noteBoxEl) noteBoxEl.hidden = true; });
+    noteAddBtn?.addEventListener("click", () => {
+      const txt = (noteTextEl?.value || "").trim();
+      if (!txt) return;
+      const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+      addToQueue([new File([txt], `note-${stamp}.txt`, { type: "text/plain" })]);
+      noteTextEl.value = "";
+      if (noteBoxEl) noteBoxEl.hidden = true;
+    });
+    cancelSendBtn?.addEventListener("click", () => { cancelSendFlag = true; });
+
     sendBtn?.addEventListener("click", async () => {
-      const files = Array.from(fileInput.files || []);
       if (!dc || dc.readyState !== "open") {
         setRtcStatus("Connect to a peer browser first.", "error");
         return;
       }
-      if (files.length === 0) {
-        setRtcStatus("Pick one or more files to send.", "error");
+      if (queuedFiles.length === 0) {
+        setRtcStatus("Add one or more items to the upload queue first.", "error");
         return;
       }
-      for (const file of files) {
-        dc.send(JSON.stringify({ kind: "meta", name: file.name, size: file.size, type: file.type }));
-        let offset = 0;
-        while (offset < file.size) {
-          if (dc.bufferedAmount > MAX_BUFFER) {
-            await new Promise((resolve) => { dc.onbufferedamountlow = resolve; });
+      cancelSendFlag = false;
+      sendBtn.disabled = true;
+      if (cancelSendBtn) cancelSendBtn.hidden = false;
+      try {
+        for (let idx = 0; idx < queuedFiles.length; idx++) {
+          if (cancelSendFlag) throw new Error("Cancelled");
+          const file = queuedFiles[idx];
+          const t0 = Date.now();
+          dc.send(JSON.stringify({ kind: "meta", name: file.name, size: file.size, type: file.type }));
+          let offset = 0;
+          while (offset < file.size) {
+            if (cancelSendFlag) throw new Error("Cancelled");
+            if (dc.bufferedAmount > MAX_BUFFER) {
+              await new Promise((resolve) => { dc.onbufferedamountlow = resolve; });
+            }
+            const slice = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
+            dc.send(slice);
+            offset += slice.byteLength;
+            const pct = Math.round((offset / Math.max(1, file.size)) * 100);
+            const mbps = ((offset / 1048576) / Math.max(0.1, (Date.now() - t0) / 1000)).toFixed(1);
+            setProgress(pct);
+            setRtcStatus(`Sending ${idx + 1}/${queuedFiles.length} · ${sanitizeFileName(file.name)} · ${pct}% (${mbps} MB/s)`);
           }
-          const slice = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
-          dc.send(slice);
-          offset += slice.byteLength;
-          setProgress((offset / Math.max(1, file.size)) * 100);
+          dc.send(JSON.stringify({ kind: "done" }));
+          setRtcStatus(`Sent ${sanitizeFileName(file.name)}!`, "ok");
         }
-        dc.send(JSON.stringify({ kind: "done" }));
-        setRtcStatus(`Sent ${sanitizeFileName(file.name)}!`, "ok");
+        queuedFiles = [];
+        renderQueue();
+      } catch (e) {
+        setRtcStatus(e.message === "Cancelled" ? "Transfer cancelled." : "Send error: " + e.message, "error");
+      } finally {
+        if (cancelSendBtn) cancelSendBtn.hidden = true;
+        updateSendEnabled();
       }
-      fileInput.value = "";
     });
   }
 

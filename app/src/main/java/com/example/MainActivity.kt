@@ -371,6 +371,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val bannerMessage by fluxViewModel.bannerMessage.collectAsStateWithLifecycle()
     val updateState by fluxViewModel.updateState.collectAsStateWithLifecycle()
     val showUpdatePopup by fluxViewModel.showUpdatePopup.collectAsStateWithLifecycle()
+    val geohashRelayStates by fluxViewModel.geohashRelayStates.collectAsStateWithLifecycle()
     val previewTarget by fluxViewModel.previewTarget.collectAsStateWithLifecycle()
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
     val failedTransfers by fluxViewModel.failedTransfers.collectAsStateWithLifecycle()
@@ -583,6 +584,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                             selfFingerprint = fingerprint,
                                             quickSnippets = quickSnippets,
                                             walkieAutoPlay = settings.walkieAutoPlay,
+                                            geohashRelayStates = geohashRelayStates,
+                                            geohashRelayUrl = settings.geohashRelayUrl,
                                             bottomDockPadding = 12.dp,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -654,6 +657,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                             selfFingerprint = fingerprint,
                                             quickSnippets = quickSnippets,
                                             walkieAutoPlay = settings.walkieAutoPlay,
+                                            geohashRelayStates = geohashRelayStates,
+                                            geohashRelayUrl = settings.geohashRelayUrl,
                                             bottomDockPadding = 12.dp,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -679,6 +684,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                         selfFingerprint = fingerprint,
                                         quickSnippets = quickSnippets,
                                         walkieAutoPlay = settings.walkieAutoPlay,
+                                        geohashRelayStates = geohashRelayStates,
+                                        geohashRelayUrl = settings.geohashRelayUrl,
                                         bottomDockPadding = if (!useRail && showBottomChrome) 96.dp else 12.dp,
                                     )
                                 }

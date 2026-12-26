@@ -223,7 +223,7 @@ fun SettingsScreen(
         ) {
             item(key = "title") {
                 Text(
-                    text = "Settings",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -232,8 +232,8 @@ fun SettingsScreen(
 
             // General group
             item(key = "general") {
-                SettingsGroupCard(title = "General") {
-                    SettingRow(label = "Theme") {
+                SettingsGroupCard(title = stringResource(R.string.settings_general)) {
+                    SettingRow(label = stringResource(R.string.settings_theme)) {
                         Box {
                             PillDropdownButton(
                                 text = settings.themePreference.label,
@@ -250,7 +250,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Color") {
+                    SettingRow(label = stringResource(R.string.settings_color)) {
                         Box {
                             PillDropdownButton(
                                 text = settings.accentPalette.label,
@@ -284,7 +284,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Sound feedback") {
+                    SettingRow(label = stringResource(R.string.settings_sound_feedback)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.soundFeedbackEnabled,
                             onCheckedChange = { viewModel.updateSoundEnabled(it) },
@@ -309,7 +309,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        SettingRow(label = "Sound theme") {
+                        SettingRow(label = stringResource(R.string.settings_sound_theme)) {
                             Box {
                                 PillDropdownButton(
                                     text = settings.soundTheme.label,
@@ -330,14 +330,14 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Haptic feedback") {
+                    SettingRow(label = stringResource(R.string.settings_haptic)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.hapticFeedbackEnabled,
                             onCheckedChange = { viewModel.updateHapticEnabled(it) },
                             testTag = "settings_haptic_switch",
                         )
                     }
-                    SettingRow(label = "Animations") {
+                    SettingRow(label = stringResource(R.string.settings_animations)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.animationsEnabled,
                             onCheckedChange = { viewModel.updateAnimations(it) },
@@ -349,21 +349,21 @@ fun SettingsScreen(
 
             // Receive group
             item(key = "receive") {
-                SettingsGroupCard(title = "Receive") {
-                    SettingRow(label = "Quick Save") {
+                SettingsGroupCard(title = stringResource(R.string.settings_receive)) {
+                    SettingRow(label = stringResource(R.string.settings_quick_save)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.quickSave,
                             onCheckedChange = { viewModel.updateQuickSave(it) },
                             testTag = "settings_quicksave_switch",
                         )
                     }
-                    SettingRow(label = "Quick Save for \"Favourites\"") {
+                    SettingRow(label = stringResource(R.string.settings_quick_save_fav)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.quickSaveFavourites,
                             onCheckedChange = { viewModel.updateQuickSaveFavourites(it) },
                         )
                     }
-                    SettingRow(label = "Require PIN") {
+                    SettingRow(label = stringResource(R.string.settings_require_pin)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.requirePin,
                             onCheckedChange = { enabled ->
@@ -392,14 +392,14 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Destination") {
+                    SettingRow(label = stringResource(R.string.settings_destination)) {
                         PillValueButton(
                             text = settings.destinationLabel,
                             onClick = { destinationPicker.launch(null) },
                             testTag = "settings_destination_button",
                         )
                     }
-                    SettingRow(label = "Auto-sort received files") {
+                    SettingRow(label = stringResource(R.string.settings_auto_sort)) {
                         Box {
                             PillDropdownButton(
                                 text = settings.autoSortMode.label,
@@ -419,31 +419,31 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Auto-clean temp ZIPs") {
+                    SettingRow(label = stringResource(R.string.settings_auto_clean_zips)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.autoCleanupTempZips,
                             onCheckedChange = { viewModel.updateAutoCleanupZips(it) },
                         )
                     }
-                    SettingRow(label = "Save media to gallery") {
+                    SettingRow(label = stringResource(R.string.settings_save_gallery)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.saveMediaToGallery,
                             onCheckedChange = { viewModel.updateSaveGallery(it) },
                         )
                     }
-                    SettingRow(label = "Save to history") {
+                    SettingRow(label = stringResource(R.string.settings_save_history)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.saveToHistory,
                             onCheckedChange = { viewModel.updateSaveHistory(it) },
                         )
                     }
-                    SettingRow(label = "Verify checksums when receiving files") {
+                    SettingRow(label = stringResource(R.string.settings_verify_checksums)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.verifyChecksums,
                             onCheckedChange = { viewModel.updateVerifyChecksums(it) },
                         )
                     }
-                    SettingRow(label = "Duplicate file guard") {
+                    SettingRow(label = stringResource(R.string.settings_duplicate_guard)) {
                         Box {
                             PillDropdownButton(
                                 text = settings.duplicateGuardAction.label,
@@ -463,7 +463,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Transfer speed cap") {
+                    SettingRow(label = stringResource(R.string.settings_speed_cap)) {
                         Box {
                             val currentCap = BandwidthCapOption.entries.firstOrNull {
                                 it.mbps == settings.bandwidthCapMbps
@@ -486,7 +486,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Quiet hours") {
+                    SettingRow(label = stringResource(R.string.settings_quiet_hours)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.quietHoursEnabled,
                             onCheckedChange = { enabled ->
@@ -556,7 +556,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Auto-delete old history") {
+                    SettingRow(label = stringResource(R.string.settings_auto_delete_history)) {
                         Box {
                             val currentRet = HistoryRetentionOption.entries.firstOrNull {
                                 it.days == settings.historyRetentionDays
@@ -579,7 +579,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Share folder over LAN") {
+                    SettingRow(label = stringResource(R.string.settings_share_folder_lan)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.sharedFolderEnabled && settings.sharedFolderUri.isNotBlank(),
                             onCheckedChange = { enabled ->
@@ -592,7 +592,7 @@ fun SettingsScreen(
                             testTag = "settings_shared_folder_switch",
                         )
                     }
-                    SettingRow(label = "Shared folder") {
+                    SettingRow(label = stringResource(R.string.settings_shared_folder)) {
                         PillValueButton(
                             text = settings.sharedFolderLabel.ifBlank { "Choose folder" },
                             onClick = { sharedFolderPicker.launch(null) },
@@ -600,18 +600,18 @@ fun SettingsScreen(
                         )
                     }
                     if (settings.sharedFolderUri.isNotBlank()) {
-                        SettingRow(label = "Stop sharing folder") {
+                        SettingRow(label = stringResource(R.string.settings_stop_sharing_folder)) {
                             PillValueButton(
-                                text = "Clear",
+                                text = stringResource(R.string.common_clear),
                                 onClick = { viewModel.updateSharedFolder("", "", enabled = false) },
                                 testTag = "settings_shared_folder_clear",
                             )
                         }
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsGranted) {
-                        SettingRow(label = "Transfer notifications") {
+                        SettingRow(label = stringResource(R.string.settings_notifications)) {
                             PillValueButton(
-                                text = "Allow",
+                                text = stringResource(R.string.common_allow),
                                 onClick = {
                                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 },
@@ -624,26 +624,26 @@ fun SettingsScreen(
 
             // Send group
             item(key = "send") {
-                SettingsGroupCard(title = "Send") {
-                    SettingRow(label = "Clear queue after send") {
+                SettingsGroupCard(title = stringResource(R.string.settings_send)) {
+                    SettingRow(label = stringResource(R.string.settings_clear_queue)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.autoFinish,
                             onCheckedChange = { viewModel.updateAutoFinish(it) },
                         )
                     }
-                    SettingRow(label = "Share via link: Auto accept") {
+                    SettingRow(label = stringResource(R.string.settings_link_auto_accept)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.shareViaLinkAutoAccept,
                             onCheckedChange = { viewModel.updateLinkAutoAccept(it) },
                         )
                     }
-                    SettingRow(label = "Create checksums when sending") {
+                    SettingRow(label = stringResource(R.string.settings_create_checksums)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.createChecksums,
                             onCheckedChange = { viewModel.updateCreateChecksums(it) },
                         )
                     }
-                    SettingRow(label = "Split large files") {
+                    SettingRow(label = stringResource(R.string.settings_split_large)) {
                         Box {
                             val currentOpt = SplitChunkOption.entries.firstOrNull { it.sizeMb == settings.splitChunkMb }
                                 ?: SplitChunkOption.OFF
@@ -665,7 +665,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Watch-folder auto-sync") {
+                    SettingRow(label = stringResource(R.string.settings_watch_folder)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.watchFolderEnabled && settings.watchFolderUri.isNotBlank(),
                             onCheckedChange = { enabled ->
@@ -676,14 +676,14 @@ fun SettingsScreen(
                             testTag = "settings_watch_folder_switch",
                         )
                     }
-                    SettingRow(label = "Watched folder") {
+                    SettingRow(label = stringResource(R.string.settings_watched_folder)) {
                         PillValueButton(
                             text = settings.watchFolderLabel.ifBlank { "Choose folder" },
                             onClick = { watchFolderPicker.launch(null) },
                             testTag = "settings_watch_folder_pick",
                         )
                     }
-                    SettingRow(label = "Auto-sync target") {
+                    SettingRow(label = stringResource(R.string.settings_auto_sync_target)) {
                         PillValueButton(
                             text = settings.watchFolderTargetAlias.ifBlank { "Choose device" },
                             onClick = { showWatchTargetDialog = true },
@@ -691,9 +691,9 @@ fun SettingsScreen(
                         )
                     }
                     if (settings.watchFolderUri.isNotBlank() || settings.watchFolderTargetIp.isNotBlank()) {
-                        SettingRow(label = "Clear watch-folder") {
+                        SettingRow(label = stringResource(R.string.settings_clear_watch_folder)) {
                             PillValueButton(
-                                text = "Clear",
+                                text = stringResource(R.string.common_clear),
                                 onClick = { viewModel.clearWatchFolder() },
                                 testTag = "settings_watch_folder_clear",
                             )
@@ -704,17 +704,17 @@ fun SettingsScreen(
 
             // Network group
             item(key = "network") {
-                SettingsGroupCard(title = "Network") {
+                SettingsGroupCard(title = stringResource(R.string.settings_network)) {
                     if (com.example.core.network.LocalNetworkAccess.isRequiredOnThisOs() && !hasLocalNetworkPermission) {
-                        SettingRow(label = "Local Wi-Fi access") {
+                        SettingRow(label = stringResource(R.string.settings_local_wifi_access)) {
                             PillValueButton(
-                                text = "Allow",
+                                text = stringResource(R.string.common_allow),
                                 onClick = onRequestLocalNetwork,
                                 testTag = "settings_local_network_button",
                             )
                         }
                     }
-                    SettingRow(label = "Server") {
+                    SettingRow(label = stringResource(R.string.settings_server)) {
                         Row(
                             modifier = Modifier
                                 .width(116.dp)
@@ -741,21 +741,21 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "Device name") {
+                    SettingRow(label = stringResource(R.string.settings_device_name)) {
                         PillValueButton(
                             text = settings.deviceAlias,
                             onClick = { aliasDraft = settings.deviceAlias; showAliasDialog = true },
                             testTag = "settings_alias_button",
                         )
                     }
-                    SettingRow(label = "Shared LAN clipboard sync") {
+                    SettingRow(label = stringResource(R.string.settings_shared_clipboard)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.sharedClipboardSync,
                             onCheckedChange = { viewModel.updateSharedClipboard(it) },
                             testTag = "settings_shared_clipboard_switch",
                         )
                     }
-                    SettingRow(label = "BLE discovery beacon") {
+                    SettingRow(label = stringResource(R.string.settings_ble_beacon)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.bleDiscoveryEnabled,
                             onCheckedChange = { enabled ->
@@ -781,7 +781,7 @@ fun SettingsScreen(
                     }
                     AnimatedVisibility(visible = settings.advancedSettingsVisible) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SettingRow(label = "Device type") {
+                            SettingRow(label = stringResource(R.string.settings_device_type)) {
                                 Box {
                                     PillDropdownButton(
                                         text = when (settings.deviceType) {
@@ -803,13 +803,13 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                            SettingRow(label = "Port") {
+                            SettingRow(label = stringResource(R.string.settings_port)) {
                                 PillValueButton(
                                     text = activePort.toString(),
                                     onClick = { portDraft = settings.port.toString(); showPortDialog = true },
                                 )
                             }
-                            SettingRow(label = "Encryption") {
+                            SettingRow(label = stringResource(R.string.settings_encryption)) {
                                 ReferenceCapsuleSwitch(
                                     checked = settings.useHttps,
                                     onCheckedChange = {
@@ -819,7 +819,7 @@ fun SettingsScreen(
                                     },
                                 )
                             }
-                            SettingRow(label = "Multicast") {
+                            SettingRow(label = stringResource(R.string.settings_multicast)) {
                                 PillValueButton(
                                     text = settings.multicastAddress,
                                     onClick = { multicastDraft = settings.multicastAddress; showMulticastDialog = true },
@@ -832,38 +832,38 @@ fun SettingsScreen(
 
             // Other group
             item(key = "other") {
-                SettingsGroupCard(title = "Other") {
+                SettingsGroupCard(title = stringResource(R.string.settings_other)) {
                     NavigationSettingRow(
-                        label = "Storage & Backup",
+                        label = stringResource(R.string.settings_storage_backup),
                         onClick = onOpenStorageBackup,
                         testTag = "settings_open_storage_backup_button",
                     )
                     NavigationSettingRow(
-                        label = "Encrypted Vault",
+                        label = stringResource(R.string.settings_encrypted_vault),
                         onClick = onOpenVault,
                         testTag = "settings_open_vault_button",
                     )
                     NavigationSettingRow(
-                        label = "Transfer Analytics",
+                        label = stringResource(R.string.settings_analytics),
                         onClick = onOpenStats,
                         testTag = "settings_open_stats_button",
                     )
                     NavigationSettingRow(
-                        label = "LAN Speed Test",
+                        label = stringResource(R.string.settings_speed_test),
                         onClick = onOpenSpeedTest,
                         testTag = "settings_open_speedtest_button",
                     )
                     NavigationSettingRow(
-                        label = "Device Radar",
+                        label = stringResource(R.string.menu_device_radar),
                         onClick = onOpenRadar,
                         testTag = "settings_open_radar_button",
                     )
                     NavigationSettingRow(
-                        label = "NFC Tap-to-Send",
+                        label = stringResource(R.string.menu_nfc_send),
                         onClick = onOpenNfcSend,
                         testTag = "settings_open_nfc_send_button",
                     )
-                    SettingRow(label = "App Lock (on launch)") {
+                    SettingRow(label = stringResource(R.string.settings_app_lock)) {
                         ReferenceCapsuleSwitch(
                             checked = settings.appLockEnabled && settings.appLockPinHash.isNotBlank(),
                             onCheckedChange = { enabled ->
@@ -878,7 +878,7 @@ fun SettingsScreen(
                         )
                     }
                     if (settings.appLockEnabled && settings.appLockPinHash.isNotBlank()) {
-                        SettingRow(label = "App Lock PIN") {
+                        SettingRow(label = stringResource(R.string.settings_app_lock_pin)) {
                             PillValueButton(
                                 text = "Change",
                                 onClick = {
@@ -888,14 +888,14 @@ fun SettingsScreen(
                                 testTag = "settings_app_lock_pin_button",
                             )
                         }
-                        SettingRow(label = "Unlock with biometrics") {
+                        SettingRow(label = stringResource(R.string.settings_unlock_bio)) {
                             ReferenceCapsuleSwitch(
                                 checked = settings.appLockBiometricEnabled,
                                 onCheckedChange = { viewModel.updateAppLockBiometric(it) },
                                 testTag = "settings_app_lock_bio_switch",
                             )
                         }
-                        SettingRow(label = "Auto-lock timer") {
+                        SettingRow(label = stringResource(R.string.settings_auto_lock_timer)) {
                             Box {
                                 val currentTimeout = AppLockTimeoutOption.entries.firstOrNull {
                                     it.seconds == settings.appLockTimeoutSeconds
@@ -923,16 +923,16 @@ fun SettingsScreen(
                         }
                     }
                     NavigationSettingRow(
-                        label = "About kiraDrop",
+                        label = stringResource(R.string.settings_about),
                         onClick = { showAboutDialog = true },
                     )
                     NavigationSettingRow(
-                        label = "Welcome & Onboarding",
+                        label = stringResource(R.string.settings_onboarding),
                         onClick = { viewModel.setOnboardingCompleted(false) },
                         testTag = "settings_replay_onboarding",
                     )
                     NavigationSettingRow(
-                        label = "Privacy Policy",
+                        label = stringResource(R.string.settings_privacy),
                         onClick = { showPrivacyDialog = true },
                     )
                 }
@@ -948,7 +948,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Advanced settings", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.settings_advanced), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.width(8.dp))
                     Checkbox(
                         checked = settings.advancedSettingsVisible,

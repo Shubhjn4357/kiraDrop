@@ -104,7 +104,11 @@ fun NfcSendScreen(
     }
 
     DisposableEffect(nfcEnabled, writeMode, pairingUri) {
-        val activity = context as? Activity
+        var ctx = context
+        while (ctx is android.content.ContextWrapper && ctx !is Activity) {
+            ctx = ctx.baseContext
+        }
+        val activity = ctx as? Activity
         val adapter = NfcAdapter.getDefaultAdapter(context)
         if (activity != null && adapter != null && adapter.isEnabled) {
             val flags = NfcAdapter.FLAG_READER_NFC_A or

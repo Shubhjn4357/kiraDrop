@@ -1,10 +1,14 @@
 <resources>
     <string name="app_name">kiraDrop</string>
     <string name="brand_handle">@Shubhjn4357</string>
+
+    <!-- Bottom navigation -->
     <string name="nav_receive">Receive</string>
     <string name="nav_send">Send</string>
     <string name="nav_mesh">Mesh</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- Content descriptions -->
     <string name="cd_history">Transfer history</string>
     <string name="cd_info">Device information</string>
     <string name="cd_back">Back</string>
@@ -20,19 +24,130 @@
     <string name="cd_copy_value">Copy to clipboard</string>
     <string name="cd_restart_server">Restart server</string>
     <string name="cd_stop_server">Stop or start server</string>
+
+    <!-- Receive screen -->
     <string name="receive_via_link">Receive via link</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_tap_enable_wifi">Tap to enable local Wi-Fi</string>
+    <string name="status_receive_paused">Receive paused · Tap to resume</string>
+    <string name="status_scanning_count">Scanning · %1$d nearby</string>
+    <string name="status_scanning_wifi">Scanning Wi-Fi · %1$s</string>
+    <string name="status_connected_count">Connected · %1$d nearby</string>
+    <string name="status_ready_ip">Ready · %1$s</string>
+    <string name="visible_for_10_min">Visible for 10 min</string>
+    <string name="visible_countdown">Visible · %1$s</string>
+    <string name="device_info_title">Device Info</string>
+
+    <!-- Send screen -->
+    <string name="selection_title">Selection</string>
+    <string name="snippets_label">Snippets</string>
+    <string name="tile_file">File</string>
+    <string name="tile_media">Media</string>
+    <string name="tile_paste">Paste</string>
+    <string name="tile_text">Text</string>
+    <string name="tile_folder">Folder</string>
+    <string name="tile_app">App</string>
+    <string name="nearby_devices">Nearby devices</string>
+    <string name="auto_scanning_wifi">Auto-scanning local Wi-Fi (%1$s)…</string>
+    <string name="no_devices_found">No devices found yet · Auto-discovery active</string>
+    <string name="troubleshoot_label">Troubleshoot</string>
+    <string name="same_wifi_hint">Please ensure that the desired target is also on the same Wi-Fi network.</string>
+    <string name="menu_device_radar">Device Radar</string>
+    <string name="menu_nfc_send">NFC Tap-to-Send</string>
+    <string name="menu_favourites">Favourites</string>
+    <string name="menu_send_mode">Send mode</string>
+    <string name="select_app_title">Select App (APK)</string>
+    <string name="search_apps_hint">Search apps…</string>
+    <string name="system_apps_chip">System apps</string>
+    <string name="common_close">Close</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_done">Done</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_create">Create</string>
+    <string name="common_allow">Allow</string>
+
+    <!-- Mesh chat screen -->
+    <string name="mesh_chat_title">Mesh Chat</string>
+    <string name="mesh_chat_hint">Message all nearby nodes…</string>
+    <string name="mesh_all_chip">All Mesh</string>
+    <string name="mesh_channel_chip">Channel</string>
+    <string name="mesh_starred_chip">Starred</string>
+    <string name="mesh_tools_title">Chat tools</string>
+    <string name="mesh_tool_photo">Photo</string>
+    <string name="mesh_tool_send_clip">Send clipboard</string>
+    <string name="mesh_tool_saved_clips">Saved clips</string>
+    <string name="mesh_tool_poll">Create poll</string>
+    <string name="mesh_tool_walkie">Walkie-talkie</string>
+    <string name="mesh_tool_dictate">Dictate</string>
+    <string name="mesh_quick_send">Quick send</string>
+    <string name="mesh_manage_channel">Manage #%1$s</string>
+    <string name="mesh_delete_channel">Delete #%1$s</string>
+    <string name="mesh_mute_channel">Mute channel alerts</string>
+    <string name="mesh_rescan_devices">Rescan devices</string>
+    <string name="mesh_clear_messages">Clear all messages</string>
+
+    <!-- History & Settings -->
+    <string name="history_title">History</string>
     <string name="settings_title">Settings</string>
     <string name="settings_general">General</string>
     <string name="settings_receive">Receive</string>
     <string name="settings_send">Send</string>
     <string name="settings_network">Network</string>
     <string name="settings_other">Other</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_color">Color</string>
     <string name="settings_language">Language</string>
+    <string name="settings_sound_feedback">Sound feedback</string>
     <string name="settings_chime">Receive chime</string>
+    <string name="settings_sound_theme">Sound theme</string>
+    <string name="settings_haptic">Haptic feedback</string>
+    <string name="settings_animations">Animations</string>
+    <string name="settings_quick_save">Quick Save</string>
+    <string name="settings_quick_save_fav">Quick Save for \"Favourites\"</string>
+    <string name="settings_require_pin">Require PIN</string>
+    <string name="settings_destination">Destination</string>
+    <string name="settings_auto_sort">Auto-sort received files</string>
+    <string name="settings_auto_clean_zips">Auto-clean temp ZIPs</string>
+    <string name="settings_save_gallery">Save media to gallery</string>
+    <string name="settings_save_history">Save to history</string>
+    <string name="settings_verify_checksums">Verify checksums when receiving files</string>
+    <string name="settings_duplicate_guard">Duplicate file guard</string>
+    <string name="settings_speed_cap">Transfer speed cap</string>
+    <string name="settings_quiet_hours">Quiet hours</string>
+    <string name="settings_auto_delete_history">Auto-delete old history</string>
+    <string name="settings_share_folder_lan">Share folder over LAN</string>
+    <string name="settings_shared_folder">Shared folder</string>
+    <string name="settings_stop_sharing_folder">Stop sharing folder</string>
+    <string name="settings_notifications">Transfer notifications</string>
+    <string name="settings_clear_queue">Clear queue after send</string>
+    <string name="settings_link_auto_accept">Share via link: Auto accept</string>
+    <string name="settings_create_checksums">Create checksums when sending</string>
+    <string name="settings_split_large">Split large files</string>
+    <string name="settings_watch_folder">Watch-folder auto-sync</string>
+    <string name="settings_watched_folder">Watched folder</string>
+    <string name="settings_auto_sync_target">Auto-sync target</string>
+    <string name="settings_clear_watch_folder">Clear watch-folder</string>
+    <string name="settings_local_wifi_access">Local Wi-Fi access</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_device_name">Device name</string>
+    <string name="settings_shared_clipboard">Shared LAN clipboard sync</string>
+    <string name="settings_ble_beacon">BLE discovery beacon</string>
+    <string name="settings_device_type">Device type</string>
+    <string name="settings_port">Port</string>
+    <string name="settings_encryption">Encryption</string>
+    <string name="settings_multicast">Multicast</string>
+    <string name="settings_storage_backup">Storage &amp; Backup</string>
+    <string name="settings_encrypted_vault">Encrypted Vault</string>
+    <string name="settings_analytics">Transfer Analytics</string>
+    <string name="settings_speed_test">LAN Speed Test</string>
+    <string name="settings_app_lock">App Lock (on launch)</string>
+    <string name="settings_app_lock_pin">App Lock PIN</string>
+    <string name="settings_unlock_bio">Unlock with biometrics</string>
+    <string name="settings_auto_lock_timer">Auto-lock timer</string>
+    <string name="settings_about">About kiraDrop</string>
+    <string name="settings_onboarding">Welcome &amp; Onboarding</string>
+    <string name="settings_privacy">Privacy Policy</string>
+    <string name="settings_advanced">Advanced settings</string>
     <string name="settings_visibility_timer">Visibility timer</string>
-    <string name="mesh_chat_title">Mesh Chat</string>
-    <string name="mesh_chat_hint">Message all nearby nodes…</string>
-    <string name="history_title">History</string>
-    <string name="nearby_devices">Nearby devices</string>
-    <string name="selection_title">Selection</string>
 </resources>

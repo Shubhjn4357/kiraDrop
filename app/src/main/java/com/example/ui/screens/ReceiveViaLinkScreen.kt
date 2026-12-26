@@ -658,7 +658,11 @@ fun ReceiveViaLinkScreen(
         }
         val pairingUri = "kiradrop://pair?url=$linkUrl&fp=${fingerprint.take(16)}&alias=$encodedAlias"
         DisposableEffect(showNfcDialog, nfcWriteMode) {
-            val activity = context as? android.app.Activity
+            var ctx = context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+                ctx = ctx.baseContext
+            }
+            val activity = ctx as? android.app.Activity
             val adapter = android.nfc.NfcAdapter.getDefaultAdapter(context)
             if (activity != null && adapter != null && adapter.isEnabled) {
                 val flags = android.nfc.NfcAdapter.FLAG_READER_NFC_A or

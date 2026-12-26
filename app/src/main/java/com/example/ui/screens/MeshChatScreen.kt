@@ -25,10 +25,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import android.speech.SpeechRecognizer
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -111,11 +114,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,10 +177,16 @@ fun MeshChatScreen(
     selfFingerprint: String = "",
     quickSnippets: List<QuickSnippet> = emptyList(),
     walkieAutoPlay: Boolean = false,
+    bottomDockPadding: Dp = 96.dp,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val speechAvailable = remember(context) {
+        runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
+    }
 
     var draft by remember { mutableStateOf("") }
     var targetFingerprint by remember { mutableStateOf("") }
@@ -184,6 +195,7 @@ fun MeshChatScreen(
     var channelDraft by remember { mutableStateOf("") }
     var manageChannel by remember { mutableStateOf<MeshChannelEntity?>(null) }
     var showClipboardSheet by remember { mutableStateOf(false) }
+    var showToolsSheet by remember { mutableStateOf(false) }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -443,6 +455,28 @@ fun MeshChatScreen(
                             Icon(Icons.Rounded.MoreVert, contentDescription = "More chat options")
                         }
                         DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            val currentChEntity = remember(meshChannels, activeChannel) {
+                                if (activeChannel.isBlank()) null else meshChannels.firstOrNull { it.name == activeChannel }
+                            }
+                            if (currentChEntity != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.mesh_manage_channel, currentChEntity.name)) },
+                                    leadingIcon = { Icon(Icons.Rounded.NotificationsOff, contentDescription = null) },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        manageChannel = currentChEntity
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.mesh_delete_channel, currentChEntity.name), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        viewModel.deleteMeshChannel(currentChEntity.name)
+                                        activeChannel = ""
+                                    },
+                                )
+                            }
                             if (selectedPeer != null) {
                                 val selectedPref = peerPreferences[selectedPeer.fingerprint]
                                 DropdownMenuItem(
@@ -478,7 +512,7 @@ fun MeshChatScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Rescan devices") },
+                                text = { Text(stringResource(R.string.mesh_rescan_devices)) },
                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                 onClick = {
                                     exportMenuOpen = false
@@ -503,7 +537,7 @@ fun MeshChatScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Clear all messages") },
+                                    text = { Text(stringResource(R.string.mesh_clear_messages)) },
                                     leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
                                     onClick = {
                                         exportMenuOpen = false
@@ -611,25 +645,67 @@ fun MeshChatScreen(
                             activeChannel = ""
                             showStarredOnly = false
                         },
-                        label = { Text("All Mesh") },
+                        label = { Text(stringResource(R.string.mesh_all_chip)) },
                     )
                 }
                 items(meshChannels, key = { "ch_${it.name}" }) { ch ->
-                    FilterChip(
-                        selected = activeChannel == ch.name,
-                        onClick = {
-                            if (activeChannel == ch.name) manageChannel = ch
-                            else {
-                                activeChannel = ch.name
-                                targetFingerprint = ""
+                    val isSelected = activeChannel == ch.name
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                onClick = {
+                                    if (isSelected) {
+                                        manageChannel = ch
+                                    } else {
+                                        activeChannel = ch.name
+                                        targetFingerprint = ""
+                                    }
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    manageChannel = ch
+                                },
+                            )
+                            .testTag("mesh_channel_chip_${ch.name}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (ch.isMuted) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsOff,
+                                    contentDescription = "Muted channel",
+                                    tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
                             }
-                        },
-                        leadingIcon = if (ch.isMuted) {
-                            { Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted channel", modifier = Modifier.size(15.dp)) }
-                        } else null,
-                        label = { Text("#${ch.name}", maxLines = 1) },
-                        modifier = Modifier.testTag("mesh_channel_chip_${ch.name}"),
-                    )
+                            Text(
+                                text = "#${ch.name}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Manage or delete channel #${ch.name}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                 }
                 item(key = "add_channel") {
                     FilterChip(
@@ -639,7 +715,7 @@ fun MeshChatScreen(
                             showCreateChannelDialog = true
                         },
                         leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = "Create channel", modifier = Modifier.size(16.dp)) },
-                        label = { Text("Channel") },
+                        label = { Text(stringResource(R.string.mesh_channel_chip)) },
                         modifier = Modifier.testTag("mesh_add_channel_chip"),
                     )
                 }
@@ -649,7 +725,7 @@ fun MeshChatScreen(
                             selected = showStarredOnly,
                             onClick = { showStarredOnly = !showStarredOnly },
                             leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Starred") },
+                            label = { Text(stringResource(R.string.mesh_starred_chip)) },
                             modifier = Modifier.testTag("mesh_starred_filter_chip"),
                         )
                     }
@@ -819,187 +895,119 @@ fun MeshChatScreen(
                 }
             }
 
-            // Quick replies + clipboard + ephemeral timer
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
-            ) {
-                item(key = "sync_clipboard") {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (sharedClipboardEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                                viewModel.broadcastSharedClipboard(clipText)
-                            }
-                            .testTag("mesh_sync_clipboard_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Sync clipboard", tint = if (sharedClipboardEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                            Text("Sync Clipboard", style = MaterialTheme.typography.labelMedium, color = if (sharedClipboardEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-                item(key = "clipboard_history") {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showClipboardSheet = true }
-                            .testTag("mesh_clipboard_history_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Rounded.History, contentDescription = "Clipboard history", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = if (clipboardHistory.isEmpty()) "Clips" else "Clips (${clipboardHistory.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-                item(key = "quick_snippets") {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showSnippetsDialog = true }
-                            .testTag("mesh_snippets_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Rounded.Bookmarks, contentDescription = "Quick snippets", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = if (quickSnippets.isEmpty()) "Snippets" else "Snippets (${quickSnippets.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-                item(key = "ephemeral_timer") {
-                    val active = ephemeralTimer != EphemeralTimer.OFF
-                    Surface(
-                        shape = CircleShape,
-                        color = if (active) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                val entries = EphemeralTimer.entries
-                                ephemeralTimer = entries[(entries.indexOf(ephemeralTimer) + 1) % entries.size]
-                            }
-                            .testTag("mesh_ephemeral_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (ephemeralTimer == EphemeralTimer.BURN_AFTER_READ) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Timer,
-                                contentDescription = "Disappearing message timer",
-                                tint = if (active) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text("Timer: ${ephemeralTimer.label}", style = MaterialTheme.typography.labelMedium, color = if (active) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-                item(key = "offline_dictate") {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isDictating) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                if (isDictating) {
-                                    viewModel.stopDictation()
-                                } else {
-                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        viewModel.startDictation { spoken ->
-                                            draft = if (draft.isBlank()) spoken else "$draft $spoken"
-                                        }
-                                    } else {
-                                        pendingMicAction = "dictate"
-                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
+            // Compact active-state pills only (no clutter above the composer by default)
+            AnimatedVisibility(visible = ephemeralTimer != EphemeralTimer.OFF || isDictating || walkieMode) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 4.dp),
+                ) {
+                    if (ephemeralTimer != EphemeralTimer.OFF) {
+                        item(key = "active_timer") {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { ephemeralTimer = EphemeralTimer.OFF }
+                                    .testTag("mesh_ephemeral_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (ephemeralTimer == EphemeralTimer.BURN_AFTER_READ) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Timer,
+                                        contentDescription = "Disappearing message timer",
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = ephemeralTimer.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Turn off timer",
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(13.dp),
+                                    )
                                 }
                             }
-                            .testTag("mesh_dictate_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = "Offline voice dictation",
-                                tint = if (isDictating) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = if (isDictating) "Listening…" else "Dictate",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isDictating) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                            )
                         }
                     }
-                }
-                item(key = "walkie_mode") {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (walkieMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { walkieMode = !walkieMode }
-                            .testTag("mesh_walkie_mode_chip"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RecordVoiceOver,
-                                contentDescription = "Toggle walkie-talkie hold mode",
-                                tint = if (walkieMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = if (walkieMode) "Walkie ON" else "Walkie",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (walkieMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            )
+                    if (isDictating) {
+                        item(key = "active_dictate") {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.stopDictation() }
+                                    .testTag("mesh_dictate_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = "Stop voice dictation",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Listening…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Stop",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                items(QUICK_REPLIES) { reply ->
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { viewModel.sendMeshMessage(reply, targetFingerprint, ephemeralTimer, activeChannel) },
-                    ) {
-                        Text(reply, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    if (walkieMode) {
+                        item(key = "active_walkie") {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { walkieMode = false }
+                                    .testTag("mesh_walkie_mode_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RecordVoiceOver,
+                                        contentDescription = "Turn off walkie-talkie mode",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Walkie ON",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Turn off",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1150,17 +1158,23 @@ fun MeshChatScreen(
                 }
             }
 
-            // Composer bar
+            // Composer bar (adapts cleanly when keyboard is open without blank gap)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 96.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = if (imeVisible) 8.dp else bottomDockPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 IconButton(
-                    onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.testTag("mesh_attach_image_button"),
+                    onClick = { showToolsSheet = true },
+                    modifier = Modifier.testTag("mesh_tools_button"),
                 ) {
-                    Icon(Icons.Rounded.Image, contentDescription = "Send inline image preview", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Chat tools and attachments",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 }
                 OutlinedTextField(
                     value = draft,
@@ -1415,36 +1429,223 @@ fun MeshChatScreen(
             onDismissRequest = { manageChannel = null },
             title = { Text("#${ch.name}") },
             text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Mute channel alerts", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = ch.isMuted,
-                        onCheckedChange = { muted ->
-                            viewModel.setMeshChannelMuted(ch.name, muted)
-                            manageChannel = ch.copy(isMuted = muted)
-                        },
-                        modifier = Modifier.testTag("mesh_channel_mute_switch"),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(stringResource(R.string.mesh_mute_channel), style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = ch.isMuted,
+                            onCheckedChange = { muted ->
+                                viewModel.setMeshChannelMuted(ch.name, muted)
+                                manageChannel = ch.copy(isMuted = muted)
+                            },
+                            modifier = Modifier.testTag("mesh_channel_mute_switch"),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                viewModel.deleteMeshChannel(ch.name)
+                                if (activeChannel == ch.name) activeChannel = ""
+                                manageChannel = null
+                            }
+                            .testTag("mesh_channel_delete_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.mesh_delete_channel, ch.name),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { manageChannel = null }) { Text("Done") }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMeshChannel(ch.name)
-                        if (activeChannel == ch.name) activeChannel = ""
-                        manageChannel = null
-                    },
-                    modifier = Modifier.testTag("mesh_channel_delete_button"),
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { manageChannel = null }) { Text(stringResource(R.string.common_done)) }
             },
         )
+    }
+
+    if (showToolsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showToolsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.testTag("mesh_tools_sheet"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.mesh_tools_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MeshToolTile(
+                        icon = Icons.Rounded.Image,
+                        label = stringResource(R.string.mesh_tool_photo),
+                        modifier = Modifier.weight(1f).testTag("mesh_attach_image_button"),
+                        onClick = {
+                            showToolsSheet = false
+                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    )
+                    MeshToolTile(
+                        icon = Icons.Rounded.ContentPaste,
+                        label = stringResource(R.string.mesh_tool_send_clip),
+                        highlighted = sharedClipboardEnabled,
+                        modifier = Modifier.weight(1f).testTag("mesh_sync_clipboard_chip"),
+                        onClick = {
+                            showToolsSheet = false
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            viewModel.broadcastSharedClipboard(clipText)
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val clipsLabel = stringResource(R.string.mesh_tool_saved_clips)
+                    MeshToolTile(
+                        icon = Icons.Rounded.History,
+                        label = if (clipboardHistory.isEmpty()) clipsLabel else "$clipsLabel (${clipboardHistory.size})",
+                        modifier = Modifier.weight(1f).testTag("mesh_clipboard_history_chip"),
+                        onClick = {
+                            showToolsSheet = false
+                            showClipboardSheet = true
+                        },
+                    )
+                    val snipLabel = stringResource(R.string.snippets_label)
+                    MeshToolTile(
+                        icon = Icons.Rounded.Bookmarks,
+                        label = if (quickSnippets.isEmpty()) snipLabel else "$snipLabel (${quickSnippets.size})",
+                        modifier = Modifier.weight(1f).testTag("mesh_snippets_chip"),
+                        onClick = {
+                            showToolsSheet = false
+                            showSnippetsDialog = true
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MeshToolTile(
+                        icon = if (ephemeralTimer == EphemeralTimer.BURN_AFTER_READ) Icons.Rounded.LocalFireDepartment else Icons.Rounded.Timer,
+                        label = "Timer: ${ephemeralTimer.label}",
+                        highlighted = ephemeralTimer != EphemeralTimer.OFF,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val entries = EphemeralTimer.entries
+                            ephemeralTimer = entries[(entries.indexOf(ephemeralTimer) + 1) % entries.size]
+                        },
+                    )
+                    MeshToolTile(
+                        icon = Icons.Rounded.RecordVoiceOver,
+                        label = if (walkieMode) "Walkie ON" else stringResource(R.string.mesh_tool_walkie),
+                        highlighted = walkieMode,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            walkieMode = !walkieMode
+                            showToolsSheet = false
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MeshToolTile(
+                        icon = Icons.Rounded.Poll,
+                        label = stringResource(R.string.mesh_tool_poll),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            showToolsSheet = false
+                            showCreatePollDialog = true
+                        },
+                    )
+                    if (speechAvailable) {
+                        MeshToolTile(
+                            icon = Icons.Rounded.GraphicEq,
+                            label = if (isDictating) "Stop" else stringResource(R.string.mesh_tool_dictate),
+                            highlighted = isDictating,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                showToolsSheet = false
+                                if (isDictating) {
+                                    viewModel.stopDictation()
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        viewModel.startDictation { spoken ->
+                                            draft = if (draft.isBlank()) spoken else "$draft $spoken"
+                                        }
+                                    } else {
+                                        pendingMicAction = "dictate"
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.mesh_quick_send),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(QUICK_REPLIES) { reply ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    showToolsSheet = false
+                                    viewModel.sendMeshMessage(reply, targetFingerprint, ephemeralTimer, activeChannel)
+                                },
+                        ) {
+                            Text(
+                                text = reply,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showClipboardSheet) {
@@ -1953,3 +2154,44 @@ private fun MeshBubble(
         }
     }
 }
+
+@Composable
+private fun MeshToolTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+

@@ -76,7 +76,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -111,10 +113,12 @@ import com.example.ui.components.SkeletonPeerCard
 import com.example.ui.components.fileCategoryIcon
 import com.example.ui.viewmodel.FluxDropViewModel
 
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private data class LaunchableAppEntry(
@@ -122,7 +126,6 @@ private data class LaunchableAppEntry(
     val packageName: String,
     val apkPath: String,
     val sizeBytes: Long,
-    val icon: Drawable?,
     val isSystem: Boolean,
 )
 
@@ -189,33 +192,43 @@ fun SendScreen(
 
     var appSearchQuery by remember { mutableStateOf("") }
     var includeSystemApps by remember { mutableStateOf(false) }
+    var launchableApps by remember { mutableStateOf<List<LaunchableAppEntry>>(emptyList()) }
+    var isLoadingApps by remember { mutableStateOf(false) }
+    var loadedSystemFlag by remember { mutableStateOf<Boolean?>(null) }
+    val appIconCache = remember { mutableStateMapOf<String, ImageBitmap>() }
 
-    val launchableApps = remember(showAppsDialog, includeSystemApps) {
-        if (!showAppsDialog) emptyList()
-        else runCatching {
-            val pm = context.packageManager
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(intent, 0)
-                .mapNotNull { info ->
-                    val ai = info.activityInfo.applicationInfo
-                    val apkPath = ai.sourceDir ?: return@mapNotNull null
-                    val apkFile = File(apkPath)
-                    if (!apkFile.exists() || !apkFile.canRead()) return@mapNotNull null
-                    val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-                        (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-                    if (isSystem && !includeSystemApps) return@mapNotNull null
-                    LaunchableAppEntry(
-                        name = info.loadLabel(pm).toString(),
-                        packageName = ai.packageName,
-                        apkPath = apkPath,
-                        sizeBytes = apkFile.length(),
-                        icon = runCatching { info.loadIcon(pm) }.getOrNull(),
-                        isSystem = isSystem,
-                    )
-                }
-                .distinctBy { it.packageName }
-                .sortedBy { it.name.lowercase() }
-        }.getOrDefault(emptyList())
+    LaunchedEffect(showAppsDialog, includeSystemApps) {
+        if (!showAppsDialog) return@LaunchedEffect
+        if (loadedSystemFlag == includeSystemApps && launchableApps.isNotEmpty()) return@LaunchedEffect
+        isLoadingApps = true
+        val scanned = withContext(Dispatchers.IO) {
+            runCatching {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(intent, 0)
+                    .mapNotNull { info ->
+                        val ai = info.activityInfo.applicationInfo
+                        val apkPath = ai.sourceDir ?: return@mapNotNull null
+                        val apkFile = File(apkPath)
+                        if (!apkFile.exists() || !apkFile.canRead()) return@mapNotNull null
+                        val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                            (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                        if (isSystem && !includeSystemApps) return@mapNotNull null
+                        LaunchableAppEntry(
+                            name = info.loadLabel(pm).toString(),
+                            packageName = ai.packageName,
+                            apkPath = apkPath,
+                            sizeBytes = apkFile.length(),
+                            isSystem = isSystem,
+                        )
+                    }
+                    .distinctBy { it.packageName }
+                    .sortedBy { it.name.lowercase() }
+            }.getOrDefault(emptyList())
+        }
+        launchableApps = scanned
+        loadedSystemFlag = includeSystemApps
+        isLoadingApps = false
     }
 
     Box(
@@ -239,7 +252,7 @@ fun SendScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Selection",
+                        text = stringResource(R.string.selection_title),
                         style = MaterialTheme.typography.titleLarge,
                     )
                     TextButton(
@@ -252,7 +265,8 @@ fun SendScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (quickSnippets.isEmpty()) "Snippets" else "Snippets (${quickSnippets.size})")
+                        val snipLabel = stringResource(R.string.snippets_label)
+                        Text(if (quickSnippets.isEmpty()) snipLabel else "$snipLabel (${quickSnippets.size})")
                     }
                 }
             }
@@ -266,19 +280,19 @@ fun SendScreen(
                     ) {
                         SelectionGridTile(
                             icon = Icons.Rounded.Description,
-                            label = "File",
+                            label = stringResource(R.string.tile_file),
                             modifier = Modifier.weight(1f).testTag("pick_files_button"),
                             onClick = { filePicker.launch(arrayOf("*/*")) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Image,
-                            label = "Media",
+                            label = stringResource(R.string.tile_media),
                             modifier = Modifier.weight(1f).testTag("pick_media_button"),
                             onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.ContentPaste,
-                            label = "Paste",
+                            label = stringResource(R.string.tile_paste),
                             modifier = Modifier.weight(1f).testTag("paste_clipboard_button"),
                             onClick = {
                                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -294,19 +308,19 @@ fun SendScreen(
                     ) {
                         SelectionGridTile(
                             icon = Icons.AutoMirrored.Rounded.Sort,
-                            label = "Text",
+                            label = stringResource(R.string.tile_text),
                             modifier = Modifier.weight(1f).testTag("pick_text_button"),
                             onClick = { showTextDialog = true },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Folder,
-                            label = "Folder",
+                            label = stringResource(R.string.tile_folder),
                             modifier = Modifier.weight(1f).testTag("pick_folder_button"),
                             onClick = { folderPicker.launch(null) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Apps,
-                            label = "App",
+                            label = stringResource(R.string.tile_app),
                             modifier = Modifier.weight(1f).testTag("pick_app_button"),
                             onClick = { showAppsDialog = true },
                         )
@@ -594,7 +608,7 @@ fun SendScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Nearby devices",
+                        text = stringResource(R.string.nearby_devices),
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -615,7 +629,7 @@ fun SendScreen(
                         }
                         DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Device Radar") },
+                                text = { Text(stringResource(R.string.menu_device_radar)) },
                                 leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null) },
                                 onClick = {
                                     headerMenuOpen = false
@@ -623,7 +637,7 @@ fun SendScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("NFC Tap-to-Send") },
+                                text = { Text(stringResource(R.string.menu_nfc_send)) },
                                 leadingIcon = { Icon(Icons.Rounded.Nfc, contentDescription = null) },
                                 onClick = {
                                     headerMenuOpen = false
@@ -631,7 +645,7 @@ fun SendScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Favourites") },
+                                text = { Text(stringResource(R.string.menu_favourites)) },
                                 leadingIcon = { Icon(Icons.Rounded.Favorite, contentDescription = null) },
                                 onClick = {
                                     headerMenuOpen = false
@@ -639,7 +653,7 @@ fun SendScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Send mode") },
+                                text = { Text(stringResource(R.string.menu_send_mode)) },
                                 leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                                 onClick = {
                                     headerMenuOpen = false
@@ -698,13 +712,13 @@ fun SendScreen(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = "Auto-scanning local Wi-Fi ($localIp)…",
+                                text = stringResource(R.string.auto_scanning_wifi, localIp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else {
                             Text(
-                                text = "No devices found yet · Auto-discovery active",
+                                text = stringResource(R.string.no_devices_found),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -723,7 +737,7 @@ fun SendScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = "Troubleshoot",
+                            text = stringResource(R.string.troubleshoot_label),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -733,7 +747,7 @@ fun SendScreen(
                                 .testTag("troubleshoot_button"),
                         )
                         Text(
-                            text = "Please ensure that the desired target is also on the same Wi-Fi network.",
+                            text = stringResource(R.string.same_wifi_hint),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -1004,13 +1018,13 @@ fun SendScreen(
         AlertDialog(
             onDismissRequest = { showAppsDialog = false; appSearchQuery = "" },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Select App (APK)") },
+            title = { Text(stringResource(R.string.select_app_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = appSearchQuery,
                         onValueChange = { appSearchQuery = it },
-                        placeholder = { Text("Search apps…") },
+                        placeholder = { Text(stringResource(R.string.search_apps_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("app_picker_search"),
                     )
@@ -1027,11 +1041,18 @@ fun SendScreen(
                         FilterChip(
                             selected = includeSystemApps,
                             onClick = { includeSystemApps = !includeSystemApps },
-                            label = { Text("System apps") },
+                            label = { Text(stringResource(R.string.system_apps_chip)) },
                             modifier = Modifier.testTag("app_picker_system_chip"),
                         )
                     }
-                    if (filteredApps.isEmpty()) {
+                    if (isLoadingApps) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(160.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                        }
+                    } else if (filteredApps.isEmpty()) {
                         Text(
                             text = if (appSearchQuery.isBlank()) "No shareable apps found." else "No apps match \"$appSearchQuery\".",
                             style = MaterialTheme.typography.bodyMedium,
@@ -1040,8 +1061,21 @@ fun SendScreen(
                     } else {
                         LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                             items(filteredApps, key = { it.packageName }) { app ->
-                                val iconBitmap = remember(app.packageName) {
-                                    app.icon?.let { runCatching { it.toBitmap(width = 96, height = 96).asImageBitmap() }.getOrNull() }
+                                val iconBitmap = appIconCache[app.packageName]
+                                LaunchedEffect(app.packageName) {
+                                    if (!appIconCache.containsKey(app.packageName)) {
+                                        val loaded = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                context.packageManager
+                                                    .getApplicationIcon(app.packageName)
+                                                    .toBitmap(width = 72, height = 72)
+                                                    .asImageBitmap()
+                                            }.getOrNull()
+                                        }
+                                        if (loaded != null) {
+                                            appIconCache[app.packageName] = loaded
+                                        }
+                                    }
                                 }
                                 Row(
                                     modifier = Modifier
@@ -1062,12 +1096,20 @@ fun SendScreen(
                                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)),
                                         )
                                     } else {
-                                        Icon(
-                                            Icons.Rounded.Apps,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(36.dp),
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Apps,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {

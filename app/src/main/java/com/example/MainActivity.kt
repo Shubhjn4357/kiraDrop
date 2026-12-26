@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -53,16 +56,20 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -153,23 +160,37 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Apply runtime locale override cleanly when the user selects a specific language
+            // Apply reactive runtime locale override so every stringResource() updates immediately
             val activeLocaleCode = settings.language.code
-            LaunchedEffect(activeLocaleCode, settingsLoaded) {
-                if (!settingsLoaded) return@LaunchedEffect
-                val targetLocale = if (activeLocaleCode == "system") {
+            val targetLocale = remember(activeLocaleCode) {
+                if (activeLocaleCode == "system") {
                     android.content.res.Resources.getSystem().configuration.locales.get(0) ?: Locale.getDefault()
                 } else {
                     Locale.forLanguageTag(activeLocaleCode)
                 }
-                val current = resources.configuration.locales.get(0)
-                if (current?.language != targetLocale.language) {
-                    Locale.setDefault(targetLocale)
-                    val cfg = android.content.res.Configuration(resources.configuration)
-                    cfg.setLocale(targetLocale)
-                    @Suppress("DEPRECATION")
-                    resources.updateConfiguration(cfg, resources.displayMetrics)
+            }
+            val localizedConfiguration = remember(baseContext, targetLocale) {
+                android.content.res.Configuration(baseContext.resources.configuration).apply {
+                    setLocale(targetLocale)
+                    setLayoutDirection(targetLocale)
                 }
+            }
+            val localizedContext = remember(this@MainActivity, localizedConfiguration) {
+                val resCtx = createConfigurationContext(localizedConfiguration)
+                object : android.content.ContextWrapper(this@MainActivity) {
+                    override fun getResources(): android.content.res.Resources = resCtx.resources
+                    override fun getAssets(): android.content.res.AssetManager = resCtx.assets
+                }
+            }
+            LaunchedEffect(targetLocale, settingsLoaded) {
+                if (!settingsLoaded) return@LaunchedEffect
+                Locale.setDefault(targetLocale)
+                val appCfg = android.content.res.Configuration(resources.configuration).apply {
+                    setLocale(targetLocale)
+                    setLayoutDirection(targetLocale)
+                }
+                @Suppress("DEPRECATION")
+                resources.updateConfiguration(appCfg, resources.displayMetrics)
             }
 
             val stage = when {
@@ -209,36 +230,43 @@ class MainActivity : ComponentActivity() {
                 onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            FluxDropTheme(
-                themePreference = settings.themePreference,
-                accentPalette = settings.accentPalette,
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfiguration,
             ) {
-                AnimatedContent(
-                    targetState = stage,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "launch_stage",
-                ) { currentStage ->
-                    when (currentStage) {
-                        AppLaunchStage.SPLASH -> LaunchSplashScreen(
-                            animate = settings.animationsEnabled,
-                            onFinished = { splashDone = true },
-                        )
-                        AppLaunchStage.ONBOARDING -> OnboardingScreen(
-                            viewModel = fluxViewModel,
-                            settings = settings,
-                            onFinish = { fluxViewModel.setOnboardingCompleted(true) },
-                        )
-                        AppLaunchStage.MAIN -> {
-                            if (appLocked && settings.appLockEnabled && settings.appLockPinHash.isNotBlank()) {
-                                AppLockOverlay(
-                                    settings = settings,
-                                    onUnlocked = {
-                                        appLocked = false
-                                        lastBackgroundMs = System.currentTimeMillis()
-                                    },
+                key(targetLocale.toLanguageTag()) {
+                    FluxDropTheme(
+                        themePreference = settings.themePreference,
+                        accentPalette = settings.accentPalette,
+                    ) {
+                        AnimatedContent(
+                            targetState = stage,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "launch_stage",
+                        ) { currentStage ->
+                            when (currentStage) {
+                                AppLaunchStage.SPLASH -> LaunchSplashScreen(
+                                    animate = settings.animationsEnabled,
+                                    onFinished = { splashDone = true },
                                 )
-                            } else {
-                                FluxDropApp(fluxViewModel = fluxViewModel)
+                                AppLaunchStage.ONBOARDING -> OnboardingScreen(
+                                    viewModel = fluxViewModel,
+                                    settings = settings,
+                                    onFinish = { fluxViewModel.setOnboardingCompleted(true) },
+                                )
+                                AppLaunchStage.MAIN -> {
+                                    if (appLocked && settings.appLockEnabled && settings.appLockPinHash.isNotBlank()) {
+                                        AppLockOverlay(
+                                            settings = settings,
+                                            onUnlocked = {
+                                                appLocked = false
+                                                lastBackgroundMs = System.currentTimeMillis()
+                                            },
+                                        )
+                                    } else {
+                                        FluxDropApp(fluxViewModel = fluxViewModel)
+                                    }
+                                }
                             }
                         }
                     }
@@ -396,23 +424,31 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
         }
     }
 
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         val useDualPane = maxWidth >= 840.dp
+        val showFloatingDock = !useRail && showBottomChrome && !imeVisible
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = if (!useRail && showBottomChrome) 86.dp else 12.dp),
+                        modifier = Modifier.padding(bottom = if (showFloatingDock) 86.dp else 12.dp),
                     )
                 },
             ) { innerPadding ->
-                Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding),
+                ) {
                     if (useRail && showBottomChrome) {
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.background,
@@ -509,6 +545,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                             selfFingerprint = fingerprint,
                                             quickSnippets = quickSnippets,
                                             walkieAutoPlay = settings.walkieAutoPlay,
+                                            bottomDockPadding = 12.dp,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -579,6 +616,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                             selfFingerprint = fingerprint,
                                             quickSnippets = quickSnippets,
                                             walkieAutoPlay = settings.walkieAutoPlay,
+                                            bottomDockPadding = 12.dp,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -603,6 +641,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                         selfFingerprint = fingerprint,
                                         quickSnippets = quickSnippets,
                                         walkieAutoPlay = settings.walkieAutoPlay,
+                                        bottomDockPadding = if (!useRail && showBottomChrome) 96.dp else 12.dp,
                                     )
                                 }
                             }
@@ -707,7 +746,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                 }
             }
 
-            if (!useRail && showBottomChrome) {
+            if (showFloatingDock) {
                 FloatingSpringBottomBar(
                     destinations = FluxDestination.all,
                     currentRoute = currentRoute,

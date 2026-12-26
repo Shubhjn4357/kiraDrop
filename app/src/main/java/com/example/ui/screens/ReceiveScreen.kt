@@ -166,7 +166,7 @@ fun ReceiveScreen(
             Spacer(Modifier.height(6.dp))
 
             Text(
-                text = if (isServerRunning) settings.shortTag else "Offline",
+                text = if (isServerRunning) settings.shortTag else stringResource(R.string.status_offline),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Normal,
@@ -224,12 +224,12 @@ fun ReceiveScreen(
                     }
                     Text(
                         text = when {
-                            !hasLocalNetworkPermission -> "Tap to enable local Wi-Fi"
-                            !isServerRunning -> "Receive paused · Tap to resume"
-                            isAutoScanning && peerCount > 0 -> "Scanning · $peerCount nearby"
-                            isAutoScanning -> "Scanning Wi-Fi · $localIp"
-                            peerCount > 0 -> "Connected · $peerCount nearby"
-                            else -> "Ready · $localIp"
+                            !hasLocalNetworkPermission -> stringResource(R.string.status_tap_enable_wifi)
+                            !isServerRunning -> stringResource(R.string.status_receive_paused)
+                            isAutoScanning && peerCount > 0 -> stringResource(R.string.status_scanning_count, peerCount)
+                            isAutoScanning -> stringResource(R.string.status_scanning_wifi, localIp)
+                            peerCount > 0 -> stringResource(R.string.status_connected_count, peerCount)
+                            else -> stringResource(R.string.status_ready_ip, localIp)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = when {
@@ -279,8 +279,8 @@ fun ReceiveScreen(
                         text = if (visibilityRemainingSec > 0) {
                             val mm = visibilityRemainingSec / 60
                             val ss = visibilityRemainingSec % 60
-                            String.format("Visible · %02d:%02d", mm, ss)
-                        } else "Visible for 10 min",
+                            stringResource(R.string.visible_countdown, String.format("%02d:%02d", mm, ss))
+                        } else stringResource(R.string.visible_for_10_min),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (visibilityRemainingSec > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -410,7 +410,7 @@ fun ReceiveScreen(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Receive via link",
+                    text = stringResource(R.string.receive_via_link),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -422,7 +422,7 @@ fun ReceiveScreen(
         AlertDialog(
             onDismissRequest = { showInfoDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Device Info") },
+            title = { Text(stringResource(R.string.device_info_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     InfoRow("Alias", "${settings.deviceAlias} (${settings.shortTag})")

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -283,49 +284,51 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = stringResource(R.string.settings_chime)) {
-                        Box {
-                            PillDropdownButton(
-                                text = settings.receiveChime.label,
-                                onClick = { chimeMenuOpen = true },
-                                testTag = "settings_chime_dropdown",
-                            )
-                            DropdownMenu(expanded = chimeMenuOpen, onDismissRequest = { chimeMenuOpen = false }) {
-                                ReceiveChime.entries.forEach { ch ->
-                                    DropdownMenuItem(
-                                        text = { Text(ch.label) },
-                                        onClick = { viewModel.updateReceiveChime(ch); chimeMenuOpen = false },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    SettingRow(label = "Sound theme") {
-                        Box {
-                            PillDropdownButton(
-                                text = settings.soundTheme.label,
-                                onClick = { soundThemeMenuOpen = true },
-                                testTag = "settings_sound_theme_dropdown",
-                            )
-                            DropdownMenu(expanded = soundThemeMenuOpen, onDismissRequest = { soundThemeMenuOpen = false }) {
-                                SoundTheme.entries.forEach { theme ->
-                                    DropdownMenuItem(
-                                        text = { Text(theme.label) },
-                                        onClick = {
-                                            viewModel.updateSoundTheme(theme)
-                                            soundThemeMenuOpen = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
                     SettingRow(label = "Sound feedback") {
                         ReferenceCapsuleSwitch(
                             checked = settings.soundFeedbackEnabled,
                             onCheckedChange = { viewModel.updateSoundEnabled(it) },
                             testTag = "settings_sound_switch",
                         )
+                    }
+                    if (settings.soundFeedbackEnabled) {
+                        SettingRow(label = stringResource(R.string.settings_chime)) {
+                            Box {
+                                PillDropdownButton(
+                                    text = settings.receiveChime.label,
+                                    onClick = { chimeMenuOpen = true },
+                                    testTag = "settings_chime_dropdown",
+                                )
+                                DropdownMenu(expanded = chimeMenuOpen, onDismissRequest = { chimeMenuOpen = false }) {
+                                    ReceiveChime.entries.forEach { ch ->
+                                        DropdownMenuItem(
+                                            text = { Text(ch.label) },
+                                            onClick = { viewModel.updateReceiveChime(ch); chimeMenuOpen = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        SettingRow(label = "Sound theme") {
+                            Box {
+                                PillDropdownButton(
+                                    text = settings.soundTheme.label,
+                                    onClick = { soundThemeMenuOpen = true },
+                                    testTag = "settings_sound_theme_dropdown",
+                                )
+                                DropdownMenu(expanded = soundThemeMenuOpen, onDismissRequest = { soundThemeMenuOpen = false }) {
+                                    SoundTheme.entries.forEach { theme ->
+                                        DropdownMenuItem(
+                                            text = { Text(theme.label) },
+                                            onClick = {
+                                                viewModel.updateSoundTheme(theme)
+                                                soundThemeMenuOpen = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     SettingRow(label = "Haptic feedback") {
                         ReferenceCapsuleSwitch(
@@ -422,23 +425,10 @@ fun SettingsScreen(
                             onCheckedChange = { viewModel.updateAutoCleanupZips(it) },
                         )
                     }
-                    SettingRow(label = "Clean temp cache") {
-                        PillValueButton(
-                            text = "Clean now",
-                            onClick = { viewModel.cleanupTempZipsNow() },
-                            testTag = "settings_cleanup_cache_button",
-                        )
-                    }
                     SettingRow(label = "Save media to gallery") {
                         ReferenceCapsuleSwitch(
                             checked = settings.saveMediaToGallery,
                             onCheckedChange = { viewModel.updateSaveGallery(it) },
-                        )
-                    }
-                    SettingRow(label = "Auto Finish") {
-                        ReferenceCapsuleSwitch(
-                            checked = settings.autoFinish,
-                            onCheckedChange = { viewModel.updateAutoFinish(it) },
                         )
                     }
                     SettingRow(label = "Save to history") {
@@ -511,13 +501,26 @@ fun SettingsScreen(
                     }
                     if (settings.quietHoursEnabled) {
                         val hourChoices = listOf(0, 1, 2, 5, 6, 7, 8, 9, 12, 18, 20, 21, 22, 23)
-                        SettingRow(label = "Quiet hours window") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Quiet hours window",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
                                     PillDropdownButton(
-                                        text = "%02d:00".format(settings.quietHoursStartHour),
+                                        text = "From %02d:00".format(settings.quietHoursStartHour),
                                         onClick = { quietStartMenuOpen = true },
                                         testTag = "settings_quiet_start_dropdown",
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                     DropdownMenu(expanded = quietStartMenuOpen, onDismissRequest = { quietStartMenuOpen = false }) {
                                         hourChoices.forEach { hr ->
@@ -531,11 +534,12 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                Box {
+                                Box(modifier = Modifier.weight(1f)) {
                                     PillDropdownButton(
-                                        text = "%02d:00".format(settings.quietHoursEndHour),
+                                        text = "To %02d:00".format(settings.quietHoursEndHour),
                                         onClick = { quietEndMenuOpen = true },
                                         testTag = "settings_quiet_end_dropdown",
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                     DropdownMenu(expanded = quietEndMenuOpen, onDismissRequest = { quietEndMenuOpen = false }) {
                                         hourChoices.forEach { hr ->
@@ -604,16 +608,12 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsGranted) {
                         SettingRow(label = "Transfer notifications") {
                             PillValueButton(
-                                text = if (notificationsGranted) "Allowed" else "Allow",
+                                text = "Allow",
                                 onClick = {
-                                    if (!notificationsGranted) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        viewModel.showBanner("Transfer notifications are already enabled")
-                                    }
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 },
                                 testTag = "settings_notifications_button",
                             )
@@ -625,13 +625,19 @@ fun SettingsScreen(
             // Send group
             item(key = "send") {
                 SettingsGroupCard(title = "Send") {
+                    SettingRow(label = "Clear queue after send") {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.autoFinish,
+                            onCheckedChange = { viewModel.updateAutoFinish(it) },
+                        )
+                    }
                     SettingRow(label = "Share via link: Auto accept") {
                         ReferenceCapsuleSwitch(
                             checked = settings.shareViaLinkAutoAccept,
                             onCheckedChange = { viewModel.updateLinkAutoAccept(it) },
                         )
                     }
-                    SettingRow(label = "Create checksums when sending files") {
+                    SettingRow(label = "Create checksums when sending") {
                         ReferenceCapsuleSwitch(
                             checked = settings.createChecksums,
                             onCheckedChange = { viewModel.updateCreateChecksums(it) },
@@ -684,20 +690,26 @@ fun SettingsScreen(
                             testTag = "settings_watch_target_pick",
                         )
                     }
+                    if (settings.watchFolderUri.isNotBlank() || settings.watchFolderTargetIp.isNotBlank()) {
+                        SettingRow(label = "Clear watch-folder") {
+                            PillValueButton(
+                                text = "Clear",
+                                onClick = { viewModel.clearWatchFolder() },
+                                testTag = "settings_watch_folder_clear",
+                            )
+                        }
+                    }
                 }
             }
 
             // Network group
             item(key = "network") {
                 SettingsGroupCard(title = "Network") {
-                    if (com.example.core.network.LocalNetworkAccess.isRequiredOnThisOs()) {
+                    if (com.example.core.network.LocalNetworkAccess.isRequiredOnThisOs() && !hasLocalNetworkPermission) {
                         SettingRow(label = "Local Wi-Fi access") {
                             PillValueButton(
-                                text = if (hasLocalNetworkPermission) "Allowed" else "Allow",
-                                onClick = {
-                                    if (!hasLocalNetworkPermission) onRequestLocalNetwork()
-                                    else viewModel.showBanner("Local Wi-Fi access is already allowed")
-                                },
+                                text = "Allow",
+                                onClick = onRequestLocalNetwork,
                                 testTag = "settings_local_network_button",
                             )
                         }
@@ -821,48 +833,36 @@ fun SettingsScreen(
             // Other group
             item(key = "other") {
                 SettingsGroupCard(title = "Other") {
-                    SettingRow(label = "Transfer Analytics") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenStats,
-                            testTag = "settings_open_stats_button",
-                        )
-                    }
-                    SettingRow(label = "Device Radar") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenRadar,
-                            testTag = "settings_open_radar_button",
-                        )
-                    }
-                    SettingRow(label = "LAN Speed Test") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenSpeedTest,
-                            testTag = "settings_open_speedtest_button",
-                        )
-                    }
-                    SettingRow(label = "NFC Tap-to-Send") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenNfcSend,
-                            testTag = "settings_open_nfc_send_button",
-                        )
-                    }
-                    SettingRow(label = "Storage & Backup") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenStorageBackup,
-                            testTag = "settings_open_storage_backup_button",
-                        )
-                    }
-                    SettingRow(label = "Encrypted Vault") {
-                        PillValueButton(
-                            text = "Open",
-                            onClick = onOpenVault,
-                            testTag = "settings_open_vault_button",
-                        )
-                    }
+                    NavigationSettingRow(
+                        label = "Storage & Backup",
+                        onClick = onOpenStorageBackup,
+                        testTag = "settings_open_storage_backup_button",
+                    )
+                    NavigationSettingRow(
+                        label = "Encrypted Vault",
+                        onClick = onOpenVault,
+                        testTag = "settings_open_vault_button",
+                    )
+                    NavigationSettingRow(
+                        label = "Transfer Analytics",
+                        onClick = onOpenStats,
+                        testTag = "settings_open_stats_button",
+                    )
+                    NavigationSettingRow(
+                        label = "LAN Speed Test",
+                        onClick = onOpenSpeedTest,
+                        testTag = "settings_open_speedtest_button",
+                    )
+                    NavigationSettingRow(
+                        label = "Device Radar",
+                        onClick = onOpenRadar,
+                        testTag = "settings_open_radar_button",
+                    )
+                    NavigationSettingRow(
+                        label = "NFC Tap-to-Send",
+                        onClick = onOpenNfcSend,
+                        testTag = "settings_open_nfc_send_button",
+                    )
                     SettingRow(label = "App Lock (on launch)") {
                         ReferenceCapsuleSwitch(
                             checked = settings.appLockEnabled && settings.appLockPinHash.isNotBlank(),
@@ -922,19 +922,19 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingRow(label = "About kiraDrop") {
-                        PillValueButton(text = "Open", onClick = { showAboutDialog = true })
-                    }
-                    SettingRow(label = "Welcome & Onboarding") {
-                        PillValueButton(
-                            text = "Replay",
-                            onClick = { viewModel.setOnboardingCompleted(false) },
-                            testTag = "settings_replay_onboarding",
-                        )
-                    }
-                    SettingRow(label = "Privacy Policy") {
-                        PillValueButton(text = "Open", onClick = { showPrivacyDialog = true })
-                    }
+                    NavigationSettingRow(
+                        label = "About kiraDrop",
+                        onClick = { showAboutDialog = true },
+                    )
+                    NavigationSettingRow(
+                        label = "Welcome & Onboarding",
+                        onClick = { viewModel.setOnboardingCompleted(false) },
+                        testTag = "settings_replay_onboarding",
+                    )
+                    NavigationSettingRow(
+                        label = "Privacy Policy",
+                        onClick = { showPrivacyDialog = true },
+                    )
                 }
             }
 
@@ -1324,14 +1324,48 @@ private fun PillValueButton(
 }
 
 @Composable
+private fun NavigationSettingRow(
+    label: String,
+    onClick: () -> Unit,
+    testTag: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun PillDropdownButton(
     text: String,
     onClick: () -> Unit,
     testTag: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
-            .width(116.dp)
+        modifier = modifier
+            .widthIn(min = 108.dp, max = 168.dp)
             .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
@@ -1345,13 +1379,13 @@ private fun PillDropdownButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Spacer(Modifier.width(4.dp))
             Text(
                 text = text,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp),
             )
             Icon(
                 imageVector = Icons.Rounded.ArrowDropDown,

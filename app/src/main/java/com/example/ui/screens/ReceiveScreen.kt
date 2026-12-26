@@ -426,7 +426,7 @@ fun ReceiveScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     InfoRow("Alias", "${settings.deviceAlias} (${settings.shortTag})")
-                    InfoRow("Address", "http://$localIp:$activePort")
+                    InfoRow("Address", "${if (settings.useHttps) "https" else "http"}://$localIp:$activePort")
                     InfoRow("Multicast", settings.multicastAddress)
                     InfoRow("Platform", settings.deviceType.displayLabel)
                     InfoRow("Status", if (isServerRunning) "Listening" else "Stopped")

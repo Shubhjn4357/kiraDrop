@@ -159,7 +159,11 @@ fun SpeedTestScreen(
                                         color = MaterialTheme.colorScheme.onPrimary,
                                     )
                                     Spacer(Modifier.width(10.dp))
-                                    Text(stageLabel.ifBlank { "Testing…" })
+                                    Text(
+                                        text = stageLabel.ifBlank { "Testing…" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 } else {
                                     Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
@@ -207,17 +211,21 @@ fun SpeedTestScreen(
                                     )
                                 }
                             }
+                            val barScale = maxOf(
+                                25f * 1024f * 1024f,
+                                maxOf(latest.uploadBytesPerSec, latest.downloadBytesPerSec).toFloat() * 1.15f,
+                            )
                             SpeedMeterRow(
                                 icon = Icons.Rounded.ArrowUpward,
                                 label = "Upload",
                                 speedText = formatSpeed(latest.uploadBytesPerSec),
-                                progress = (latest.uploadBytesPerSec / (80f * 1024f * 1024f)).coerceIn(0.04f, 1f),
+                                progress = (latest.uploadBytesPerSec / barScale).coerceIn(0.04f, 1f),
                             )
                             SpeedMeterRow(
                                 icon = Icons.Rounded.ArrowDownward,
                                 label = "Download",
                                 speedText = formatSpeed(latest.downloadBytesPerSec),
-                                progress = (latest.downloadBytesPerSec / (80f * 1024f * 1024f)).coerceIn(0.04f, 1f),
+                                progress = (latest.downloadBytesPerSec / barScale).coerceIn(0.04f, 1f),
                             )
                         }
                     }

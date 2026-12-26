@@ -22,7 +22,6 @@ enum class AccentPalette(val label: String) {
 enum class SendMode(val label: String) {
     SINGLE("Single recipient"),
     MULTIPLE("Multiple recipients"),
-    VIA_LINK("Send via link"),
 }
 
 enum class AppLanguage(val code: String, val label: String) {
@@ -178,7 +177,7 @@ data class MeshChatMessage(
 )
 
 data class FluxSettings(
-    val deviceAlias: String = "Pulse Node",
+    val deviceAlias: String = "kiraDrop",
     val deviceType: DevicePlatform = DevicePlatform.MOBILE,
     val port: Int = 53317,
     val multicastAddress: String = "224.0.0.167",

@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -238,12 +239,12 @@ fun MeshChatScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            if (pendingMicAction == "dictate") {
-                viewModel.startDictation { spoken ->
+            when (pendingMicAction) {
+                "dictate" -> viewModel.startDictation { spoken ->
                     draft = if (draft.isBlank()) spoken else "$draft $spoken"
                 }
-            } else {
-                viewModel.startVoiceNoteRecording()
+                "ptt_perm_only" -> viewModel.showBanner("Mic ready — hold the PTT button to talk")
+                else -> viewModel.startVoiceNoteRecording()
             }
         } else {
             viewModel.showBanner("Microphone permission required for voice features")
@@ -414,36 +415,6 @@ fun MeshChatScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (selectedPeer != null) {
-                        val selectedPref = peerPreferences[selectedPeer.fingerprint]
-                        IconButton(
-                            onClick = { soundTargetPeer = selectedPeer },
-                            modifier = Modifier.testTag("mesh_peer_sound_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (selectedPref?.isMuted == true) {
-                                    Icons.Rounded.NotificationsOff
-                                } else {
-                                    Icons.Rounded.NotificationsActive
-                                },
-                                contentDescription = "Peer mute and custom chime",
-                                tint = if (selectedPref?.isMuted == true || !selectedPref?.chimeName.isNullOrBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                    if (selectedPeer != null && selectedPeer.meshPublicKey.isNotBlank()) {
-                        IconButton(onClick = { safetyTargetPeer = selectedPeer }, modifier = Modifier.testTag("mesh_safety_number_button")) {
-                            Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
-                                contentDescription = "Verify E2E safety number",
-                                tint = if (selectedPeerVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = { showCreatePollDialog = true },
                         modifier = Modifier.testTag("mesh_create_poll_button"),
@@ -467,21 +438,57 @@ fun MeshChatScreen(
                             tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { showTopology = !showTopology }, modifier = Modifier.testTag("mesh_topology_toggle")) {
-                        Icon(
-                            imageVector = Icons.Rounded.Radar,
-                            contentDescription = "Toggle mesh topology map",
-                            tint = if (showTopology) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (messages.isNotEmpty()) {
-                        Box {
-                            IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.testTag("mesh_export_button")) {
-                                Icon(Icons.Rounded.Download, contentDescription = "Export chat transcript")
+                    Box {
+                        IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.testTag("mesh_more_menu_button")) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More chat options")
+                        }
+                        DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            if (selectedPeer != null) {
+                                val selectedPref = peerPreferences[selectedPeer.fingerprint]
+                                DropdownMenuItem(
+                                    text = { Text(if (selectedPref?.isMuted == true) "Peer alerts (Muted)" else "Peer alerts & chime") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (selectedPref?.isMuted == true) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        soundTargetPeer = selectedPeer
+                                    },
+                                )
                             }
-                            DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            if (selectedPeer != null && selectedPeer.meshPublicKey.isNotBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(if (selectedPeerVerified) "Safety number (Verified)" else "Verify safety number") },
+                                    leadingIcon = { Icon(Icons.Rounded.VerifiedUser, contentDescription = null) },
+                                    onClick = {
+                                        exportMenuOpen = false
+                                        safetyTargetPeer = selectedPeer
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (showTopology) "Hide topology map" else "Show topology map") },
+                                leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null) },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    showTopology = !showTopology
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Rescan devices") },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    viewModel.refreshNetwork()
+                                },
+                            )
+                            if (messages.isNotEmpty()) {
                                 DropdownMenuItem(
                                     text = { Text("Export as Text (.txt)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                     onClick = {
                                         exportMenuOpen = false
                                         exportTxtLauncher.launch("kiradrop_mesh_chat.txt")
@@ -489,6 +496,7 @@ fun MeshChatScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Export as JSON (.json)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                     onClick = {
                                         exportMenuOpen = false
                                         exportJsonLauncher.launch("kiradrop_mesh_chat.json")
@@ -496,16 +504,13 @@ fun MeshChatScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Clear all messages") },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
                                     onClick = {
                                         exportMenuOpen = false
                                         viewModel.clearMeshChat()
                                     },
                                 )
                             }
-                        }
-                    } else {
-                        IconButton(onClick = { viewModel.refreshNetwork() }, modifier = Modifier.testTag("mesh_rescan_button")) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.cd_scan_devices))
                         }
                     }
                 }
@@ -1085,10 +1090,11 @@ fun MeshChatScreen(
                                                 Manifest.permission.RECORD_AUDIO,
                                             ) == PackageManager.PERMISSION_GRANTED
                                             if (!granted) {
-                                                pendingMicAction = "voice"
+                                                pendingMicAction = "ptt_perm_only"
                                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                                 return@detectTapGestures
                                             }
+                                            if (isRecordingVoice) return@detectTapGestures
                                             pttPressed = true
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             viewModel.startVoiceNoteRecording()

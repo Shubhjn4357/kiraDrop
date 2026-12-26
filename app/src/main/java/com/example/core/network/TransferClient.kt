@@ -73,6 +73,16 @@ class TransferClient(private val context: Context) {
     ): SendOutcome = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext SendOutcome.Failed("No files selected.")
 
+        val preparedItems = if (settings.createChecksums) {
+            items.map { item ->
+                if (!item.sha256.isNullOrBlank()) item
+                else {
+                    val computed = computeItemSha256(item)
+                    if (computed != null) item.copy(sha256 = computed) else item
+                }
+            }
+        } else items
+
         val prepareJson = LocalSendJsonCodec.buildPrepareUploadJson(
             infoAlias = settings.deviceAlias,
             infoModel = "${Build.MANUFACTURER} ${Build.MODEL}",
@@ -80,7 +90,7 @@ class TransferClient(private val context: Context) {
             infoFingerprint = selfFingerprint,
             infoPort = settings.port,
             infoProtocol = if (settings.useHttps) "https" else "http",
-            items = items,
+            items = preparedItems,
         )
         val pinParam = if (!pin.isNullOrBlank()) "?pin=${URLEncoder.encode(pin.trim(), "UTF-8")}" else ""
         val prepareUrl = "${peer.baseUrl}${FluxProtocol.PATH_PREPARE_UPLOAD}$pinParam"
@@ -370,6 +380,26 @@ class TransferClient(private val context: Context) {
         )
         return true
     }
+
+    private fun computeItemSha256(item: QueuedItem): String? = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        if (item.kind == QueuedItemKind.TEXT) {
+            val bytes = (item.textPayload ?: "").toByteArray(Charsets.UTF_8)
+            md.update(bytes)
+        } else {
+            val uri = item.uriString?.let(Uri::parse) ?: return@runCatching null
+            val stream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+            stream.use { ins ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val read = ins.read(buf)
+                    if (read <= 0) break
+                    md.update(buf, 0, read)
+                }
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
 
     private fun throttleForBandwidthCap(bytesSent: Long, startMs: Long, capMbps: Int) {
         if (capMbps <= 0 || bytesSent <= 0L) return

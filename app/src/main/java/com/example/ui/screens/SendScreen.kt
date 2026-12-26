@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.PushPin
@@ -60,6 +63,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -324,11 +329,12 @@ fun SendScreen(
                 }
                 item(key = "queue_tools_row") {
                     val hasImages = remember(queuedItems) { queuedItems.any { it.mimeType.startsWith("image/") && it.uriString != null } }
-                    val canSplit = remember(queuedItems, settings.splitChunkMb) {
+                    val effectiveSplitBytes = (settings.splitChunkMb.takeIf { it > 0 } ?: 25) * 1024L * 1024L
+                    val canSplit = remember(queuedItems, effectiveSplitBytes) {
                         queuedItems.any {
                             it.kind == QueuedItemKind.FILE &&
                                 it.uriString != null &&
-                                (it.sizeBytes > 10L * 1024L * 1024L || settings.splitChunkMb > 0)
+                                it.sizeBytes > effectiveSplitBytes
                         }
                     }
                     LazyRow(
@@ -557,8 +563,9 @@ fun SendScreen(
                 }
             }
 
-            // Nearby Devices Header Row with 4 icons matching reference screenshot
+            // Nearby Devices Header Row (compact to avoid crushing title on 360.dp phones)
             item(key = "nearby_header") {
+                var headerMenuOpen by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -566,16 +573,12 @@ fun SendScreen(
                     Text(
                         text = "Nearby devices",
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { viewModel.refreshNetwork() }, modifier = Modifier.testTag("rescan_devices_button")) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.cd_scan_devices))
-                    }
-                    IconButton(onClick = onOpenRadar, modifier = Modifier.testTag("send_open_radar_button")) {
-                        Icon(Icons.Rounded.Radar, contentDescription = "Open device radar view")
-                    }
-                    IconButton(onClick = onOpenNfcSend, modifier = Modifier.testTag("send_open_nfc_button")) {
-                        Icon(Icons.Rounded.Nfc, contentDescription = "NFC tap-to-send")
                     }
                     IconButton(onClick = { showQrScanner = true }, modifier = Modifier.testTag("send_scan_qr_button")) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan pairing QR code")
@@ -583,11 +586,44 @@ fun SendScreen(
                     IconButton(onClick = { showManualDialog = true }, modifier = Modifier.testTag("add_manual_peer_button")) {
                         Icon(Icons.Rounded.MyLocation, contentDescription = stringResource(R.string.cd_add_manual))
                     }
-                    IconButton(onClick = { showFavouritesDialog = true }, modifier = Modifier.testTag("favourites_button")) {
-                        Icon(Icons.Rounded.Favorite, contentDescription = stringResource(R.string.cd_favourites))
-                    }
-                    IconButton(onClick = { showModeDialog = true }, modifier = Modifier.testTag("send_mode_button")) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.cd_send_mode))
+                    Box {
+                        IconButton(onClick = { headerMenuOpen = true }, modifier = Modifier.testTag("send_more_menu_button")) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More nearby options")
+                        }
+                        DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Device Radar") },
+                                leadingIcon = { Icon(Icons.Rounded.Radar, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    onOpenRadar()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("NFC Tap-to-Send") },
+                                leadingIcon = { Icon(Icons.Rounded.Nfc, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    onOpenNfcSend()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Favourites") },
+                                leadingIcon = { Icon(Icons.Rounded.Favorite, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    showFavouritesDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Send mode") },
+                                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    showModeDialog = true
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1362,6 +1398,7 @@ private fun SelectionGridTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReferencePeerCard(
     peer: PeerDevice,
@@ -1373,6 +1410,7 @@ private fun ReferencePeerCard(
     onEditLabel: () -> Unit,
     onToggleFavourite: () -> Unit,
 ) {
+    var peerMenuOpen by remember(peer.id) { mutableStateOf(false) }
     val icon = when (peer.deviceType) {
         DevicePlatform.DESKTOP -> Icons.Outlined.Computer
         DevicePlatform.TABLET -> Icons.Outlined.TabletAndroid
@@ -1403,7 +1441,7 @@ private fun ReferencePeerCard(
             .testTag("send_to_peer_button"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1413,7 +1451,7 @@ private fun ReferencePeerCard(
                     onCheckedChange = { onClick() },
                 )
             }
-            Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(32.dp))
+            Icon(icon, contentDescription = peer.deviceType.displayLabel, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(30.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1429,7 +1467,10 @@ private fun ReferencePeerCard(
                     }
                     Text(displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Text(peer.shortTag, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
@@ -1453,26 +1494,39 @@ private fun ReferencePeerCard(
                     }
                 }
             }
-            IconButton(onClick = onEditLabel, modifier = Modifier.testTag("edit_peer_label_button")) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Pin or rename device",
-                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onPushClipboard, modifier = Modifier.testTag("push_clipboard_button")) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentPaste,
-                    contentDescription = "Push clipboard",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onToggleFavourite) {
+            IconButton(onClick = onToggleFavourite, modifier = Modifier.testTag("toggle_peer_favourite_button")) {
                 Icon(
                     imageVector = if (peer.isTrusted) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favourite",
                     tint = if (peer.isTrusted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Box {
+                IconButton(onClick = { peerMenuOpen = true }, modifier = Modifier.testTag("peer_more_menu_button")) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "More device options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = peerMenuOpen, onDismissRequest = { peerMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Pin, rename & rules") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            peerMenuOpen = false
+                            onEditLabel()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Push clipboard") },
+                        leadingIcon = { Icon(Icons.Rounded.ContentPaste, contentDescription = null) },
+                        onClick = {
+                            peerMenuOpen = false
+                            onPushClipboard()
+                        },
+                    )
+                }
             }
         }
     }

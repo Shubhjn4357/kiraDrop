@@ -1,18 +1,15 @@
-name: Build Other Platforms (Linux, Windows, macOS, Web PWA)
+name: Build & Publish Other Platforms (Linux, Windows, macOS, Web PWA)
 
 on:
   push:
     branches:
       - main
-    paths:
-      - "cross-platform/**"
-      - ".github/workflows/build-other-platforms.yml"
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional GitHub Release tag to attach cross-platform bundles"
+        description: "Optional GitHub Release tag to publish cross-platform bundles"
         required: false
         default: ""
 
@@ -30,15 +27,12 @@ jobs:
           - os: ubuntu-latest
             label: Linux-x64
             pkg_type: app-image
-            archive_ext: tar.gz
           - os: windows-latest
             label: Windows-x64
             pkg_type: app-image
-            archive_ext: zip
           - os: macos-latest
             label: macOS-arm64
             pkg_type: app-image
-            archive_ext: tar.gz
 
     steps:
       - name: Checkout repository
@@ -82,7 +76,7 @@ jobs:
         run: |
           JAR_FILE=$(ls cross-platform/build/libs/kiradrop-desktop-*-all.jar | head -n 1)
           JAR_NAME=$(basename "$JAR_FILE")
-          mkdir -p dist-in dist-out
+          mkdir -p dist-in dist-out release-assets
           cp "$JAR_FILE" "dist-in/$JAR_NAME"
           jpackage \
             --type "${{ matrix.pkg_type }}" \
@@ -92,11 +86,17 @@ jobs:
             --main-class "com.emptysol.kiradrop.desktop.MainKt" \
             --dest dist-out \
             --app-version "2.0.0" || true
-          mkdir -p release-assets
           if [ -d "dist-out/kiraDrop" ] || [ -d "dist-out/kiraDrop.app" ]; then
-            tar -czf "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.tar.gz" -C dist-out .
+            OUT_NAME="kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.tar.gz"
+            tar -czf "release-assets/${OUT_NAME}" -C dist-out .
           else
-            cp "$JAR_FILE" "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+            OUT_NAME="kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+            cp "$JAR_FILE" "release-assets/${OUT_NAME}"
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd release-assets && sha256sum "${OUT_NAME}" > "kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256")
+          else
+            (cd release-assets && shasum -a 256 "${OUT_NAME}" > "kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256")
           fi
 
       - name: Package native runtime bundle with jpackage (Windows)
@@ -115,24 +115,21 @@ jobs:
             --dest dist-out `
             --app-version "2.0.0"
           if (Test-Path dist-out/kiraDrop) {
-            Compress-Archive -Path dist-out/kiraDrop -DestinationPath "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.zip" -Force
+            $outFile = "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.zip"
+            Compress-Archive -Path dist-out/kiraDrop -DestinationPath $outFile -Force
           } else {
-            Copy-Item $jar.FullName "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+            $outFile = "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
+            Copy-Item $jar.FullName $outFile
           }
+          $hash = (Get-FileHash -Algorithm SHA256 $outFile).Hash.ToLower()
+          "$hash  $(Split-Path $outFile -Leaf)" | Out-File -Encoding ascii "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256"
 
       - name: Upload platform artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}
+          name: kiradrop-asset-${{ matrix.label }}
           path: release-assets/*
           retention-days: 30
-
-      - name: Attach artifact to GitHub Release (on tags / manual dispatch)
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          files: release-assets/*
 
   build-web-pwa:
     name: Package Web Drop PWA
@@ -153,11 +150,64 @@ jobs:
               TAG="v2.0.${GITHUB_RUN_NUMBER}"
             fi
           fi
-          tar -czf "release-assets/kiradrop-web-pwa-${TAG}.tar.gz" -C cross-platform/web-pwa .
+          OUT_NAME="kiradrop-web-pwa-${TAG}.tar.gz"
+          tar -czf "release-assets/${OUT_NAME}" -C cross-platform/web-pwa .
+          (cd release-assets && sha256sum "${OUT_NAME}" > "kiradrop-web-pwa-${TAG}.sha256")
 
       - name: Upload Web PWA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kiradrop-web-pwa
+          name: kiradrop-asset-Web-PWA
           path: release-assets/*
           retention-days: 30
+
+  publish-release:
+    name: Publish Cross-Platform Bundles to GitHub Releases
+    needs: [build-desktop, build-web-pwa]
+    if: always() && (needs.build-desktop.result == 'success' || needs.build-web-pwa.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine release tag
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v2.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kiradrop-asset-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: List assets to publish
+        shell: bash
+        run: ls -lh release-assets/
+
+      - name: Publish cross-platform bundles to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: kiraDrop ${{ steps.ver.outputs.tag }} (Desktop & Web PWA)
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          body: |
+            ## kiraDrop Cross-Platform Release
+
+            Includes all successfully built desktop and Web Drop PWA bundles with SHA-256 checksums:
+            - **Linux (x64)** — portable runtime archive / JAR
+            - **Windows (x64)** — portable runtime zip / JAR
+            - **macOS (arm64)** — portable app bundle / JAR
+            - **Web Drop PWA** — static offline-capable web client
+
+            All apps remain 100% offline local-LAN compatible with kiraDrop Android.
+          files: release-assets/*

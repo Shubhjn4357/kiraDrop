@@ -698,7 +698,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     fingerprint = fingerprint,
                                     queuedItems = queuedItems,
                                     onBack = { navController.popBackStack() },
-                                    onTagRead = { link -> fluxViewModel.handlePairingLink(link) },
+                                    onTagRead = { link -> fluxViewModel.handlePairingLink(link, autoSendQueue = queuedItems.isNotEmpty()) },
                                     onShowMessage = { msg -> fluxViewModel.showBanner(msg) },
                                 )
                             }

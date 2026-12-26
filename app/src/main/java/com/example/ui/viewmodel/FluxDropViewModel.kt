@@ -70,6 +70,7 @@ import com.example.data.TransferRecordEntity
 import com.example.data.TrustedPeerEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -619,9 +620,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         showBanner("Broadcasting to ${targets.size} device(s) in parallel…")
         val throttle = Semaphore(3) // adaptive concurrency cap so slow links don't stall fast ones
         viewModelScope.launch {
-            var okCount = 0
-            targets.forEach { peer ->
-                launch {
+            val jobs = targets.map { peer ->
+                async {
                     throttle.withPermit {
                         val outcome = transferClient.sendItems(
                             peer = peer,
@@ -637,11 +637,19 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                                 }
                             },
                         )
-                        if (outcome is SendOutcome.Success) okCount++
+                        outcome is SendOutcome.Success
                     }
                 }
             }
+            val okCount = jobs.count { it.await() }
+            if (okCount > 0 && settings.value.autoFinish) {
+                _queuedItems.value = emptyList()
+            }
             _selectedSwarmIds.value = emptySet()
+            if (okCount > 0) {
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Broadcast completed to $okCount/${targets.size} device(s)")
+            }
         }
     }
 
@@ -1299,8 +1307,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Pairing Deep Link / Pasted Code
-    fun handlePairingLink(raw: String) {
+    // Pairing Deep Link / Pasted Code / NFC Tap-to-Send
+    fun handlePairingLink(raw: String, autoSendQueue: Boolean = false) {
         val parsed = PairingLinkParser.parse(raw, settings.value.port)
         if (parsed == null) {
             feedback.play(FeedbackCue.ERROR)
@@ -1313,7 +1321,12 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             _isAddingManualPeer.value = false
             result.onSuccess { peer ->
                 feedback.play(FeedbackCue.DISCOVER)
-                showBanner("Paired with ${peer.alias} (${peer.ip})")
+                if (autoSendQueue && _queuedItems.value.isNotEmpty()) {
+                    showBanner("Paired with ${peer.alias} — sending ${_queuedItems.value.size} item(s)…")
+                    sendToPeer(peer)
+                } else {
+                    showBanner("Paired with ${peer.alias} (${peer.ip})")
+                }
             }.onFailure {
                 feedback.play(FeedbackCue.ERROR)
                 showBanner("Could not reach ${parsed.host}:${parsed.port}")
@@ -2126,6 +2139,19 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     fun setWatchFolderEnabled(enabled: Boolean) = viewModelScope.launch {
         settingsRepo.setWatchFolderEnabled(enabled)
         showBanner(if (enabled) "Watch-folder auto-sync enabled" else "Watch-folder auto-sync paused")
+    }
+
+    fun clearWatchFolder() = viewModelScope.launch {
+        settingsRepo.updateWatchFolder(
+            uri = "",
+            label = "",
+            enabled = false,
+            targetFp = "",
+            targetAlias = "",
+            targetIp = "",
+            targetPort = settings.value.port,
+        )
+        showBanner("Watch-folder cleared")
     }
 
     fun updateWalkieAutoPlay(enabled: Boolean) = viewModelScope.launch {

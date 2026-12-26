@@ -637,7 +637,9 @@ class FluxDropServer(
             isTrustedAutoAccept(trustedFp) ||
                 (s.quickSaveFavourites && isTrustedPeer(trustedFp))
             )
-        val accepted: Boolean = if (perDeviceOverride ?: (s.quickSave || autoAcceptByPeer)) {
+        val isWebSender = request.senderPlatform == DevicePlatform.WEB
+        val autoAcceptByWeb = isWebSender && s.shareViaLinkAutoAccept
+        val accepted: Boolean = if (perDeviceOverride ?: (s.quickSave || autoAcceptByPeer || autoAcceptByWeb)) {
             true
         } else {
             val deferred = CompletableDeferred<Boolean>()
@@ -744,6 +746,26 @@ class FluxDropServer(
             }
         }
 
+        val autoSubfolder = when (currentSettings.autoSortMode) {
+            com.example.core.model.AutoSortMode.OFF -> ""
+            com.example.core.model.AutoSortMode.BY_SENDER -> {
+                session.request.senderAlias.replace(Regex("[^A-Za-z0-9._-]"), "_").take(24).ifBlank { "Peer" }
+            }
+            com.example.core.model.AutoSortMode.BY_TYPE -> {
+                val mime = meta.mimeType.lowercase()
+                val ext = meta.fileName.substringAfterLast('.', "").lowercase()
+                when {
+                    mime.startsWith("image/") -> "Photos"
+                    mime.startsWith("video/") -> "Videos"
+                    mime.startsWith("audio/") -> "Audio"
+                    ext == "apk" -> "Apps"
+                    ext in setOf("zip", "rar", "7z", "tar", "gz") -> "Archives"
+                    mime.contains("pdf") || mime.startsWith("text/") || ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "md") -> "Documents"
+                    else -> "Other"
+                }
+            }
+        }
+
         if (isChunked) {
             runCatching {
                 val res = FileUtils.saveResumableChunk(
@@ -756,6 +778,8 @@ class FluxDropServer(
                     chunkLength = contentLength,
                     totalSize = totalSize,
                     customTreeUri = currentSettings.customDestinationUri,
+                    subfolder = autoSubfolder,
+                    saveMediaToGallery = currentSettings.saveMediaToGallery,
                 ) { totalWritten ->
                     val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
                     current = current.copy(
@@ -767,7 +791,9 @@ class FluxDropServer(
                 }
                 val saved = res.finalized
                 if (saved != null) {
-                    val checksumMatch = meta.sha256.isNullOrBlank() || meta.sha256.equals(saved.sha256, ignoreCase = true)
+                    val checksumMatch = !currentSettings.verifyChecksums ||
+                        meta.sha256.isNullOrBlank() ||
+                        meta.sha256.equals(saved.sha256, ignoreCase = true)
                     val existingUri = if (checksumMatch && duplicateAction != DuplicateFileAction.KEEP_BOTH) {
                         onFindDuplicateUri(saved.sha256)
                     } else null
@@ -801,33 +827,15 @@ class FluxDropServer(
         }
 
         runCatching {
-            val autoSubfolder = when (currentSettings.autoSortMode) {
-                com.example.core.model.AutoSortMode.OFF -> ""
-                com.example.core.model.AutoSortMode.BY_SENDER -> {
-                    session.request.senderAlias.replace(Regex("[^A-Za-z0-9._-]"), "_").take(24).ifBlank { "Peer" }
-                }
-                com.example.core.model.AutoSortMode.BY_TYPE -> {
-                    val mime = meta.mimeType.lowercase()
-                    val ext = meta.fileName.substringAfterLast('.', "").lowercase()
-                    when {
-                        mime.startsWith("image/") -> "Photos"
-                        mime.startsWith("video/") -> "Videos"
-                        mime.startsWith("audio/") -> "Audio"
-                        ext == "apk" -> "Apps"
-                        ext in setOf("zip", "rar", "7z", "tar", "gz") -> "Archives"
-                        mime.contains("pdf") || mime.startsWith("text/") || ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "md") -> "Documents"
-                        else -> "Other"
-                    }
-                }
-            }
             val saved = FileUtils.saveIncomingStream(
                 context = context,
                 fileName = meta.fileName,
                 mimeType = meta.mimeType,
                 inputStream = input,
                 expectedBytes = if (contentLength > 0) contentLength else meta.size,
-                subfolder = autoSubfolder,
                 customTreeUri = currentSettings.customDestinationUri,
+                subfolder = autoSubfolder,
+                saveMediaToGallery = currentSettings.saveMediaToGallery,
             ) { written ->
                 val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(100L)) / 1000.0
                 current = current.copy(
@@ -836,7 +844,9 @@ class FluxDropServer(
                 )
                 onTransferUpdate(current)
             }
-            val checksumMatch = meta.sha256.isNullOrBlank() || meta.sha256.equals(saved.sha256, ignoreCase = true)
+            val checksumMatch = !currentSettings.verifyChecksums ||
+                meta.sha256.isNullOrBlank() ||
+                meta.sha256.equals(saved.sha256, ignoreCase = true)
             val existingUri = if (checksumMatch && duplicateAction != DuplicateFileAction.KEEP_BOTH) {
                 onFindDuplicateUri(saved.sha256)
             } else null

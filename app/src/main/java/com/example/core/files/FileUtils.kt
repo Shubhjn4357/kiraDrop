@@ -105,6 +105,7 @@ object FileUtils {
         expectedBytes: Long,
         customTreeUri: String = "",
         subfolder: String? = null,
+        saveMediaToGallery: Boolean = true,
         onProgress: (Long) -> Unit,
     ): SavedFileResult {
         val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "kiradrop_${System.currentTimeMillis()}" }
@@ -137,15 +138,20 @@ object FileUtils {
             onProgress(total)
         }
 
-        // Try user-chosen persistable SAF folder first
+        // Try user-chosen persistable SAF folder first (creating/reusing auto-sort subfolder when set)
         if (customTreeUri.isNotBlank()) {
             val safSaved = runCatching {
                 val tree = Uri.parse(customTreeUri)
-                val parentId = android.provider.DocumentsContract.getTreeDocumentId(tree)
-                val parentDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
+                val rootDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+                val targetDoc = if (resolvedSubfolder.isNotEmpty()) {
+                    findOrCreateSafSubfolder(context, tree, rootId, rootDoc, resolvedSubfolder) ?: rootDoc
+                } else {
+                    rootDoc
+                }
                 val docUri = android.provider.DocumentsContract.createDocument(
                     context.contentResolver,
-                    parentDoc,
+                    targetDoc,
                     mimeType.ifBlank { "application/octet-stream" },
                     safeName,
                 ) ?: return@runCatching null
@@ -160,26 +166,54 @@ object FileUtils {
                 val shaHex = md.digest().joinToString("") { "%02x".format(it) }
                 return SavedFileResult(uriString = safSaved, sha256 = shaHex, bytesWritten = total)
             }
-            // Fall through to standard Downloads/kiraDrop if SAF permission expired or disk unavailable
+            // Fall through to standard MediaStore storage if SAF permission expired or disk unavailable
         }
 
         val savedUri: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val relPath = if (resolvedSubfolder.isNotEmpty()) "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop/$resolvedSubfolder"
-            else "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop"
+            val lowerMime = mimeType.lowercase()
+            val isImage = lowerMime.startsWith("image/")
+            val isVideo = lowerMime.startsWith("video/")
+            val collectionUri: Uri
+            val relPath: String
+            val pendingColumn: String
+            val nameColumn: String
+            val mimeColumn: String
+            if (saveMediaToGallery && isImage) {
+                collectionUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                relPath = if (resolvedSubfolder.isNotEmpty()) "${Environment.DIRECTORY_PICTURES}/kiraDrop/$resolvedSubfolder"
+                else "${Environment.DIRECTORY_PICTURES}/kiraDrop"
+                pendingColumn = MediaStore.Images.Media.IS_PENDING
+                nameColumn = MediaStore.Images.Media.DISPLAY_NAME
+                mimeColumn = MediaStore.Images.Media.MIME_TYPE
+            } else if (saveMediaToGallery && isVideo) {
+                collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                relPath = if (resolvedSubfolder.isNotEmpty()) "${Environment.DIRECTORY_MOVIES}/kiraDrop/$resolvedSubfolder"
+                else "${Environment.DIRECTORY_MOVIES}/kiraDrop"
+                pendingColumn = MediaStore.Video.Media.IS_PENDING
+                nameColumn = MediaStore.Video.Media.DISPLAY_NAME
+                mimeColumn = MediaStore.Video.Media.MIME_TYPE
+            } else {
+                collectionUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                relPath = if (resolvedSubfolder.isNotEmpty()) "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop/$resolvedSubfolder"
+                else "${Environment.DIRECTORY_DOWNLOADS}/kiraDrop"
+                pendingColumn = MediaStore.Downloads.IS_PENDING
+                nameColumn = MediaStore.Downloads.DISPLAY_NAME
+                mimeColumn = MediaStore.Downloads.MIME_TYPE
+            }
             val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                put(MediaStore.Downloads.RELATIVE_PATH, relPath)
-                put(MediaStore.Downloads.IS_PENDING, 1)
+                put(nameColumn, safeName)
+                put(mimeColumn, mimeType.ifBlank { "application/octet-stream" })
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(pendingColumn, 1)
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Could not create MediaStore download entry")
+            val uri = resolver.insert(collectionUri, values)
+                ?: throw IllegalStateException("Could not create MediaStore entry")
             try {
                 resolver.openOutputStream(uri)?.use { out -> copyWithProgress(out) }
                     ?: throw IllegalStateException("Could not open output stream")
                 values.clear()
-                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                values.put(pendingColumn, 0)
                 resolver.update(uri, values, null, null)
                 uri.toString()
             } catch (e: Exception) {
@@ -207,6 +241,44 @@ object FileUtils {
      * Stages a resumable byte-range chunk in cacheDir/partial_uploads and finalizes into Downloads/kiraDrop
      * once offset + written reaches totalSize.
      */
+    private fun findOrCreateSafSubfolder(
+        context: Context,
+        tree: Uri,
+        parentDocId: String,
+        parentDocUri: Uri,
+        subfolderName: String,
+    ): Uri? = runCatching {
+        val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId)
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+            ),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                val name = cursor.getString(1)
+                val mime = cursor.getString(2)
+                if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR &&
+                    name.equals(subfolderName, ignoreCase = true)
+                ) {
+                    return@runCatching android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                }
+            }
+        }
+        android.provider.DocumentsContract.createDocument(
+            context.contentResolver,
+            parentDocUri,
+            android.provider.DocumentsContract.Document.MIME_TYPE_DIR,
+            subfolderName,
+        )
+    }.getOrNull()
+
     fun saveResumableChunk(
         context: Context,
         chunkKey: String,
@@ -217,6 +289,8 @@ object FileUtils {
         chunkLength: Long,
         totalSize: Long,
         customTreeUri: String = "",
+        subfolder: String? = null,
+        saveMediaToGallery: Boolean = true,
         onProgress: (Long) -> Unit,
     ): ChunkResult {
         val stagingDir = File(context.cacheDir, "partial_uploads").apply { mkdirs() }
@@ -239,7 +313,16 @@ object FileUtils {
         val receivedSoFar = maxOf(partFile.length(), offset + written)
         return if (totalSize > 0L && receivedSoFar >= totalSize) {
             val saved = java.io.FileInputStream(partFile).use { fis ->
-                saveIncomingStream(context, fileName, mimeType, fis, totalSize, customTreeUri) { }
+                saveIncomingStream(
+                    context = context,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    inputStream = fis,
+                    expectedBytes = totalSize,
+                    customTreeUri = customTreeUri,
+                    subfolder = subfolder,
+                    saveMediaToGallery = saveMediaToGallery,
+                ) { }
             }
             partFile.delete()
             ChunkResult(totalReceived = totalSize, finalized = saved)

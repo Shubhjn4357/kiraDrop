@@ -80,8 +80,10 @@ fun SupportScreen(
     val context = LocalContext.current
 
     val defaultCurrency = remember {
-        val detectedCode = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrDefault("INR")
-        SUPPORT_CURRENCIES.firstOrNull { it.code == detectedCode } ?: SUPPORT_CURRENCIES.first()
+        val detectedCode = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrDefault("USD")
+        SUPPORT_CURRENCIES.firstOrNull { it.code == detectedCode }
+            ?: if (Locale.getDefault().country.equals("IN", ignoreCase = true)) SUPPORT_CURRENCIES.first()
+            else SUPPORT_CURRENCIES.firstOrNull { it.code == "USD" } ?: SUPPORT_CURRENCIES.first()
     }
     var selectedCurrency by remember { mutableStateOf(defaultCurrency) }
     var selectedAmount by remember { mutableStateOf(DONATION_AMOUNTS.first()) }
@@ -227,6 +229,7 @@ fun SupportScreen(
             Button(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SPONSOR_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    onShowMessage("Suggested tier: ${selectedCurrency.symbol}$selectedAmount — confirm on Buy Me a Coffee")
                     runCatching { context.startActivity(intent) }
                         .onFailure { onShowMessage("Open $SPONSOR_URL in your browser to donate") }
                 },
@@ -239,8 +242,9 @@ fun SupportScreen(
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Donate ${selectedCurrency.symbol}$selectedAmount",
+                    text = "Support on Buy Me a Coffee",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
                 )
             }
 
@@ -262,7 +266,7 @@ fun SupportScreen(
             }
 
             Text(
-                text = "Donations are handled externally on Buy Me a Coffee when online — kiraDrop contains zero ads, trackers, or in-app billing SDKs.",
+                text = "Selected tier (${selectedCurrency.symbol}$selectedAmount) is a quick reference — you pick the final amount securely on Buy Me a Coffee. kiraDrop has zero ads, trackers, or in-app billing SDKs.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

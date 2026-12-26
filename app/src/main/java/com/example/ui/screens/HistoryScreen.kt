@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
@@ -127,30 +128,54 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "topbar") {
+                var historyMenuOpen by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("history_back_button")) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                        }
-                        Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp))
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("history_back_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onOpenStats, modifier = Modifier.testTag("history_stats_button")) {
-                            Icon(Icons.Rounded.BarChart, contentDescription = "Transfer analytics")
+                    Text(
+                        text = "History",
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    )
+                    IconButton(onClick = onOpenStats, modifier = Modifier.testTag("history_stats_button")) {
+                        Icon(Icons.Rounded.BarChart, contentDescription = "Transfer analytics")
+                    }
+                    Box {
+                        IconButton(onClick = { historyMenuOpen = true }, modifier = Modifier.testTag("history_more_menu")) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More history options")
                         }
-                        IconButton(onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }, modifier = Modifier.testTag("import_history_button")) {
-                            Icon(Icons.Rounded.Download, contentDescription = "Import history JSON")
-                        }
-                        if (records.isNotEmpty()) {
-                            IconButton(onClick = { exportLauncher.launch("kiradrop_history.json") }, modifier = Modifier.testTag("export_history_button")) {
-                                Icon(Icons.Rounded.Upload, contentDescription = "Export history JSON")
-                            }
-                            TextButton(onClick = { viewModel.clearHistory() }, modifier = Modifier.testTag("clear_history_button")) {
-                                Text("Clear")
+                        DropdownMenu(expanded = historyMenuOpen, onDismissRequest = { historyMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Import JSON") },
+                                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                onClick = {
+                                    historyMenuOpen = false
+                                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                                },
+                            )
+                            if (records.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Export JSON") },
+                                    leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
+                                    onClick = {
+                                        historyMenuOpen = false
+                                        exportLauncher.launch("kiradrop_history.json")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear history") },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                                    onClick = {
+                                        historyMenuOpen = false
+                                        viewModel.clearHistory()
+                                    },
+                                )
                             }
                         }
                     }

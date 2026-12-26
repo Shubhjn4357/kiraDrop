@@ -1,5 +1,5 @@
-const CACHE_NAME = "kiradrop-pwa-v2";
-const APP_SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./webrtc-drop.js"];
+const CACHE_NAME = "kiradrop-pwa-v3";
+const APP_SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./qr.js", "./webrtc-drop.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

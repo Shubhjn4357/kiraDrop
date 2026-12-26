@@ -2,11 +2,16 @@ package com.emptysol.kiradrop.desktop
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import java.awt.Desktop
 import java.io.File
 import java.net.DatagramPacket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
+import java.net.URI
+import java.net.URLDecoder
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -14,6 +19,7 @@ import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -79,64 +85,181 @@ object KiraDropCrypto {
         }
 }
 
+private data class DesktopUploadSession(
+    val files: Map<String, Pair<String, String>>, // fileId -> (fileName, token)
+)
+
+private data class SignalSlot(
+    @Volatile var offer: String = "",
+    @Volatile var answer: String = "",
+    @Volatile var updatedAtMs: Long = System.currentTimeMillis(),
+)
+
 fun main(args: Array<String>) {
     val port = args.firstOrNull { it.startsWith("--port=") }?.substringAfter("=")?.toIntOrNull() ?: 53317
     val alias = args.firstOrNull { it.startsWith("--alias=") }?.substringAfter("=")?.takeIf { it.isNotBlank() }
         ?: (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "kiraDrop Desktop")
+    val noBrowser = args.any { it == "--no-browser" }
     val shareDir = File(System.getProperty("user.home"), "Downloads/kiraDrop").apply { mkdirs() }
+    val localIp = detectLanIp()
     val keyPair = KiraDropCrypto.generateP256KeyPair()
     val pubKeyB64 = KiraDropCrypto.publicKeyBase64(keyPair)
     val fingerprint = MessageDigest.getInstance("SHA-256")
         .digest((pubKeyB64 + UUID.randomUUID()).toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    val sessions = ConcurrentHashMap<String, DesktopUploadSession>()
+    val signalRooms = ConcurrentHashMap<String, SignalSlot>()
     val server = HttpServer.create(InetSocketAddress(port), 0)
     server.executor = Executors.newCachedThreadPool()
 
+    fun infoJson() = """
+        {"alias":"${escapeJson(alias)}","version":"2.0","deviceModel":"Desktop JVM","deviceType":"desktop","fingerprint":"$fingerprint","download":true,"meshPubKey":"$pubKeyB64"}
+    """.trimIndent()
+
     server.createContext("/api/localsend/v2/info") { ex ->
-        val json = """
-            {"alias":"${escapeJson(alias)}","version":"2.0","deviceModel":"Desktop JVM","deviceType":"desktop","fingerprint":"$fingerprint","download":true,"meshPubKey":"$pubKeyB64"}
-        """.trimIndent()
-        sendJson(ex, 200, json)
+        if (handleCorsPreflight(ex)) return@createContext
+        sendJson(ex, 200, infoJson())
     }
 
     server.createContext("/api/localsend/v2/register") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
         ex.requestBody.readBytes()
-        val json = """
-            {"alias":"${escapeJson(alias)}","version":"2.0","deviceModel":"Desktop JVM","deviceType":"desktop","fingerprint":"$fingerprint","download":true,"meshPubKey":"$pubKeyB64"}
-        """.trimIndent()
-        sendJson(ex, 200, json)
+        sendJson(ex, 200, infoJson())
+    }
+
+    server.createContext("/api/localsend/v2/prepare-upload") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        val fileEntries = parsePrepareUploadFiles(body)
+        if (fileEntries.isEmpty()) {
+            sendJson(ex, 400, """{"error":"No files"}""")
+            return@createContext
+        }
+        val sessionId = UUID.randomUUID().toString()
+        val mapped = fileEntries.associate { (id, name) -> id to (sanitizeName(name) to UUID.randomUUID().toString()) }
+        sessions[sessionId] = DesktopUploadSession(mapped)
+        val tokensJson = mapped.entries.joinToString(",") { (id, pair) ->
+            "\"${escapeJson(id)}\":\"${escapeJson(pair.second)}\""
+        }
+        sendJson(ex, 200, """{"sessionId":"$sessionId","files":{$tokensJson}}""")
+    }
+
+    server.createContext("/api/localsend/v2/upload") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val q = parseQuery(ex.requestURI.rawQuery.orEmpty())
+        val sid = q["sessionId"].orEmpty()
+        val fileId = q["fileId"].orEmpty()
+        val token = q["token"].orEmpty()
+        val entry = sessions[sid]?.files?.get(fileId)
+        if (entry == null || entry.second != token) {
+            sendJson(ex, 403, """{"error":"Invalid session token"}""")
+            return@createContext
+        }
+        val targetFile = uniqueTargetFile(shareDir, entry.first)
+        targetFile.outputStream().buffered().use { out ->
+            ex.requestBody.copyTo(out)
+        }
+        sendJson(ex, 200, "{}")
+    }
+
+    server.createContext("/api/localsend/v2/cancel") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val sid = parseQuery(ex.requestURI.rawQuery.orEmpty())["sessionId"].orEmpty()
+        sessions.remove(sid)
+        sendJson(ex, 200, "{}")
+    }
+
+    server.createContext("/api/fluxdrop/files") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val files = shareDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        val arr = files.joinToString(",") { f ->
+            """{"id":"${escapeJson(f.name)}","name":"${escapeJson(f.name)}","size":${f.length()},"mimeType":"application/octet-stream"}"""
+        }
+        sendJson(ex, 200, "[$arr]")
+    }
+
+    server.createContext("/api/fluxdrop/download") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val q = parseQuery(ex.requestURI.rawQuery.orEmpty())
+        val rawName = q["name"] ?: q["id"].orEmpty()
+        val safe = File(rawName).name
+        val target = File(shareDir, safe)
+        if (safe.isBlank() || !target.exists() || !target.isFile) {
+            sendBytes(ex, 404, "text/plain; charset=utf-8", "File not found".toByteArray(Charsets.UTF_8))
+            return@createContext
+        }
+        addCors(ex)
+        ex.responseHeaders.add("Content-Type", "application/octet-stream")
+        ex.responseHeaders.add("Content-Disposition", "attachment; filename=\"${safe.replace("\"", "_")}\"")
+        ex.sendResponseHeaders(200, target.length())
+        ex.responseBody.use { out ->
+            target.inputStream().buffered().use { it.copyTo(out) }
+        }
     }
 
     server.createContext("/api/kiradrop/mesh-chat") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
         val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
         if (body.isNotBlank()) println("[MESH] $body")
         sendJson(ex, 200, """{"ok":true}""")
     }
 
-    server.createContext("/") { ex ->
-        val files = shareDir.listFiles()?.filter { it.isFile }.orEmpty()
-        val listHtml = if (files.isEmpty()) {
-            "<p style='opacity:.7'>Place files in <code>${escapeHtml(shareDir.absolutePath)}</code> to share them on your LAN.</p>"
-        } else {
-            files.joinToString("\n") { f ->
-                "<li><strong>${escapeHtml(f.name)}</strong> (${f.length()} bytes)</li>"
-            }.let { "<ul>$it</ul>" }
+    server.createContext("/api/kiradrop/signal") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val q = parseQuery(ex.requestURI.rawQuery.orEmpty())
+        val room = q["room"].orEmpty().trim().uppercase().take(12)
+        if (!room.matches(Regex("^[A-Z0-9]{3,12}$"))) {
+            sendJson(ex, 400, """{"error":"Invalid room"}""")
+            return@createContext
         }
-        val html = """
-            <!doctype html><html><head><meta charset="utf-8"><title>kiraDrop Desktop</title>
-            <style>body{background:#18140F;color:#F3EDE2;font-family:system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 16px}
-            .card{background:#231D16;border-radius:20px;padding:24px;border:1px solid #3A3024}
-            h1{color:#E5C687;margin-top:0}code{color:#E5C687}</style></head>
-            <body><div class="card"><h1>kiraDrop Desktop</h1>
-            <p>Alias: <strong>${escapeHtml(alias)}</strong> · Port: <code>$port</code></p>
-            <p>Fingerprint: <code>${fingerprint.take(16)}…</code></p>
-            <h3>Shared Folder</h3>$listHtml</div></body></html>
-        """.trimIndent()
-        val bytes = html.toByteArray(Charsets.UTF_8)
-        ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
-        ex.sendResponseHeaders(200, bytes.size.toLong())
-        ex.responseBody.use { it.write(bytes) }
+        val cutoff = System.currentTimeMillis() - 10 * 60_000L
+        signalRooms.entries.removeIf { it.value.updatedAtMs < cutoff }
+        if (ex.requestMethod.equals("POST", ignoreCase = true)) {
+            val kind = q["kind"].orEmpty().lowercase()
+            val payload = ex.requestBody.readBytes().toString(Charsets.UTF_8).trim()
+            if (payload.isEmpty() || (kind != "offer" && kind != "answer")) {
+                sendJson(ex, 400, """{"error":"Invalid payload"}""")
+                return@createContext
+            }
+            val slot = signalRooms.computeIfAbsent(room) { SignalSlot() }
+            if (kind == "offer") slot.offer = payload else slot.answer = payload
+            slot.updatedAtMs = System.currentTimeMillis()
+            sendJson(ex, 200, """{"ok":true}""")
+        } else {
+            val slot = signalRooms[room]
+            sendJson(ex, 200, """{"offer":"${escapeJson(slot?.offer.orEmpty())}","answer":"${escapeJson(slot?.answer.orEmpty())}"}""")
+        }
+    }
+
+    server.createContext("/qr.js") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val bytes = loadStaticAsset("qr.js")
+        if (bytes == null) sendBytes(ex, 404, "text/plain", ByteArray(0))
+        else sendBytes(ex, 200, "application/javascript; charset=utf-8", bytes)
+    }
+
+    server.createContext("/icon.svg") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val bytes = loadStaticAsset("icon.svg")
+        if (bytes == null) sendBytes(ex, 404, "text/plain", ByteArray(0))
+        else sendBytes(ex, 200, "image/svg+xml", bytes)
+    }
+
+    server.createContext("/") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val html = DesktopWebUi.build(
+            alias = alias,
+            localIp = localIp,
+            port = port,
+            fingerprintShort = fingerprint.take(12),
+            sharePath = shareDir.absolutePath,
+        )
+        sendBytes(ex, 200, "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
     }
 
     server.start()
@@ -157,21 +280,95 @@ fun main(args: Array<String>) {
         }
     }.apply { isDaemon = true }.start()
 
-    println("kiraDrop Desktop listening on http://0.0.0.0:$port (alias: $alias)")
+    val url = "http://$localIp:$port"
+    println("kiraDrop Desktop listening on $url (alias: $alias)")
     println("Shared folder: ${shareDir.absolutePath}")
+    if (!noBrowser) {
+        runCatching {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI("http://127.0.0.1:$port"))
+            }
+        }
+    }
     Thread.currentThread().join()
 }
 
-private fun sendJson(ex: HttpExchange, code: Int, json: String) {
-    val bytes = json.toByteArray(Charsets.UTF_8)
-    ex.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+private fun loadStaticAsset(name: String): ByteArray? {
+    val fromRes = KiraDropCrypto::class.java.classLoader.getResourceAsStream(name)?.use { it.readBytes() }
+    if (fromRes != null) return fromRes
+    val fallbacks = listOf(File("web-pwa/$name"), File("cross-platform/web-pwa/$name"))
+    return fallbacks.firstOrNull { it.isFile }?.readBytes()
+}
+
+private fun detectLanIp(): String = runCatching {
+    NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+        .flatMap { it.inetAddresses.toList() }
+        .firstOrNull { it is Inet4Address && !it.isLoopbackAddress && !it.isLinkLocalAddress }
+        ?.hostAddress
+}.getOrNull() ?: "127.0.0.1"
+
+private fun sanitizeName(raw: String): String =
+    File(raw).name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "received_file" }
+
+private fun uniqueTargetFile(dir: File, name: String): File {
+    var candidate = File(dir, name)
+    if (!candidate.exists()) return candidate
+    val dot = name.lastIndexOf('.')
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val ext = if (dot > 0) name.substring(dot) else ""
+    var n = 2
+    while (candidate.exists()) {
+        candidate = File(dir, "$base ($n)$ext")
+        n++
+    }
+    return candidate
+}
+
+private fun parsePrepareUploadFiles(json: String): List<Pair<String, String>> {
+    val idx = json.indexOf("\"files\"")
+    if (idx < 0) return emptyList()
+    val slice = json.substring(idx)
+    val regex = Regex(""""([^"]+)"\s*:\s*\{[^{}]*"fileName"\s*:\s*"((?:\\.|[^"\\])*)"""")
+    return regex.findAll(slice).map { match ->
+        match.groupValues[1] to match.groupValues[2].replace("\\\"", "\"").replace("\\\\", "\\")
+    }.toList()
+}
+
+private fun parseQuery(raw: String): Map<String, String> =
+    raw.split("&").mapNotNull { part ->
+        val idx = part.indexOf('=')
+        if (idx <= 0) null
+        else runCatching {
+            URLDecoder.decode(part.substring(0, idx), "UTF-8") to URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+        }.getOrNull()
+    }.toMap()
+
+private fun addCors(ex: HttpExchange) {
     ex.responseHeaders.add("Access-Control-Allow-Origin", "*")
-    ex.sendResponseHeaders(code, bytes.size.toLong())
-    ex.responseBody.use { it.write(bytes) }
+    ex.responseHeaders.add("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    ex.responseHeaders.add("Access-Control-Allow-Headers", "Content-Type")
+    ex.responseHeaders.add("Access-Control-Allow-Private-Network", "true")
+}
+
+private fun handleCorsPreflight(ex: HttpExchange): Boolean {
+    if (!ex.requestMethod.equals("OPTIONS", ignoreCase = true)) return false
+    addCors(ex)
+    ex.sendResponseHeaders(204, -1)
+    ex.close()
+    return true
+}
+
+private fun sendJson(ex: HttpExchange, code: Int, json: String) {
+    sendBytes(ex, code, "application/json; charset=utf-8", json.toByteArray(Charsets.UTF_8))
+}
+
+private fun sendBytes(ex: HttpExchange, code: Int, contentType: String, bytes: ByteArray) {
+    addCors(ex)
+    ex.responseHeaders.add("Content-Type", contentType)
+    ex.sendResponseHeaders(code, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+    if (bytes.isNotEmpty()) ex.responseBody.use { it.write(bytes) } else ex.close()
 }
 
 private fun escapeJson(s: String): String =
-    s.replace("\\", "\\\\").replace("\"", "\\\"")
-
-private fun escapeHtml(s: String): String =
-    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "")

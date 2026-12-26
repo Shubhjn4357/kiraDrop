@@ -26,6 +26,12 @@ tasks.test {
     useJUnitPlatform()
 }
 
+tasks.processResources {
+    from("web-pwa") {
+        include("qr.js", "icon.svg")
+    }
+}
+
 tasks.register<Jar>("fatJar") {
     archiveBaseName.set("kiradrop-desktop")
     archiveClassifier.set("all")

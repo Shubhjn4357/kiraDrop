@@ -4,9 +4,17 @@
 
   let pc = null;
   let dc = null;
+  let bc = null;
   let incomingMeta = null;
   let incomingChunks = [];
   let incomingBytes = 0;
+
+  function randomRoomCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "";
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
 
   function encodeDesc(desc) {
     const json = JSON.stringify({ type: desc.type, sdp: desc.sdp });
@@ -57,8 +65,12 @@
     const roomInput = document.getElementById("rtcRoomInput");
     const roomHostBtn = document.getElementById("rtcRoomHostBtn");
     const roomJoinBtn = document.getElementById("rtcRoomJoinBtn");
+    const newRoomBtn = document.getElementById("rtcNewRoomBtn");
+    const rtcQrBox = document.getElementById("rtcQrBox");
+    const rtcShareLink = document.getElementById("rtcShareLink");
+    const rtcCopyLinkBtn = document.getElementById("rtcCopyLinkBtn");
 
-    if (!statusEl || !createBtn) return;
+    if (!statusEl || !roomInput) return;
 
     function setRtcStatus(text, kind) {
       statusEl.textContent = text;
@@ -69,6 +81,47 @@
       if (!progressEl) return;
       progressEl.hidden = pct <= 0 && pct !== 100;
       progressEl.value = Math.max(0, Math.min(100, Math.round(pct)));
+    }
+
+    function getRelayParams() {
+      const hostVal = (document.getElementById("hostInput")?.value || "").trim();
+      const portVal = (document.getElementById("portInput")?.value || "53317").trim();
+      const isHttps = document.getElementById("protoHttps")?.getAttribute("aria-pressed") === "true";
+      if (!hostVal) return null;
+      return { host: hostVal, port: portVal, tls: isHttps };
+    }
+
+    function getRelayBase() {
+      const r = getRelayParams();
+      if (!r) return "";
+      if (/^https?:\/\//i.test(r.host)) return r.host.replace(/\/+$/, "");
+      return `${r.tls ? "https" : "http"}://${r.host}:${r.port}`;
+    }
+
+    function getCleanRoom() {
+      return (roomInput.value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    }
+
+    function renderRoomQr() {
+      const room = getCleanRoom();
+      if (!room) return;
+      const base = window.location.origin + window.location.pathname;
+      const p = new URLSearchParams();
+      p.set("mode", "p2p");
+      p.set("room", room);
+      const relay = getRelayParams();
+      if (relay) {
+        p.set("host", relay.host);
+        p.set("port", relay.port);
+        if (relay.tls) p.set("tls", "1");
+      }
+      const shareUrl = `${base}?${p.toString()}`;
+      if (rtcShareLink) rtcShareLink.textContent = shareUrl;
+      if (rtcQrBox && window.KiraQR) {
+        rtcQrBox.replaceChildren();
+        const svg = window.KiraQR.renderSvg(shareUrl, { label: `QR code for P2P room ${room}` });
+        if (svg) rtcQrBox.appendChild(svg);
+      }
     }
 
     function appendDownloadRow(name, blob) {
@@ -90,7 +143,7 @@
       const link = document.createElement("a");
       link.href = url;
       link.download = sanitizeFileName(name);
-      link.className = "secondary-btn";
+      link.className = "secondary-btn small";
       link.style.textDecoration = "none";
       link.textContent = "Save";
 
@@ -108,7 +161,7 @@
 
       dc.onopen = () => {
         sendBtn.disabled = false;
-        setRtcStatus("Connected peer-to-peer on LAN! Ready to drop files.", "ok");
+        setRtcStatus("Connected peer-to-peer! Ready to send files.", "ok");
       };
       dc.onclose = () => {
         sendBtn.disabled = true;
@@ -155,19 +208,10 @@
       pc.ondatachannel = (ev) => bindChannel(ev.channel);
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
-          setRtcStatus("LAN WebRTC link interrupted. Verify both browsers are on the same Wi-Fi.", "error");
+          setRtcStatus("WebRTC link interrupted. Verify both browsers are on the same Wi-Fi.", "error");
         }
       };
       return pc;
-    }
-
-    function getRelayBase() {
-      const hostVal = (document.getElementById("hostInput")?.value || "").trim();
-      const portVal = (document.getElementById("portInput")?.value || "53317").trim();
-      const isHttps = document.getElementById("protoHttps")?.getAttribute("aria-pressed") === "true";
-      if (!hostVal) return "";
-      if (/^https?:\/\//i.test(hostVal)) return hostVal.replace(/\/+$/, "");
-      return `${isHttps ? "https" : "http"}://${hostVal}:${portVal}`;
     }
 
     async function createOfferCode() {
@@ -177,7 +221,7 @@
       await peer.setLocalDescription(offer);
       await waitForIceComplete(peer);
       const code = encodeDesc(peer.localDescription);
-      localCodeEl.value = code;
+      if (localCodeEl) localCodeEl.value = code;
       setRtcStatus("Offer ready — share it with the other browser.", "ok");
       return code;
     }
@@ -190,12 +234,162 @@
       await peer.setLocalDescription(answer);
       await waitForIceComplete(peer);
       const code = encodeDesc(peer.localDescription);
-      localCodeEl.value = code;
+      if (localCodeEl) localCodeEl.value = code;
       setRtcStatus("Answer ready — send it back to the host browser.", "ok");
       return code;
     }
 
-    createBtn.addEventListener("click", async () => {
+    function openLocalChannel(room) {
+      if (typeof BroadcastChannel === "undefined") return null;
+      try { if (bc) bc.close(); } catch (_) {}
+      bc = new BroadcastChannel(`kiradrop-room-${room}`);
+      return bc;
+    }
+
+    async function hostRoom(room) {
+      roomInput.value = room;
+      renderRoomQr();
+      const offerCode = await createOfferCode();
+
+      // Same-browser instant sync (e.g. two tabs/windows)
+      const localChan = openLocalChannel(room);
+      if (localChan) {
+        localChan.onmessage = async (ev) => {
+          if (ev.data && ev.data.kind === "answer" && ev.data.sdp && pc && !pc.currentRemoteDescription) {
+            await pc.setRemoteDescription(decodeDesc(ev.data.sdp));
+            setRtcStatus(`Peer joined room ${room}! Opening P2P…`, "ok");
+          } else if (ev.data && ev.data.kind === "hello") {
+            localChan.postMessage({ kind: "offer", sdp: offerCode });
+          }
+        };
+        localChan.postMessage({ kind: "offer", sdp: offerCode });
+      }
+
+      const base = getRelayBase();
+      if (!base) {
+        setRtcStatus(`Room ${room} ready. Share the QR or enter your phone IP on Connect Phone tab for cross-device Wi-Fi relay.`, "ok");
+        return;
+      }
+      try {
+        const postUrl = `${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}&kind=offer`;
+        const resp = await fetch(postUrl, { method: "POST", body: offerCode });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        setRtcStatus(`Room ${room} live! Waiting for peer to scan QR or open link…`, "ok");
+
+        for (let i = 0; i < 45; i++) {
+          if (pc && pc.currentRemoteDescription) return;
+          await new Promise((r) => setTimeout(r, 1500));
+          const poll = await fetch(`${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}`);
+          if (!poll.ok) continue;
+          const data = await poll.json();
+          if (data.answer && pc && !pc.currentRemoteDescription) {
+            await pc.setRemoteDescription(decodeDesc(data.answer));
+            setRtcStatus(`Peer joined room ${room}! Opening P2P…`, "ok");
+            return;
+          }
+        }
+        setRtcStatus("Timed out waiting for peer. Tap Host to retry.", "error");
+      } catch (_) {
+        setRtcStatus("Relay blocked (use HTTPS on phone, or expand Advanced for manual codes).", "error");
+      }
+    }
+
+    async function joinRoom(room) {
+      roomInput.value = room;
+      renderRoomQr();
+
+      // Same-browser instant sync fallback
+      const localChan = openLocalChannel(room);
+      let joinedLocal = false;
+      if (localChan) {
+        localChan.onmessage = async (ev) => {
+          if (ev.data && ev.data.kind === "offer" && ev.data.sdp && !joinedLocal) {
+            joinedLocal = true;
+            const answerCode = await acceptOfferCode(ev.data.sdp);
+            localChan.postMessage({ kind: "answer", sdp: answerCode });
+            setRtcStatus(`Joined room ${room}! Connecting…`, "ok");
+          }
+        };
+        localChan.postMessage({ kind: "hello" });
+      }
+
+      const base = getRelayBase();
+      if (!base) {
+        setRtcStatus(`Waiting for room ${room}. For cross-device Wi-Fi, open the host's QR link.`, "ok");
+        return;
+      }
+      try {
+        const poll = await fetch(`${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}`);
+        if (!poll.ok) throw new Error(`HTTP ${poll.status}`);
+        const data = await poll.json();
+        if (!data.offer) {
+          if (!joinedLocal) setRtcStatus(`No host found in room ${room} yet. Ask host to tap Host.`, "error");
+          return;
+        }
+        joinedLocal = true;
+        const answerCode = await acceptOfferCode(data.offer);
+        const postUrl = `${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}&kind=answer`;
+        await fetch(postUrl, { method: "POST", body: answerCode });
+        setRtcStatus(`Joined room ${room}! Connecting directly on LAN…`, "ok");
+      } catch (_) {
+        if (!joinedLocal) {
+          setRtcStatus("Relay blocked (use HTTPS on phone, or expand Advanced for manual codes).", "error");
+        }
+      }
+    }
+
+    // Initialize room from URL or auto-generate fresh room code
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = (params.get("room") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    roomInput.value = urlRoom.length >= 3 ? urlRoom.slice(0, 12) : randomRoomCode();
+    renderRoomQr();
+
+    if (urlRoom.length >= 3) {
+      setTimeout(() => joinRoom(roomInput.value), 120);
+    }
+
+    newRoomBtn?.addEventListener("click", () => {
+      roomInput.value = randomRoomCode();
+      renderRoomQr();
+      setRtcStatus("Generated a new room code and QR.");
+    });
+
+    roomInput.addEventListener("input", renderRoomQr);
+    window.addEventListener("kiradrop:host-changed", renderRoomQr);
+    window.addEventListener("kiradrop:p2p-join", (ev) => {
+      const r = (ev.detail && ev.detail.room) ? String(ev.detail.room).toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+      if (r.length >= 3) joinRoom(r);
+    });
+
+    rtcCopyLinkBtn?.addEventListener("click", async () => {
+      const link = rtcShareLink?.textContent;
+      if (!link) return;
+      try {
+        await navigator.clipboard.writeText(link);
+        rtcCopyLinkBtn.textContent = "Copied!";
+        setTimeout(() => { rtcCopyLinkBtn.textContent = "Copy"; }, 1400);
+      } catch (_) {}
+    });
+
+    roomHostBtn?.addEventListener("click", async () => {
+      const room = getCleanRoom();
+      if (room.length < 3) {
+        setRtcStatus("Enter a 3–12 character room code.", "error");
+        return;
+      }
+      await hostRoom(room);
+    });
+
+    roomJoinBtn?.addEventListener("click", async () => {
+      const room = getCleanRoom();
+      if (room.length < 3) {
+        setRtcStatus("Enter a 3–12 character room code.", "error");
+        return;
+      }
+      await joinRoom(room);
+    });
+
+    createBtn?.addEventListener("click", async () => {
       try {
         await createOfferCode();
       } catch (e) {
@@ -203,7 +397,7 @@
       }
     });
 
-    acceptOfferBtn.addEventListener("click", async () => {
+    acceptOfferBtn?.addEventListener("click", async () => {
       try {
         await acceptOfferCode(remoteCodeEl.value);
       } catch (e) {
@@ -211,7 +405,7 @@
       }
     });
 
-    applyAnswerBtn.addEventListener("click", async () => {
+    applyAnswerBtn?.addEventListener("click", async () => {
       try {
         if (!pc) throw new Error("Create an offer first");
         await pc.setRemoteDescription(decodeDesc(remoteCodeEl.value));
@@ -221,8 +415,8 @@
       }
     });
 
-    copyCodeBtn.addEventListener("click", async () => {
-      if (!localCodeEl.value) return;
+    copyCodeBtn?.addEventListener("click", async () => {
+      if (!localCodeEl || !localCodeEl.value) return;
       try {
         await navigator.clipboard.writeText(localCodeEl.value);
         setRtcStatus("Copied your session code!", "ok");
@@ -231,62 +425,7 @@
       }
     });
 
-    roomHostBtn.addEventListener("click", async () => {
-      const base = getRelayBase();
-      const room = (roomInput.value || "").trim().toUpperCase();
-      if (!base || !/^[A-Z0-9]{3,12}$/.test(room)) {
-        setRtcStatus("Enter a device IP in Portal tab and a 3–12 char room code.", "error");
-        return;
-      }
-      try {
-        const offerCode = await createOfferCode();
-        const postUrl = `${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}&kind=offer`;
-        const resp = await fetch(postUrl, { method: "POST", body: offerCode });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        setRtcStatus(`Hosted room ${room}. Waiting for peer answer…`, "ok");
-
-        for (let i = 0; i < 45; i++) {
-          await new Promise((r) => setTimeout(r, 1500));
-          const poll = await fetch(`${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}`);
-          if (!poll.ok) continue;
-          const data = await poll.json();
-          if (data.answer) {
-            await pc.setRemoteDescription(decodeDesc(data.answer));
-            setRtcStatus(`Peer joined room ${room}! Opening P2P channel…`, "ok");
-            return;
-          }
-        }
-        setRtcStatus("Timed out waiting for peer answer.", "error");
-      } catch (e) {
-        setRtcStatus("LAN room relay blocked (use HTTPS or manual Offer/Answer codes).", "error");
-      }
-    });
-
-    roomJoinBtn.addEventListener("click", async () => {
-      const base = getRelayBase();
-      const room = (roomInput.value || "").trim().toUpperCase();
-      if (!base || !/^[A-Z0-9]{3,12}$/.test(room)) {
-        setRtcStatus("Enter a device IP in Portal tab and a 3–12 char room code.", "error");
-        return;
-      }
-      try {
-        const poll = await fetch(`${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}`);
-        if (!poll.ok) throw new Error(`HTTP ${poll.status}`);
-        const data = await poll.json();
-        if (!data.offer) {
-          setRtcStatus(`No offer posted in room ${room} yet.`, "error");
-          return;
-        }
-        const answerCode = await acceptOfferCode(data.offer);
-        const postUrl = `${base}/api/kiradrop/signal?room=${encodeURIComponent(room)}&kind=answer`;
-        await fetch(postUrl, { method: "POST", body: answerCode });
-        setRtcStatus(`Joined room ${room}! Connecting directly on LAN…`, "ok");
-      } catch (e) {
-        setRtcStatus("LAN room relay blocked (use HTTPS or manual Offer/Answer codes).", "error");
-      }
-    });
-
-    sendBtn.addEventListener("click", async () => {
+    sendBtn?.addEventListener("click", async () => {
       const files = Array.from(fileInput.files || []);
       if (!dc || dc.readyState !== "open") {
         setRtcStatus("Connect to a peer browser first.", "error");

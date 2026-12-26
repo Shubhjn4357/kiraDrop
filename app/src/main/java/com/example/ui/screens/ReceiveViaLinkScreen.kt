@@ -204,6 +204,61 @@ fun ReceiveViaLinkScreen(
                 }
             }
 
+            Spacer(Modifier.height(14.dp))
+
+            // Inline QR code card so nearby devices can scan immediately without extra taps
+            val inlineEncodedAlias = remember(settings.deviceAlias) {
+                runCatching { URLEncoder.encode(settings.deviceAlias, "UTF-8") }.getOrDefault(settings.deviceAlias)
+            }
+            var inlineQrPairingMode by remember { mutableStateOf(false) }
+            val inlinePayload = if (inlineQrPairingMode) {
+                "kiradrop://pair?url=$linkUrl&fp=${fingerprint.take(16)}&alias=$inlineEncodedAlias"
+            } else {
+                linkUrl
+            }
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().testTag("inline_qr_card"),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = !inlineQrPairingMode,
+                            onClick = { inlineQrPairingMode = false },
+                            label = { Text("Web Portal") },
+                            modifier = Modifier.testTag("inline_qr_mode_web"),
+                        )
+                        FilterChip(
+                            selected = inlineQrPairingMode,
+                            onClick = { inlineQrPairingMode = true },
+                            label = { Text("App Pair") },
+                            modifier = Modifier.testTag("inline_qr_mode_pair"),
+                        )
+                    }
+                    PairingMatrixCode(
+                        payload = inlinePayload,
+                        modifier = Modifier.size(184.dp).testTag("inline_qr_code"),
+                    )
+                    Text(
+                        text = if (inlineQrPairingMode) {
+                            "Scan with another kiraDrop app or Web Companion to pair."
+                        } else {
+                            "Scan with any camera on the same Wi-Fi to open the web portal."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // Optional TLS warning banner for mobile browsers prompting on self-signed certs
             AnimatedVisibility(visible = settings.useHttps) {
                 Surface(

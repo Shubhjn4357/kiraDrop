@@ -1524,7 +1524,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 showBanner("Zipped & queued ${item.name}")
             } else {
                 feedback.play(FeedbackCue.ERROR)
-                showBanner("Folder is empty or unreadable")
+                showBanner("Folder is empty or restricted (pick a subfolder inside Downloads/Documents)")
             }
         }
     }
@@ -1594,26 +1594,51 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         if (uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             val newItems = uris.mapNotNull { FileUtils.queryQueuedItem(getApplication(), it) }
+            val skipped = uris.size - newItems.size
             if (newItems.isNotEmpty()) {
                 _queuedItems.update { it + newItems }
                 feedback.play(FeedbackCue.TAP)
-                showBanner("Selected ${newItems.size} file(s)")
+                val msg = if (skipped > 0) {
+                    "Selected ${newItems.size} file(s) ($skipped unreadable skipped)"
+                } else {
+                    "Selected ${newItems.size} file(s)"
+                }
+                showBanner(msg)
+            } else {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Could not read the selected file(s)")
             }
         }
     }
 
     fun addApkFileToQueue(appName: String, sourceApkPath: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val file = File(sourceApkPath)
-            if (!file.exists()) {
+            val ctx = getApplication<Application>()
+            val source = File(sourceApkPath)
+            if (!source.exists() || !source.canRead()) {
+                feedback.play(FeedbackCue.ERROR)
                 showBanner("Cannot read APK for $appName")
                 return@launch
             }
-            val uri = Uri.fromFile(file)
+            val safeFileName = "${appName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk"
+            val outDir = File(ctx.cacheDir, "shared_apks").apply { mkdirs() }
+            // Prune stale APK copies older than 6 hours
+            val staleCutoff = System.currentTimeMillis() - 6L * 60L * 60L * 1000L
+            outDir.listFiles()?.filter { it.isFile && it.lastModified() < staleCutoff }?.forEach { it.delete() }
+            val cachedApk = File(outDir, safeFileName)
+            val uri = runCatching {
+                source.inputStream().use { input ->
+                    cachedApk.outputStream().use { output -> input.copyTo(output) }
+                }
+                androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", cachedApk)
+            }.getOrElse {
+                Uri.fromFile(source)
+            }
+            val size = if (cachedApk.exists()) cachedApk.length() else source.length()
             val item = QueuedItem(
-                name = "${appName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk",
+                name = safeFileName,
                 mimeType = "application/vnd.android.package-archive",
-                sizeBytes = file.length(),
+                sizeBytes = size,
                 kind = QueuedItemKind.FILE,
                 uriString = uri.toString(),
             )

@@ -111,7 +111,20 @@ import com.example.ui.components.SkeletonPeerCard
 import com.example.ui.components.fileCategoryIcon
 import com.example.ui.viewmodel.FluxDropViewModel
 
-private data class LaunchableAppEntry(val name: String, val packageName: String, val apkPath: String)
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import java.io.File
+
+private data class LaunchableAppEntry(
+    val name: String,
+    val packageName: String,
+    val apkPath: String,
+    val sizeBytes: Long,
+    val icon: Drawable?,
+    val isSystem: Boolean,
+)
 
 @Composable
 fun SendScreen(
@@ -174,7 +187,10 @@ fun SendScreen(
         if (uri != null) viewModel.addFolderAsZip(uri)
     }
 
-    val launchableApps = remember(showAppsDialog) {
+    var appSearchQuery by remember { mutableStateOf("") }
+    var includeSystemApps by remember { mutableStateOf(false) }
+
+    val launchableApps = remember(showAppsDialog, includeSystemApps) {
         if (!showAppsDialog) emptyList()
         else runCatching {
             val pm = context.packageManager
@@ -182,12 +198,19 @@ fun SendScreen(
             pm.queryIntentActivities(intent, 0)
                 .mapNotNull { info ->
                     val ai = info.activityInfo.applicationInfo
-                    val isUserApp = (ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0
-                    if (!isUserApp) return@mapNotNull null
+                    val apkPath = ai.sourceDir ?: return@mapNotNull null
+                    val apkFile = File(apkPath)
+                    if (!apkFile.exists() || !apkFile.canRead()) return@mapNotNull null
+                    val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                    if (isSystem && !includeSystemApps) return@mapNotNull null
                     LaunchableAppEntry(
                         name = info.loadLabel(pm).toString(),
                         packageName = ai.packageName,
-                        apkPath = ai.sourceDir,
+                        apkPath = apkPath,
+                        sizeBytes = apkFile.length(),
+                        icon = runCatching { info.loadIcon(pm) }.getOrNull(),
+                        isSystem = isSystem,
                     )
                 }
                 .distinctBy { it.packageName }
@@ -971,39 +994,101 @@ fun SendScreen(
     }
 
     if (showAppsDialog) {
+        val filteredApps = remember(launchableApps, appSearchQuery) {
+            val q = appSearchQuery.trim().lowercase()
+            if (q.isEmpty()) launchableApps
+            else launchableApps.filter {
+                it.name.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            }
+        }
         AlertDialog(
-            onDismissRequest = { showAppsDialog = false },
+            onDismissRequest = { showAppsDialog = false; appSearchQuery = "" },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Select App (APK)") },
             text = {
-                if (launchableApps.isEmpty()) {
-                    Text("No user-installed apps available to share.", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                        items(launchableApps, key = { it.packageName }) { app ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        viewModel.addApkFileToQueue(app.name, app.apkPath)
-                                        showAppsDialog = false
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = appSearchQuery,
+                        onValueChange = { appSearchQuery = it },
+                        placeholder = { Text("Search apps…") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("app_picker_search"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${filteredApps.size} app(s)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilterChip(
+                            selected = includeSystemApps,
+                            onClick = { includeSystemApps = !includeSystemApps },
+                            label = { Text("System apps") },
+                            modifier = Modifier.testTag("app_picker_system_chip"),
+                        )
+                    }
+                    if (filteredApps.isEmpty()) {
+                        Text(
+                            text = if (appSearchQuery.isBlank()) "No shareable apps found." else "No apps match \"$appSearchQuery\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                            items(filteredApps, key = { it.packageName }) { app ->
+                                val iconBitmap = remember(app.packageName) {
+                                    app.icon?.let { runCatching { it.toBitmap(width = 96, height = 96).asImageBitmap() }.getOrNull() }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            viewModel.addApkFileToQueue(app.name, app.apkPath)
+                                            showAppsDialog = false
+                                            appSearchQuery = ""
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (iconBitmap != null) {
+                                        Image(
+                                            bitmap = iconBitmap,
+                                            contentDescription = app.name,
+                                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Apps,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(36.dp),
+                                        )
                                     }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(app.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(app.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = "${formatBytes(app.sizeBytes)} · ${app.packageName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showAppsDialog = false }) { Text("Close") } },
+            confirmButton = {
+                TextButton(onClick = { showAppsDialog = false; appSearchQuery = "" }) { Text("Close") }
+            },
         )
     }
 

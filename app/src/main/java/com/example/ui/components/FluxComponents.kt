@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -66,9 +67,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -273,10 +277,16 @@ fun ReferenceCapsuleSwitch(
         animationSpec = tween(180),
         label = "switch_thumb",
     )
+    val haptic = LocalHapticFeedback.current
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 4.dp,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
         label = "switch_offset",
+    )
+    val thumbSize by animateDpAsState(
+        targetValue = if (checked) 24.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 440f),
+        label = "switch_size",
     )
     val outerShape = RoundedCornerShape(12.dp)
     Box(
@@ -289,7 +299,10 @@ fun ReferenceCapsuleSwitch(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(!checked)
+                },
             )
             .let { if (testTag != null) it.testTag(testTag) else it },
         contentAlignment = Alignment.Center,
@@ -310,7 +323,7 @@ fun ReferenceCapsuleSwitch(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffset)
-                    .size(if (checked) 24.dp else 16.dp)
+                    .size(thumbSize)
                     .clip(CircleShape)
                     .background(thumbColor),
             )

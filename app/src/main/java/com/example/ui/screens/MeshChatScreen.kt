@@ -156,6 +156,7 @@ import com.example.ui.components.PrivacySafeLinkPreviewCard
 import com.example.ui.components.ScheduleSendDialog
 import com.example.ui.components.ScheduledMessageBanner
 import com.example.ui.components.channelAccentColor
+import com.example.ui.components.kiraPressScale
 import com.example.ui.components.RichLinkPill
 import com.example.ui.components.ScrollToBottomPill
 import com.example.ui.components.ThreadSheetDialog
@@ -1746,9 +1747,11 @@ fun MeshChatScreen(
                         color = if (isRecordingVoice) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .size(50.dp)
+                            .kiraPressScale(0.90f)
                             .clip(CircleShape)
                             .combinedClickable(
                                 onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (isRecordingVoice) {
                                         viewModel.stopAndSendVoiceNote(targetFingerprint, ephemeralTimer, activeChannel)
                                     } else if (showMic) {

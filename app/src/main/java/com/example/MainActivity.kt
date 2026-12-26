@@ -11,8 +11,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -247,7 +253,10 @@ class MainActivity : ComponentActivity() {
                     ) {
                         AnimatedContent(
                             targetState = stage,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            transitionSpec = {
+                                (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
+                                    (fadeOut(tween(180)) + scaleOut(targetScale = 1.02f, animationSpec = tween(180)))
+                            },
                             label = "launch_stage",
                         ) { currentStage ->
                             when (currentStage) {
@@ -521,11 +530,48 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        val tabOrder = remember {
+                            FluxDestination.all.mapIndexed { i, d -> d.route to i }.toMap()
+                        }
                         NavHost(
                             navController = navController,
                             startDestination = FluxDestination.Receive.route,
-                            enterTransition = { fadeIn() },
-                            exitTransition = { fadeOut() },
+                            enterTransition = {
+                                val fromIdx = tabOrder[initialState.destination.route]
+                                val toIdx = tabOrder[targetState.destination.route]
+                                val dir = when {
+                                    fromIdx != null && toIdx != null -> if (toIdx >= fromIdx) 1 else -1
+                                    else -> 1
+                                }
+                                slideInHorizontally(
+                                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { (it * 0.14f * dir).toInt() },
+                                ) + fadeIn(tween(220))
+                            },
+                            exitTransition = {
+                                val fromIdx = tabOrder[initialState.destination.route]
+                                val toIdx = tabOrder[targetState.destination.route]
+                                val dir = when {
+                                    fromIdx != null && toIdx != null -> if (toIdx >= fromIdx) -1 else 1
+                                    else -> -1
+                                }
+                                slideOutHorizontally(
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { (it * 0.10f * dir).toInt() },
+                                ) + fadeOut(tween(160))
+                            },
+                            popEnterTransition = {
+                                slideInHorizontally(
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { -(it * 0.12f).toInt() },
+                                ) + fadeIn(tween(200))
+                            },
+                            popExitTransition = {
+                                slideOutHorizontally(
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { (it * 0.16f).toInt() },
+                                ) + fadeOut(tween(160))
+                            },
                         ) {
                             composable(FluxDestination.Receive.route) {
                                 ReceiveScreen(

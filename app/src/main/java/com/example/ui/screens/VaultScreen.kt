@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,13 +51,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -71,7 +78,11 @@ import com.example.core.model.formatBytes
 import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.EncryptedVaultManager
 import com.example.core.security.VaultItem
+import com.example.ui.components.UnlockShimmerSweep
 import com.example.ui.components.fileCategoryIcon
+import com.example.ui.components.kiraPressScale
+import com.example.ui.components.kiraStaggeredEntrance
+import com.example.ui.components.playErrorShake
 import com.example.ui.viewmodel.FluxDropViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -88,6 +99,10 @@ fun VaultScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val shakeOffset = remember { Animatable(0f) }
+    var unlockShimmerKey by remember { mutableIntStateOf(0) }
     val activity = remember(context) { context.findHostActivity() }
     val biometricAvailable = remember(context) { BiometricAuthHelper.isAvailable(context) }
     val hasPin = settings.vaultPinHash.isNotBlank()
@@ -209,7 +224,10 @@ fun VaultScreen(
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .kiraStaggeredEntrance(0, offsetYPx = 24f)
+                                .graphicsLayer { translationX = shakeOffset.value },
                         ) {
                             Column(
                                 modifier = Modifier.padding(28.dp),
@@ -257,15 +275,21 @@ fun VaultScreen(
                                         )
                                         if (ok) {
                                             unlocked = true
+                                            unlockShimmerKey += 1
                                             pinInput = ""
                                             pinError = false
                                             biometricError = null
                                         } else {
                                             pinError = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            scope.launch { shakeOffset.playErrorShake() }
                                         }
                                     },
                                     enabled = pinInput.length >= 4,
-                                    modifier = Modifier.fillMaxWidth().testTag("vault_unlock_button"),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .kiraPressScale(0.96f)
+                                        .testTag("vault_unlock_button"),
                                 ) {
                                     Text("Unlock Vault")
                                 }
@@ -279,6 +303,7 @@ fun VaultScreen(
                                                 subtitle = "Confirm your identity to access protected files",
                                                 onSuccess = {
                                                     unlocked = true
+                                                    unlockShimmerKey += 1
                                                     pinInput = ""
                                                     pinError = false
                                                     biometricError = null
@@ -312,12 +337,14 @@ fun VaultScreen(
                     }
                 } else {
                     // Auto-backup card for encrypted snapshots to a trusted LAN companion
+                    UnlockShimmerSweep(triggerKey = unlockShimmerKey)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 10.dp)
+                            .kiraStaggeredEntrance(0, enabled = settings.animationsEnabled)
                             .testTag("vault_backup_card"),
                     ) {
                         Column(

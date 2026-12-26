@@ -82,8 +82,10 @@ import com.example.core.model.SplitChunkOption
 import com.example.core.model.ThemePreference
 import com.example.core.model.VisibilityTimerOption
 import com.example.core.protocol.DevicePlatform
+import com.example.ui.components.CollapsibleSettingsGroup
 import com.example.ui.components.FluxDropEmblem
 import com.example.ui.components.ReferenceCapsuleSwitch
+import com.example.ui.components.kiraPressScale
 import com.example.ui.viewmodel.FluxDropViewModel
 
 @Composable
@@ -1318,24 +1320,11 @@ private fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(bottom = 2.dp),
-            )
-            content()
-        }
-    }
+    CollapsibleSettingsGroup(
+        title = title,
+        initiallyExpanded = true,
+        content = content,
+    )
 }
 
 @Composable
@@ -1368,6 +1357,7 @@ private fun PillValueButton(
         modifier = Modifier
             .widthIn(min = 116.dp, max = 160.dp)
             .height(48.dp)
+            .kiraPressScale(0.95f)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick)
@@ -1395,6 +1385,7 @@ private fun NavigationSettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .kiraPressScale(0.98f)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .let { if (testTag != null) it.testTag(testTag) else it }
@@ -1429,6 +1420,7 @@ private fun PillDropdownButton(
         modifier = modifier
             .widthIn(min = 108.dp, max = 168.dp)
             .height(48.dp)
+            .kiraPressScale(0.95f)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick)

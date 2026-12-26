@@ -65,6 +65,7 @@ fun KiraBottomDrawer(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .kiraStaggeredEntrance(index = 0, delayStepMs = 0L, offsetYPx = 22f)
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 22.dp),
         ) {

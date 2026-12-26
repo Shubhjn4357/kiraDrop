@@ -4,6 +4,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,7 +56,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,8 +80,12 @@ import com.example.core.model.TransferStatus
 import com.example.core.model.formatBytes
 import com.example.core.model.formatSpeed
 import com.example.core.security.TlsIdentityManager
+import com.example.ui.components.AnimatedTickerText
 import com.example.ui.components.FluxDropEmblem
+import com.example.ui.components.PulseHaloDot
 import com.example.ui.components.SpeedSparkline
+import com.example.ui.components.TransferCompleteCelebration
+import com.example.ui.components.kiraPressScale
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -97,6 +113,20 @@ fun ReceiveScreen(
 ) {
     val context = LocalContext.current
     var showInfoDialog by remember { mutableStateOf(false) }
+    var completedIdsSeen by remember { mutableStateOf(setOf<String>()) }
+    var celebrationKey by remember { mutableIntStateOf(0) }
+    var celebrationFileName by remember { mutableStateOf("") }
+
+    LaunchedEffect(activeTransfers) {
+        val newlyDone = activeTransfers.firstOrNull {
+            it.status == TransferStatus.COMPLETED && it.id !in completedIdsSeen
+        }
+        if (newlyDone != null) {
+            completedIdsSeen = completedIdsSeen + newlyDone.id
+            celebrationFileName = newlyDone.fileName
+            celebrationKey += 1
+        }
+    }
 
     Box(
         modifier = modifier
@@ -208,18 +238,15 @@ fun ReceiveScreen(
                             modifier = Modifier.size(12.dp),
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        !hasLocalNetworkPermission -> MaterialTheme.colorScheme.primary
-                                        !isServerRunning -> StatusError
-                                        peerCount > 0 -> StatusSuccess
-                                        else -> MaterialTheme.colorScheme.primary
-                                    },
-                                ),
+                        PulseHaloDot(
+                            color = when {
+                                !hasLocalNetworkPermission -> MaterialTheme.colorScheme.primary
+                                !isServerRunning -> StatusError
+                                peerCount > 0 -> StatusSuccess
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                            pulsing = settings.animationsEnabled && isServerRunning && hasLocalNetworkPermission,
+                            dotSize = 7.dp,
                         )
                     }
                     Text(
@@ -297,7 +324,14 @@ fun ReceiveScreen(
             }
 
             // Inline incoming approval cards (appear dynamically only when receiving!)
-            AnimatedVisibility(visible = pendingRequests.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = pendingRequests.isNotEmpty(),
+                enter = fadeIn(tween(220)) + slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { it / 2 },
+                ) + scaleIn(initialScale = 0.94f),
+                exit = fadeOut(tween(180)) + shrinkVertically(),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,11 +348,29 @@ fun ReceiveScreen(
                 }
             }
 
+            // Celebratory checkmark + sparkle burst when a transfer finishes
+            AnimatedVisibility(
+                visible = celebrationKey > 0,
+                enter = fadeIn(tween(220)) + expandVertically() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut(tween(260)) + shrinkVertically(),
+            ) {
+                TransferCompleteCelebration(
+                    fileName = celebrationFileName,
+                    triggerKey = celebrationKey,
+                    onDismiss = { celebrationKey = 0 },
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+
             // Live transfers progress with Pause/Resume, Cancel, MB/s speed & TLS Verified badge
             val visibleTransfers = activeTransfers.filter {
                 it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED
             }
-            AnimatedVisibility(visible = visibleTransfers.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = visibleTransfers.isNotEmpty(),
+                enter = fadeIn(tween(220)) + expandVertically() + slideInVertically { it / 3 },
+                exit = fadeOut(tween(180)) + shrinkVertically(),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -349,7 +401,7 @@ fun ReceiveScreen(
                                                 )
                                             }
                                         }
-                                        Text(
+                                        AnimatedTickerText(
                                             text = if (isPaused) "Paused · ${(t.progress * 100).toInt()}%"
                                             else if (t.speedBytesPerSec > 0) "${formatSpeed(t.speedBytesPerSec)} · ${(t.progress * 100).toInt()}%"
                                             else "${(t.progress * 100).toInt()}%",
@@ -373,8 +425,13 @@ fun ReceiveScreen(
                                         Icon(Icons.Rounded.Close, contentDescription = "Cancel transfer")
                                     }
                                 }
+                                val animatedProgress by animateFloatAsState(
+                                    targetValue = t.progress.coerceIn(0f, 1f),
+                                    animationSpec = tween(durationMillis = 220),
+                                    label = "receive_transfer_progress",
+                                )
                                 LinearProgressIndicator(
-                                    progress = { t.progress },
+                                    progress = { animatedProgress },
                                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                                 )
                                 val samples = speedHistory[t.id].orEmpty()
@@ -400,6 +457,7 @@ fun ReceiveScreen(
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                 modifier = Modifier
                     .padding(bottom = 104.dp)
+                    .kiraPressScale()
                     .testTag("receive_via_link_button"),
             ) {
                 Icon(

@@ -7,6 +7,11 @@ import android.content.pm.ApplicationInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,9 +91,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -111,6 +120,8 @@ import com.example.data.TrustedPeerEntity
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.SkeletonPeerCard
 import com.example.ui.components.fileCategoryIcon
+import com.example.ui.components.kiraPressScale
+import com.example.ui.components.kiraStaggeredEntrance
 import com.example.ui.viewmodel.FluxDropViewModel
 
 import androidx.compose.foundation.Image
@@ -281,19 +292,19 @@ fun SendScreen(
                         SelectionGridTile(
                             icon = Icons.Rounded.Description,
                             label = stringResource(R.string.tile_file),
-                            modifier = Modifier.weight(1f).testTag("pick_files_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(0, enabled = settings.animationsEnabled).testTag("pick_files_button"),
                             onClick = { filePicker.launch(arrayOf("*/*")) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Image,
                             label = stringResource(R.string.tile_media),
-                            modifier = Modifier.weight(1f).testTag("pick_media_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(1, enabled = settings.animationsEnabled).testTag("pick_media_button"),
                             onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.ContentPaste,
                             label = stringResource(R.string.tile_paste),
-                            modifier = Modifier.weight(1f).testTag("paste_clipboard_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(2, enabled = settings.animationsEnabled).testTag("paste_clipboard_button"),
                             onClick = {
                                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -309,19 +320,19 @@ fun SendScreen(
                         SelectionGridTile(
                             icon = Icons.AutoMirrored.Rounded.Sort,
                             label = stringResource(R.string.tile_text),
-                            modifier = Modifier.weight(1f).testTag("pick_text_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(3, enabled = settings.animationsEnabled).testTag("pick_text_button"),
                             onClick = { showTextDialog = true },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Folder,
                             label = stringResource(R.string.tile_folder),
-                            modifier = Modifier.weight(1f).testTag("pick_folder_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(4, enabled = settings.animationsEnabled).testTag("pick_folder_button"),
                             onClick = { folderPicker.launch(null) },
                         )
                         SelectionGridTile(
                             icon = Icons.Rounded.Apps,
                             label = stringResource(R.string.tile_app),
-                            modifier = Modifier.weight(1f).testTag("pick_app_button"),
+                            modifier = Modifier.weight(1f).kiraStaggeredEntrance(5, enabled = settings.animationsEnabled).testTag("pick_app_button"),
                             onClick = { showAppsDialog = true },
                         )
                     }
@@ -433,6 +444,8 @@ fun SendScreen(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
+                            .kiraPressScale(0.98f, enabled = settings.animationsEnabled)
                             .clickable { viewModel.openPreview(item) },
                     ) {
                         Row(
@@ -614,8 +627,24 @@ fun SendScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { viewModel.refreshNetwork() }, modifier = Modifier.testTag("rescan_devices_button")) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.cd_scan_devices))
+                    var rescanSpinTarget by remember { mutableFloatStateOf(0f) }
+                    val rescanSpin by animateFloatAsState(
+                        targetValue = rescanSpinTarget,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                        label = "send_rescan_spin",
+                    )
+                    IconButton(
+                        onClick = {
+                            rescanSpinTarget += 360f
+                            viewModel.refreshNetwork()
+                        },
+                        modifier = Modifier.testTag("rescan_devices_button"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.cd_scan_devices),
+                            modifier = Modifier.graphicsLayer { rotationZ = rescanSpin },
+                        )
                     }
                     IconButton(onClick = { showQrScanner = true }, modifier = Modifier.testTag("send_scan_qr_button")) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan pairing QR code")
@@ -799,6 +828,12 @@ fun SendScreen(
                         customLabel = customLabel,
                         isSwarmMode = isSwarmMode,
                         isSwarmSelected = isSelected,
+                        modifier = Modifier
+                            .animateItem()
+                            .kiraStaggeredEntrance(
+                                index = sortedPeers.indexOf(peer).coerceAtMost(6),
+                                enabled = settings.animationsEnabled,
+                            ),
                         onClick = {
                             if (isSwarmMode) viewModel.toggleSwarmPeerSelection(peer.id)
                             else viewModel.sendToPeer(peer)
@@ -1495,11 +1530,16 @@ private fun SelectionGridTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     Surface(
         modifier = modifier
             .height(90.dp)
+            .kiraPressScale(0.94f)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -1536,6 +1576,7 @@ private fun ReferencePeerCard(
     onPushClipboard: () -> Unit,
     onEditLabel: () -> Unit,
     onToggleFavourite: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var peerMenuOpen by remember(peer.id) { mutableStateOf(false) }
     val icon = when (peer.deviceType) {
@@ -1549,20 +1590,33 @@ private fun ReferencePeerCard(
         append(customLabel?.nickname?.takeIf { it.isNotBlank() } ?: peer.alias)
     }
     val isPinned = customLabel?.pinned == true
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isSwarmMode && isSwarmSelected) {
+    val cardBg by animateColorAsState(
+        targetValue = if (isSwarmMode && isSwarmSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        border = when {
-            isSwarmMode && isSwarmSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-            isPinned -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-            else -> null
+        animationSpec = tween(200),
+        label = "peer_card_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isSwarmMode && isSwarmSelected -> MaterialTheme.colorScheme.primary
+            isPinned -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else -> androidx.compose.ui.graphics.Color.Transparent
         },
-        modifier = Modifier
+        animationSpec = tween(200),
+        label = "peer_card_border",
+    )
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cardBg,
+        border = if (borderColor != androidx.compose.ui.graphics.Color.Transparent) {
+            BorderStroke(if (isSwarmMode && isSwarmSelected) 1.5.dp else 1.dp, borderColor)
+        } else null,
+        modifier = modifier
             .fillMaxWidth()
+            .kiraPressScale(0.97f)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("send_to_peer_button"),

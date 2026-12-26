@@ -5,9 +5,16 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.core.audio.WalkieLiveUiState
+import com.example.ui.components.PulseHaloDot
 import java.util.Locale
 
 /**
@@ -98,24 +106,37 @@ fun WalkieTalkieScreen(
         onBack()
     }
 
-    val liveColor = when {
+    val targetLiveColor = when {
         state.isTalking -> Color(0xFFE0533C) // Warm transmitting crimson
         state.isReceiving -> Color(0xFF4CAF50) // Live incoming emerald
         else -> MaterialTheme.colorScheme.primary
     }
+    val liveColor by animateColorAsState(
+        targetValue = targetLiveColor,
+        animationSpec = tween(220),
+        label = "walkie_live_color",
+    )
+
+    val idleBreathTransition = rememberInfiniteTransition(label = "walkie_breath")
+    val idleBreath by idleBreathTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(1700), RepeatMode.Reverse),
+        label = "walkie_idle_breath",
+    )
 
     val ringScale by animateFloatAsState(
         targetValue = when {
             state.isTalking -> 1.18f + (state.audioLevel * 0.36f)
             state.isReceiving -> 1.14f + (state.audioLevel * 0.32f)
-            else -> 1.0f
+            else -> idleBreath
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "walkieRingScale",
     )
     val buttonScale by animateFloatAsState(
-        targetValue = if (state.isTalking) 0.94f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (state.isTalking) 0.92f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
         label = "walkieButtonScale",
     )
 
@@ -196,11 +217,10 @@ fun WalkieTalkieScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(liveColor),
+                    PulseHaloDot(
+                        color = liveColor,
+                        pulsing = state.isTalking || state.isReceiving,
+                        dotSize = 8.dp,
                     )
                     Text(
                         text = when {
@@ -218,24 +238,31 @@ fun WalkieTalkieScreen(
                 }
             }
 
-            // Concentric pulsing rings + big round PTT button
+            // Concentric reactive pulse rings + big round PTT button
             Box(
-                modifier = Modifier.size(300.dp),
+                modifier = Modifier.size(310.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(236.dp)
+                        .scale(ringScale * 1.24f)
+                        .clip(CircleShape)
+                        .background(liveColor.copy(alpha = if (state.isTalking || state.isReceiving) 0.07f else 0.025f)),
+                )
                 Box(
                     modifier = Modifier
                         .size(230.dp)
                         .scale(ringScale * 1.12f)
                         .clip(CircleShape)
-                        .background(liveColor.copy(alpha = if (state.isTalking || state.isReceiving) 0.11f else 0.05f)),
+                        .background(liveColor.copy(alpha = if (state.isTalking || state.isReceiving) 0.12f else 0.05f)),
                 )
                 Box(
                     modifier = Modifier
                         .size(226.dp)
                         .scale(ringScale)
                         .clip(CircleShape)
-                        .background(liveColor.copy(alpha = if (state.isTalking || state.isReceiving) 0.22f else 0.09f)),
+                        .background(liveColor.copy(alpha = if (state.isTalking || state.isReceiving) 0.24f else 0.09f)),
                 )
 
                 // Giant round HOLD TO TALK button
@@ -306,23 +333,31 @@ fun WalkieTalkieScreen(
                 }
             }
 
-            // Live 12-bar audio level visualizer
+            // Live 12-bar audio level visualizer with smooth interpolated heights
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.height(34.dp),
             ) {
                 val pattern = listOf(0.35f, 0.55f, 0.78f, 0.92f, 1.0f, 0.85f, 0.85f, 1.0f, 0.92f, 0.78f, 0.55f, 0.35f)
-                pattern.forEach { weight ->
-                    val activeHeight = if (state.isTalking || state.isReceiving) {
-                        (6f + state.audioLevel * weight * 26f).coerceIn(6f, 32f)
+                pattern.forEachIndexed { idx, weight ->
+                    val targetHeight = if (state.isTalking || state.isReceiving) {
+                        (6f + state.audioLevel * weight * 26f).coerceIn(6f, 32f).dp
                     } else {
-                        6f
+                        6.dp
                     }
+                    val smoothHeight by animateDpAsState(
+                        targetValue = targetHeight,
+                        animationSpec = spring(
+                            dampingRatio = 0.68f,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "walkie_bar_$idx",
+                    )
                     Box(
                         modifier = Modifier
                             .width(5.dp)
-                            .height(activeHeight.dp)
+                            .height(smoothHeight)
                             .clip(CircleShape)
                             .background(
                                 if (state.isTalking || state.isReceiving) liveColor

@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,11 +52,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableFloatStateOf
 import com.example.R
 import com.example.core.model.PeerDevice
 import kotlin.math.PI
@@ -71,12 +77,30 @@ fun RadarScreen(
 ) {
     BackHandler(onBack = onBack)
     var selectedPeer by remember(peers) { mutableStateOf(peers.firstOrNull()) }
+    var refreshSpinTarget by remember { mutableFloatStateOf(0f) }
+    val refreshSpin by animateFloatAsState(
+        targetValue = refreshSpinTarget,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        label = "radar_refresh_spin",
+    )
     val transition = rememberInfiniteTransition(label = "radar_sweep")
     val sweepAngle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
         label = "sweep",
+    )
+    val wavePulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "radar_wave",
+    )
+    val blipPulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "blip_pulse",
     )
 
     val ringColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
@@ -108,8 +132,18 @@ fun RadarScreen(
                     }
                     Text("Device Radar", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp))
                 }
-                IconButton(onClick = onRescan, modifier = Modifier.testTag("radar_rescan_button")) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan devices")
+                IconButton(
+                    onClick = {
+                        refreshSpinTarget += 360f
+                        onRescan()
+                    },
+                    modifier = Modifier.testTag("radar_rescan_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Rescan devices",
+                        modifier = Modifier.graphicsLayer { rotationZ = refreshSpin },
+                    )
                 }
             }
 
@@ -142,24 +176,43 @@ fun RadarScreen(
                                 )
                             }
 
-                            // Sweep wedge
+                            // Expanding discovery pulse ring
+                            drawCircle(
+                                color = accentColor.copy(alpha = (1f - wavePulse) * 0.36f),
+                                radius = maxR * (0.08f + wavePulse * 0.92f),
+                                center = center,
+                                style = Stroke(width = 3.5f),
+                            )
+
+                            // Translucent sweeping radar wedge
+                            drawArc(
+                                color = accentColor.copy(alpha = 0.14f),
+                                startAngle = sweepAngle - 46f,
+                                sweepAngle = 46f,
+                                useCenter = true,
+                                topLeft = Offset(center.x - maxR, center.y - maxR),
+                                size = androidx.compose.ui.geometry.Size(maxR * 2f, maxR * 2f),
+                            )
+
+                            // Sweep leading beam
                             val rad = sweepAngle * PI / 180.0
                             val end = Offset(
                                 center.x + (cos(rad) * maxR).toFloat(),
                                 center.y + (sin(rad) * maxR).toFloat(),
                             )
                             drawLine(
-                                brush = Brush.linearGradient(listOf(accentColor.copy(alpha = 0.05f), accentColor.copy(alpha = 0.65f)), center, end),
+                                brush = Brush.linearGradient(listOf(accentColor.copy(alpha = 0.08f), accentColor.copy(alpha = 0.8f)), center, end),
                                 start = center,
                                 end = end,
                                 strokeWidth = 5f,
                             )
 
-                            // Self node
+                            // Self node with soft glow
+                            drawCircle(color = accentColor.copy(alpha = 0.24f), radius = 26f + blipPulse * 8f, center = center)
                             drawCircle(color = accentColor, radius = 14f, center = center)
-                            drawCircle(color = Color.White.copy(alpha = 0.8f), radius = 5f, center = center)
+                            drawCircle(color = Color.White.copy(alpha = 0.85f), radius = 5f, center = center)
 
-                            // Peer nodes grouped by latency ring
+                            // Peer nodes grouped by latency ring with pulsing halo
                             peers.forEachIndexed { idx, peer ->
                                 val ringFactor = when {
                                     peer.latencyMs in 1..25 -> 0.30f
@@ -173,6 +226,11 @@ fun RadarScreen(
                                     center.y + (sin(pRad) * maxR * ringFactor).toFloat(),
                                 )
                                 val isSel = selectedPeer?.id == peer.id
+                                drawCircle(
+                                    color = (if (isSel) accentColor else peerColor).copy(alpha = 0.25f * blipPulse),
+                                    radius = if (isSel) 34f else 22f,
+                                    center = pt,
+                                )
                                 drawCircle(
                                     color = if (isSel) accentColor else peerColor,
                                     radius = if (isSel) 20f else 13f,

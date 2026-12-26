@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,14 +32,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.core.model.FluxSettings
 import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.EncryptedVaultManager
@@ -50,6 +56,9 @@ fun AppLockOverlay(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val shakeOffset = remember { Animatable(0f) }
     val activity = remember(context) { context.findActivity() }
     val biometricAvailable = remember(context) { BiometricAuthHelper.isAvailable(context) }
     var pinInput by remember { mutableStateOf("") }
@@ -86,7 +95,11 @@ fun AppLockOverlay(
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .kiraStaggeredEntrance(0, offsetYPx = 28f)
+                .graphicsLayer { translationX = shakeOffset.value },
         ) {
             Column(
                 modifier = Modifier.padding(28.dp),
@@ -138,10 +151,15 @@ fun AppLockOverlay(
                             onUnlocked()
                         } else {
                             pinError = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch { shakeOffset.playErrorShake() }
                         }
                     },
                     enabled = pinInput.length >= 4,
-                    modifier = Modifier.fillMaxWidth().testTag("app_lock_unlock_button"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kiraPressScale(0.96f)
+                        .testTag("app_lock_unlock_button"),
                 ) {
                     Text("Unlock")
                 }

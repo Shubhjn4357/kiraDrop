@@ -41,12 +41,16 @@ class MeshChatEngine(
     private val onClipboardReceived: (senderAlias: String, text: String) -> Unit = { _, _ -> },
     private val onEnqueueOffline: (msgId: String, targetFp: String, rawJson: String) -> Unit = { _, _, _ -> },
     private val onSaveIncomingAttachment: (type: String, base64Data: String) -> String? = { _, _ -> null },
-    private val onMessageDeleted: (targetMsgId: String) -> Unit = {},
-    private val onMessageEdited: (targetMsgId: String, newText: String) -> Unit = { _, _ -> },
+    private val onMessageDeleted: (targetMsgId: String, senderFingerprint: String) -> Unit = { _, _ -> },
+    private val onMessageEdited: (targetMsgId: String, senderFingerprint: String, newText: String) -> Unit = { _, _, _ -> },
     private val onMessageReacted: (targetMsgId: String, emoji: String) -> Unit = { _, _ -> },
     private val onTypingReceived: (senderFingerprint: String, senderAlias: String, isTyping: Boolean) -> Unit = { _, _, _ -> },
     private val onReadAckReceived: (targetMsgId: String) -> Unit = {},
     private val onCallSignalReceived: (senderIp: String, signalJson: String) -> Unit = { _, _ -> },
+    private val onChannelCreated: (channelName: String, creatorFingerprint: String) -> Unit = { _, _ -> },
+    private val onChannelDeleted: (channelName: String, senderFingerprint: String) -> Unit = { _, _ -> },
+    private val onChannelTransferred: (channelName: String, senderFingerprint: String, newOwnerFingerprint: String) -> Unit = { _, _, _ -> },
+    private val onChannelModsUpdated: (channelName: String, senderFingerprint: String, modsCsv: String) -> Unit = { _, _, _ -> },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var multicastSocket: MulticastSocket? = null
@@ -266,6 +270,54 @@ class MeshChatEngine(
         )
     }
 
+    fun broadcastChannelCreate(channelName: String) {
+        val clean = channelName.trim().lowercase().take(24)
+        if (clean.isEmpty()) return
+        sendControlPacket(
+            kind = "CHANNEL_CREATE",
+            targetMsgId = "",
+            targetFingerprint = "",
+            extraText = clean,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastChannelDelete(channelName: String) {
+        val clean = channelName.trim().lowercase().take(24)
+        if (clean.isEmpty()) return
+        sendControlPacket(
+            kind = "CHANNEL_DELETE",
+            targetMsgId = "",
+            targetFingerprint = "",
+            extraText = clean,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastChannelTransfer(channelName: String, newOwnerFingerprint: String) {
+        val clean = channelName.trim().lowercase().take(24)
+        if (clean.isEmpty() || newOwnerFingerprint.isBlank()) return
+        sendControlPacket(
+            kind = "CHANNEL_TRANSFER",
+            targetMsgId = newOwnerFingerprint,
+            targetFingerprint = "",
+            extraText = clean,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
+    fun broadcastChannelMods(channelName: String, modsCsv: String) {
+        val clean = channelName.trim().lowercase().take(24)
+        if (clean.isEmpty()) return
+        sendControlPacket(
+            kind = "CHANNEL_MODS",
+            targetMsgId = modsCsv.take(512),
+            targetFingerprint = "",
+            extraText = clean,
+            ttl = FluxProtocol.MESH_MAX_TTL,
+        )
+    }
+
     private fun sendControlPacket(
         kind: String,
         targetMsgId: String,
@@ -275,7 +327,10 @@ class MeshChatEngine(
         ttl: Int = 2,
     ) {
         val msgId = UUID.randomUUID().toString()
+        val nowMs = System.currentTimeMillis()
         markSeen(msgId)
+        val canonical = "$kind|$selfFingerprint|$targetMsgId|$extraText|$nowMs"
+        val sigB64 = if (kind != "TYPING") meshCrypto.signData(canonical) else ""
         val payload = JSONObject().apply {
             put("kind", kind)
             put("msgId", msgId)
@@ -285,9 +340,13 @@ class MeshChatEngine(
             put("targetFingerprint", targetFingerprint)
             put("text", extraText)
             put("flag", extraFlag)
-            put("timestampMs", System.currentTimeMillis())
+            put("timestampMs", nowMs)
             put("ttl", ttl)
             put("hopCount", 0)
+            if (sigB64.isNotBlank()) {
+                put("senderPubKey", meshCrypto.publicKeyBase64)
+                put("sig", sigB64)
+            }
         }.toString()
         scope.launch {
             broadcastUdp(payload)
@@ -328,18 +387,52 @@ class MeshChatEngine(
         if (isForMe) {
             val senderAlias = obj.optString("senderAlias", "Mesh Node").take(32)
             val targetMsgId = obj.optString("targetMsgId", "")
+            val sigB64 = obj.optString("sig", "")
+            val sigPubKey = obj.optString("senderPubKey", "")
+                .ifBlank { peersProvider().firstOrNull { it.fingerprint == originFp }?.meshPublicKey.orEmpty() }
+            val extraText = obj.optString("text", "")
+            val pktTs = obj.optLong("timestampMs", 0L)
+            val isPrivileged = kind in setOf("DELETE", "EDIT", "CHANNEL_DELETE", "CHANNEL_TRANSFER", "CHANNEL_MODS")
+            if (isPrivileged && sigB64.isNotBlank()) {
+                val canonical = "$kind|$originFp|$targetMsgId|$extraText|$pktTs"
+                if (!meshCrypto.verifyData(canonical, sigB64, sigPubKey)) {
+                    return false // invalid cryptographic signature — drop silently
+                }
+            }
             when (kind) {
                 "CLIPBOARD" -> {
-                    val clip = obj.optString("text").trim().take(2000)
+                    val clip = extraText.trim().take(2000)
                     if (clip.isNotEmpty() && currentSettings.sharedClipboardSync) {
                         onClipboardReceived(senderAlias, clip)
                     }
                 }
-                "DELETE" -> if (targetMsgId.isNotBlank()) onMessageDeleted(targetMsgId)
-                "REACT" -> if (targetMsgId.isNotBlank()) onMessageReacted(targetMsgId, obj.optString("text", ""))
+                "DELETE" -> if (targetMsgId.isNotBlank() && originFp.isNotBlank()) onMessageDeleted(targetMsgId, originFp)
+                "REACT" -> if (targetMsgId.isNotBlank()) onMessageReacted(targetMsgId, extraText)
                 "EDIT" -> {
-                    val updated = obj.optString("text").trim().take(1500)
-                    if (targetMsgId.isNotBlank() && updated.isNotEmpty()) onMessageEdited(targetMsgId, updated)
+                    val updated = extraText.trim().take(1500)
+                    if (targetMsgId.isNotBlank() && originFp.isNotBlank() && updated.isNotEmpty()) {
+                        onMessageEdited(targetMsgId, originFp, updated)
+                    }
+                }
+                "CHANNEL_CREATE" -> {
+                    val ch = extraText.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+                    if (ch.isNotEmpty() && originFp.isNotBlank()) onChannelCreated(ch, originFp)
+                }
+                "CHANNEL_DELETE" -> {
+                    val ch = extraText.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+                    if (ch.isNotEmpty() && originFp.isNotBlank()) onChannelDeleted(ch, originFp)
+                }
+                "CHANNEL_TRANSFER" -> {
+                    val ch = extraText.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+                    if (ch.isNotEmpty() && originFp.isNotBlank() && targetMsgId.isNotBlank()) {
+                        onChannelTransferred(ch, originFp, targetMsgId)
+                    }
+                }
+                "CHANNEL_MODS" -> {
+                    val ch = extraText.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
+                    if (ch.isNotEmpty() && originFp.isNotBlank()) {
+                        onChannelModsUpdated(ch, originFp, targetMsgId)
+                    }
                 }
                 "TYPING" -> onTypingReceived(originFp, senderAlias, obj.optBoolean("flag", false))
                 "READ_ACK" -> if (targetMsgId.isNotBlank()) onReadAckReceived(targetMsgId)

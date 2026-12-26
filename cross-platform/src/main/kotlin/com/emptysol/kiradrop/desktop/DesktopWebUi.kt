@@ -115,9 +115,11 @@ object DesktopWebUi {
   .switch input:checked + .slider { background: var(--accent-container); border-color: var(--accent); }
   .switch input:checked + .slider::before { transform: translateX(20px); background: var(--accent); }
   .input { width: 100%; background: var(--bg); border: 1px solid var(--outline-variant); color: var(--text); border-radius: 12px; padding: 8px 10px; font-size: 12.5px; font-family: ui-monospace, Menlo, monospace; }
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(12,10,8,0.82); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 60; }
+  @keyframes sheetUp { from { transform: translateY(28px); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(12,10,8,0.72); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; padding: 0; z-index: 60; }
   .modal-backdrop[hidden] { display: none; }
-  .modal { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--outline-variant); border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .modal { width: 100%; max-width: 520px; background: var(--surface); border-top: 1px solid var(--outline-variant); border-radius: 28px 28px 0 0; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 12px; animation: sheetUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; max-height: 88vh; overflow-y: auto; }
+  .modal::before { content: ""; display: block; width: 38px; height: 4px; border-radius: 99px; background: var(--muted); opacity: 0.4; margin: 0 auto 4px; }
   .notes { max-height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; }
   .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .chips { display: flex; gap: 7px; flex-wrap: wrap; margin: 8px 0; }
@@ -262,16 +264,16 @@ object DesktopWebUi {
             <div><strong>Auto-update from GitHub</strong><div class="sub">Automatically download matching release package</div></div>
             <label class="switch" aria-label="Auto-update from GitHub"><input type="checkbox" id="updAutoDownload" checked><span class="slider"></span></label>
           </div>
-          <div class="setting-row" style="flex-direction:column;align-items:stretch;">
-            <div><strong>GitHub repository</strong><div class="sub">owner/repo used for releases</div></div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-              <input id="updRepoInput" class="input" type="text" value="${DesktopUpdater.DEFAULT_REPO}" placeholder="owner/repo" />
-              <button type="button" class="btn-sec" id="updSaveRepoBtn">Save</button>
-            </div>
+          <div class="setting-row">
+            <div><strong>Source repository</strong><div class="sub">@Shubhjn4357 · <a id="updRepoLink" href="https://github.com/${DesktopUpdater.DEFAULT_REPO}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">${DesktopUpdater.DEFAULT_REPO}</a></div></div>
+            <span class="pill" style="color:var(--accent);border-color:rgba(229,195,132,0.35);">GitHub</span>
           </div>
           <div class="setting-row">
-            <div><strong>Check for updates</strong><div class="sub" id="updStatusLine">Current version v${DesktopUpdater.APP_VERSION}</div></div>
-            <button type="button" class="btn-sec" id="updCheckBtn">Check now</button>
+            <div><strong>Software update</strong><div class="sub" id="updStatusLine">Current version v${DesktopUpdater.APP_VERSION}</div></div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-sec" id="updDirectBtn" hidden style="background:var(--accent);color:var(--on-accent);border-color:var(--accent);">Update</button>
+              <button type="button" class="btn-sec" id="updCheckBtn">Check now</button>
+            </div>
           </div>
         </div>
       </section>
@@ -505,15 +507,19 @@ setInterval(refreshGeo, 2500);
 let lastUpdateInfo = null;
 const updAutoCheckEl = document.getElementById('updAutoCheck');
 const updAutoDownloadEl = document.getElementById('updAutoDownload');
-const updRepoInput = document.getElementById('updRepoInput');
+const updRepoLink = document.getElementById('updRepoLink');
 const updStatusLine = document.getElementById('updStatusLine');
 const updCheckBtn = document.getElementById('updCheckBtn');
+const updDirectBtn = document.getElementById('updDirectBtn');
 const updModal = document.getElementById('updateModal');
 function applyUpdatePrefs(p) {
   if (!p) return;
   updAutoCheckEl.checked = !!p.autoCheckUpdates;
   updAutoDownloadEl.checked = !!p.autoUpdateEnabled;
-  if (p.repoSlug) updRepoInput.value = p.repoSlug;
+  if (p.repoSlug && updRepoLink) {
+    updRepoLink.textContent = p.repoSlug;
+    updRepoLink.href = 'https://github.com/' + p.repoSlug;
+  }
 }
 async function saveUpdatePrefs(patch) {
   try {
@@ -545,15 +551,17 @@ async function checkUpdates(manual) {
     applyUpdatePrefs(d.prefs);
     if (!d.ok) { if (manual) updStatusLine.textContent = d.error || 'Could not reach GitHub Releases.'; return; }
     if (d.isUpdateAvailable) {
+      lastUpdateInfo = d;
+      updDirectBtn.hidden = false;
       updStatusLine.textContent = 'Update v' + d.latestVersion + ' available!' + (d.downloadedPath ? ' · Downloaded' : '');
       if (manual || !d.skipped) openUpdateModal(d);
-    } else { updStatusLine.textContent = 'Up to date · v' + d.currentVersion; if (manual) openUpdateModal(d); }
+    } else { updDirectBtn.hidden = true; updStatusLine.textContent = 'Up to date · v' + d.currentVersion; if (manual) openUpdateModal(d); }
   } catch (e) { if (manual) updStatusLine.textContent = 'Offline or unable to reach GitHub.'; }
   finally { updCheckBtn.disabled = false; }
 }
 updAutoCheckEl.addEventListener('change', () => saveUpdatePrefs({ autoCheckUpdates: updAutoCheckEl.checked }));
 updAutoDownloadEl.addEventListener('change', () => saveUpdatePrefs({ autoUpdateEnabled: updAutoDownloadEl.checked }));
-document.getElementById('updSaveRepoBtn').addEventListener('click', () => saveUpdatePrefs({ repoSlug: updRepoInput.value.trim() }));
+updDirectBtn.addEventListener('click', () => { if (lastUpdateInfo) openUpdateModal(lastUpdateInfo); else checkUpdates(true); });
 updCheckBtn.addEventListener('click', () => checkUpdates(true));
 document.getElementById('updCloseBtn').addEventListener('click', () => { updModal.hidden = true; });
 updModal.addEventListener('click', e => { if (e.target === updModal) updModal.hidden = true; });

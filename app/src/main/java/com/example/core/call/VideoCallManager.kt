@@ -73,6 +73,11 @@ class VideoCallManager(
     private var audioTrack: AudioTrack? = null
     private var videoTrack: VideoTrack? = null
 
+    private val teardownLock = Any()
+    @Volatile
+    private var isEndingCall = false
+    @Volatile
+    private var isFrontCamera = true
     private var pendingOffer: CallSignal? = null
     private var pendingOfferTransport: CallTransport = CallTransport.LAN_MESH
     private var pendingOfferRoom: String = ""
@@ -80,6 +85,8 @@ class VideoCallManager(
     private var timerJob: Job? = null
     private var previousAudioMode: Int? = null
     private var previousSpeaker: Boolean? = null
+
+    val isUsingFrontCamera: Boolean get() = isFrontCamera
 
     val relayClient = CallRelayClient(
         selfFpShort = { selfFp().take(12) },
@@ -362,19 +369,32 @@ class VideoCallManager(
 
     fun toggleMute() {
         val next = !_uiState.value.isMuted
-        audioTrack?.setEnabled(!next)
+        runCatching { audioTrack?.setEnabled(!next) }
         _uiState.update { it.copy(isMuted = next) }
     }
 
     fun toggleCamera() {
         val vt = videoTrack ?: return
         val nextOff = !_uiState.value.isCameraOff
-        vt.setEnabled(!nextOff)
+        runCatching { vt.setEnabled(!nextOff) }
         _uiState.update { it.copy(isCameraOff = nextOff) }
     }
 
     fun switchCamera() {
-        videoCapturer?.switchCamera(null)
+        val capturer = videoCapturer ?: return
+        runCatching {
+            capturer.switchCamera(
+                object : CameraVideoCapturer.CameraSwitchHandler {
+                    override fun onCameraSwitchDone(isFront: Boolean) {
+                        isFrontCamera = isFront
+                    }
+
+                    override fun onCameraSwitchError(errorDescription: String?) {
+                        Log.w(TAG, "Camera switch error: $errorDescription")
+                    }
+                },
+            )
+        }
     }
 
     fun toggleSpeaker() {
@@ -436,7 +456,9 @@ class VideoCallManager(
                         _uiState.update { it.copy(statusText = "Reconnecting…") }
                     }
                     PeerConnection.PeerConnectionState.CLOSED -> {
-                        if (_uiState.value.phase != CallPhase.IDLE) endCallInternal("")
+                        if (!isEndingCall && _uiState.value.phase != CallPhase.IDLE) {
+                            endCallInternal("")
+                        }
                     }
                     else -> Unit
                 }
@@ -562,39 +584,86 @@ class VideoCallManager(
         }
     }
 
-    private fun endCallInternal(status: String) {
-        timerJob?.cancel()
-        timerJob = null
-        pendingOffer = null
-        pendingIce.clear()
-        _localVideoTrack.value = null
-        _remoteVideoTrack.value = null
+    private fun endCallInternal(status: String, synchronous: Boolean = false) {
+        val pcToClose: PeerConnection?
+        val capturerToStop: CameraVideoCapturer?
+        val vSourceToDispose: VideoSource?
+        val texHelperToDispose: SurfaceTextureHelper?
+        val aSourceToDispose: AudioSource?
 
-        runCatching { videoCapturer?.stopCapture() }
-        runCatching { videoCapturer?.dispose() }
-        videoCapturer = null
-        runCatching { videoSource?.dispose() }
-        videoSource = null
-        runCatching { surfaceTextureHelper?.dispose() }
-        surfaceTextureHelper = null
-        runCatching { audioSource?.dispose() }
-        audioSource = null
-        videoTrack = null
-        audioTrack = null
-        runCatching { peerConnection?.close() }
-        runCatching { peerConnection?.dispose() }
-        peerConnection = null
-        restoreAudio()
-        _uiState.value = CallUiState(statusText = status)
+        synchronized(teardownLock) {
+            if (isEndingCall && !synchronous) return
+            isEndingCall = true
+
+            timerJob?.cancel()
+            timerJob = null
+            pendingOffer = null
+            pendingIce.clear()
+
+            // Immediately mute/disable tracks so audio & video stop before teardown
+            runCatching { audioTrack?.setEnabled(false) }
+            runCatching { videoTrack?.setEnabled(false) }
+
+            // Detach UI flows first so Compose releases SurfaceViewRenderers cleanly
+            _localVideoTrack.value = null
+            _remoteVideoTrack.value = null
+
+            capturerToStop = videoCapturer
+            videoCapturer = null
+            vSourceToDispose = videoSource
+            videoSource = null
+            texHelperToDispose = surfaceTextureHelper
+            surfaceTextureHelper = null
+            aSourceToDispose = audioSource
+            audioSource = null
+            videoTrack = null
+            audioTrack = null
+            pcToClose = peerConnection
+            peerConnection = null
+            isFrontCamera = true
+
+            _uiState.value = CallUiState(statusText = status)
+        }
+
+        val performNativeDispose: () -> Unit = {
+            try {
+                runCatching { capturerToStop?.stopCapture() }
+                runCatching { capturerToStop?.dispose() }
+                runCatching { pcToClose?.close() }
+                runCatching { pcToClose?.dispose() }
+                runCatching { vSourceToDispose?.dispose() }
+                runCatching { texHelperToDispose?.stopListening() }
+                runCatching { texHelperToDispose?.dispose() }
+                runCatching { aSourceToDispose?.dispose() }
+                restoreAudio()
+            } finally {
+                synchronized(teardownLock) {
+                    isEndingCall = false
+                }
+            }
+        }
+
+        if (synchronous) {
+            performNativeDispose()
+        } else {
+            scope.launch {
+                // Give Compose one short frame window to removeSink() & release SurfaceViewRenderers
+                // before disposing native WebRTC tracks/sources/peerConnection.
+                delay(180L)
+                performNativeDispose()
+            }
+        }
     }
 
     fun release() {
-        endCallInternal("")
+        endCallInternal("", synchronous = true)
         relayClient.stopListening()
-        runCatching { peerConnectionFactory?.dispose() }
-        peerConnectionFactory = null
-        runCatching { eglBaseInstance?.release() }
-        eglBaseInstance = null
+        synchronized(teardownLock) {
+            runCatching { peerConnectionFactory?.dispose() }
+            peerConnectionFactory = null
+            runCatching { eglBaseInstance?.release() }
+            eglBaseInstance = null
+        }
     }
 
     private open class SimpleSdpObserver : SdpObserver {

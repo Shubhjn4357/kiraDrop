@@ -38,7 +38,7 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -825,7 +825,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
 
     pinPrompt?.let { prompt ->
         var enteredPin by remember { mutableStateOf("") }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { fluxViewModel.dismissPinPrompt() },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("PIN Required") },

@@ -134,13 +134,28 @@ object DesktopUpdater {
     ): Result<DesktopUpdateInfo> = runCatching {
         val repo = normalizeRepoSlug(repoSlug)
         val url = "https://api.github.com/repos/$repo/releases/latest"
-        val conn = openHttps(url, accept = "application/vnd.github+json")
-        val code = conn.responseCode
-        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+        var conn = openHttps(url, accept = "application/vnd.github+json")
+        var code = conn.responseCode
+        var body = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
             .orEmpty()
         conn.disconnect()
+
+        // Fallback to latest release/prerelease list when /releases/latest returns 404
+        if (code == 404) {
+            conn = openHttps("https://api.github.com/repos/$repo/releases?per_page=1", accept = "application/vnd.github+json")
+            val listCode = conn.responseCode
+            val listBody = (if (listCode in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                .orEmpty()
+            conn.disconnect()
+            if (listCode in 200..299 && listBody.contains("\"tag_name\"")) {
+                code = listCode
+                body = listBody
+            }
+        }
 
         if (code !in 200..299) {
             val msg = if (code == 404) "No published GitHub release found for $repo." else "GitHub returned HTTP $code."

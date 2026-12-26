@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -264,7 +264,7 @@ fun TvHomeScreen(
 
     if (showAliasDialog) {
         var draftAlias by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showAliasDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("TV Device Name") },

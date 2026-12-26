@@ -36,6 +36,9 @@ class VoiceNoteManager(private val context: Context) {
     private val _playingPath = MutableStateFlow<String?>(null)
     val playingPath: StateFlow<String?> = _playingPath.asStateFlow()
 
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
     data class RecordedNote(
         val file: File,
         val durationSec: Int,
@@ -135,11 +138,23 @@ class VoiceNoteManager(private val context: Context) {
                     true
                 }
                 prepare()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runCatching { playbackParams = playbackParams.setSpeed(_playbackSpeed.value) }
+                }
                 start()
             }
             _playingPath.value = path
         }.onFailure {
             stopPlayback()
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.75f, 2.0f)
+        _playbackSpeed.value = clamped
+        val p = player ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { p.playbackParams = p.playbackParams.setSpeed(clamped) }
         }
     }
 

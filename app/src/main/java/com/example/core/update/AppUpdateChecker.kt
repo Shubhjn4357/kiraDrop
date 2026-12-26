@@ -57,7 +57,17 @@ object AppUpdateChecker {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
 
-    fun isValidRepoSlug(repoSlug: String): Boolean = REPO_PATTERN.matches(repoSlug.trim())
+    fun normalizeRepoSlug(raw: String?): String {
+        val clean = raw.orEmpty()
+            .trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .trimEnd('/')
+            .removeSuffix(".git")
+        return if (REPO_PATTERN.matches(clean)) clean else FluxProtocol.DEFAULT_GITHUB_REPO
+    }
+
+    fun isValidRepoSlug(repoSlug: String): Boolean = REPO_PATTERN.matches(normalizeRepoSlug(repoSlug))
 
     fun normalizeVersion(raw: String): String =
         raw.trim().removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
@@ -74,36 +84,59 @@ object AppUpdateChecker {
         return 0
     }
 
+    private fun fetchGitHubJson(endpoint: String, currentVersion: String): Pair<Int, String> {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "${FluxProtocol.APP_BRAND}-Updater/$currentVersion")
+        }
+        val code = conn.responseCode
+        val body = try {
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        } finally {
+            conn.disconnect()
+        }
+        return code to body
+    }
+
     suspend fun checkLatestRelease(
         repoSlug: String,
         currentVersion: String = FluxProtocol.APP_VERSION,
     ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanRepo = repoSlug.trim()
-            require(isValidRepoSlug(cleanRepo)) { "Use GitHub repo format owner/repo" }
-            val endpoint = "https://api.github.com/repos/$cleanRepo/releases/latest"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "${FluxProtocol.APP_BRAND}-Updater/$currentVersion")
+            val cleanRepo = normalizeRepoSlug(repoSlug)
+            var (code, body) = fetchGitHubJson(
+                "https://api.github.com/repos/$cleanRepo/releases/latest",
+                currentVersion,
+            )
+            // Fallback to latest prerelease/release list if /releases/latest has no stable release yet
+            var json: JSONObject? = null
+            if (code == 404) {
+                val (listCode, listBody) = fetchGitHubJson(
+                    "https://api.github.com/repos/$cleanRepo/releases?per_page=1",
+                    currentVersion,
+                )
+                if (listCode in 200..299) {
+                    val arr = JSONArray(listBody)
+                    if (arr.length() > 0) {
+                        json = arr.optJSONObject(0)
+                        code = listCode
+                    }
+                }
             }
-            val code = conn.responseCode
-            val body = try {
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            } finally {
-                conn.disconnect()
+            if (json == null) {
+                if (code == 404) error("No GitHub release published yet for $cleanRepo")
+                if (code !in 200..299) error("GitHub API returned HTTP $code")
+                json = JSONObject(body)
             }
-            if (code == 404) error("No GitHub release published yet for $cleanRepo")
-            if (code !in 200..299) error("GitHub API returned HTTP $code")
-
-            val json = JSONObject(body)
             val tagName = json.optString("tag_name").trim().ifBlank { error("Missing release tag") }
             val version = normalizeVersion(tagName)
             val htmlUrl = json.optString("html_url").trim()
+                .ifBlank { "https://github.com/$cleanRepo/releases/latest" }
             require(htmlUrl.startsWith("https://")) { "Release URL must use HTTPS" }
             val assets = json.optJSONArray("assets") ?: JSONArray()
 

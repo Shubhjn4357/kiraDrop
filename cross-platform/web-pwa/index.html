@@ -486,27 +486,45 @@
     .btn-row .secondary-btn { flex: 1; }
     progress { width: 100%; height: 8px; margin-top: 10px; accent-color: var(--accent); }
 
+    @keyframes sheetSlideUp {
+      from { transform: translateY(32px); opacity: 0.65; }
+      to { transform: translateY(0); opacity: 1; }
+    }
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(12, 10, 8, 0.82);
+      background: rgba(12, 10, 8, 0.72);
+      backdrop-filter: blur(4px);
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: center;
-      padding: 18px;
+      padding: 0;
       z-index: 60;
     }
     .modal-backdrop[hidden] { display: none; }
     .modal {
       width: 100%;
-      max-width: 390px;
+      max-width: 520px;
       background: var(--surface);
-      border: 1px solid var(--outline-variant);
-      border-radius: 22px;
-      padding: 18px;
+      border-top: 1px solid var(--outline-variant);
+      border-radius: 28px 28px 0 0;
+      padding: 14px 20px calc(24px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
       gap: 12px;
+      max-height: 88vh;
+      overflow-y: auto;
+      animation: sheetSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .modal::before {
+      content: "";
+      display: block;
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--muted);
+      opacity: 0.42;
+      margin: 0 auto 4px;
     }
     .scanner-view { width: 100%; aspect-ratio: 1 / 1; background: #0d0b08; border-radius: 16px; overflow: hidden; position: relative; border: 1px solid var(--outline-variant); }
     .scanner-view video { width: 100%; height: 100%; object-fit: cover; }
@@ -875,9 +893,14 @@
               <p>Local Wi-Fi · QR &amp; Browser P2P</p>
             </div>
           </div>
-          <div id="netBadge" class="status-pill" aria-live="polite">
-            <span class="dot"></span>
-            <span id="netBadgeText">Ready</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+            <a href="./download.html" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
+              Download
+            </a>
+            <div id="netBadge" class="status-pill" aria-live="polite">
+              <span class="dot"></span>
+              <span id="netBadgeText">Ready</span>
+            </div>
           </div>
         </header>
 
@@ -1194,22 +1217,22 @@
                 <span class="slider"></span>
               </label>
             </div>
-            <div class="setting-row" style="flex-direction:column;align-items:stretch;">
+            <div class="setting-row">
               <div>
-                <strong>GitHub repository</strong>
-                <small>owner/repo used for checking releases</small>
+                <strong>Source repository</strong>
+                <small>@Shubhjn4357 · <a id="updateRepoLink" href="https://github.com/Shubhjn4357/kiradrop" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">Shubhjn4357/kiradrop</a></small>
               </div>
-              <div style="display:flex;gap:8px;margin-top:8px;">
-                <input type="text" id="updateRepoInput" value="Shubhjn4357/kiradrop" placeholder="owner/repo" aria-label="GitHub repository">
-                <button type="button" class="secondary-btn small" id="saveUpdateRepoBtn">Save</button>
-              </div>
+              <a class="secondary-btn small" href="./download" style="text-decoration:none;">Downloads</a>
             </div>
             <div class="setting-row">
               <div>
-                <strong>Check for updates</strong>
+                <strong>Software update</strong>
                 <small id="updateStatusLine">Current version v2.0.0</small>
               </div>
-              <button type="button" class="secondary-btn small" id="checkUpdateBtn">Check now</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button type="button" class="primary-btn small" id="directUpdateBtn" hidden style="min-height:36px;padding:0 14px;">Update</button>
+                <button type="button" class="secondary-btn small" id="checkUpdateBtn">Check now</button>
+              </div>
             </div>
           </div>
 
@@ -1417,11 +1440,37 @@
 
       if (typeof navigator.share === "function") sharePortalLinkBtn.hidden = false;
 
-      function selectTab(name) {
-        Object.entries(panels).forEach(([key, el]) => { el.hidden = key !== name; });
-        navButtons.forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.tab === name)));
+      const ROUTE_BASE_PATH = (() => {
+        const p = (window.location.pathname || "/").replace(/\/+$/, "");
+        if (p.endsWith("/chat")) return p.slice(0, -5);
+        if (p.endsWith("/transfer")) return p.slice(0, -9);
+        if (p.endsWith("/index.html")) return p.slice(0, -11);
+        return p;
+      })();
+
+      function syncUrlForTab(name) {
+        if (window.location.protocol === "file:" || !window.history || !window.history.replaceState) return;
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          sp.delete("route");
+          sp.delete("tab");
+          let nextPath = (ROUTE_BASE_PATH || "") + "/";
+          if (name === "mesh") nextPath = (ROUTE_BASE_PATH || "") + "/chat";
+          else if (name === "receive" || name === "send") nextPath = (ROUTE_BASE_PATH || "") + "/transfer";
+          else if (name === "settings") sp.set("tab", "settings");
+          const qs = sp.toString();
+          const target = nextPath + (qs ? "?" + qs : "") + (window.location.hash || "");
+          window.history.replaceState(null, "", target);
+        } catch (_) {}
       }
-      navButtons.forEach((btn) => btn.addEventListener("click", () => selectTab(btn.dataset.tab)));
+
+      function selectTab(name, updateUrl = true) {
+        const valid = panels[name] ? name : "receive";
+        Object.entries(panels).forEach(([key, el]) => { el.hidden = key !== valid; });
+        navButtons.forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.tab === valid)));
+        if (updateUrl) syncUrlForTab(valid);
+      }
+      navButtons.forEach((btn) => btn.addEventListener("click", () => selectTab(btn.dataset.tab, true)));
 
       function applyTheme(mode) {
         const clean = mode === "light" ? "light" : "dark";
@@ -1846,7 +1895,7 @@
         launchTarget(target);
       });
 
-      // Boot from URL parameters or saved devices
+      // Boot from URL path/parameters or saved devices
       const params = new URLSearchParams(window.location.search);
       const queryHost = params.get("host");
       const queryPort = params.get("port");
@@ -1854,6 +1903,12 @@
       const queryAuto = params.get("auto");
       const queryMode = params.get("mode");
       const queryRoom = params.get("room");
+      const queryRoute = (params.get("route") || "").toLowerCase();
+      const queryTab = (params.get("tab") || "").toLowerCase();
+      const cleanPath = (window.location.pathname || "").replace(/\/+$/, "").toLowerCase();
+
+      const wantsChat = queryRoute === "chat" || cleanPath.endsWith("/chat") || queryMode === "p2p" || !!queryRoom;
+      const wantsTransfer = queryRoute === "transfer" || cleanPath.endsWith("/transfer");
 
       if (queryTls === "1" || queryTls === "true") setProtocol("https");
       if (queryHost) {
@@ -1862,9 +1917,9 @@
           setProtocol(parsed.protocol);
           hostInput.value = parsed.host;
           portInput.value = parsed.port;
-          if (queryMode === "p2p" || queryRoom) selectTab("mesh");
+          if (wantsChat) selectTab("mesh", true);
           else if (queryAuto === "1" || queryAuto === "true") scheduleAutoConnect(parsed, parsed.host);
-          else { selectTab("send"); setStatus(`Ready to open ${parsed.url}`, "ok"); }
+          else { selectTab("send", true); setStatus(`Ready to open ${parsed.url}`, "ok"); }
         }
       } else {
         const recent = loadRecent();
@@ -1873,12 +1928,15 @@
           hostInput.value = recent[0].host;
           portInput.value = recent[0].port || DEFAULT_PORT;
         }
-        if (queryMode === "p2p" || queryRoom) selectTab("mesh");
+        if (wantsChat) selectTab("mesh", true);
+        else if (wantsTransfer) selectTab("receive", true);
+        else if (queryTab === "settings") selectTab("settings", true);
+        else selectTab("receive", false);
       }
 
       renderPortalQr();
       renderRecent();
-      if (!queryAuto && queryMode !== "p2p" && !queryRoom) checkSameNetwork(true);
+      if (!queryAuto && !wantsChat) checkSameNetwork(true);
 
       window.addEventListener("beforeinstallprompt", (e) => {
         e.preventDefault();
@@ -1900,8 +1958,8 @@
       const UPD_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
       const autoCheckToggle = document.getElementById("autoCheckUpdatesToggle");
       const autoUpdateToggle = document.getElementById("autoUpdateToggle");
-      const updateRepoInput = document.getElementById("updateRepoInput");
-      const saveUpdateRepoBtn = document.getElementById("saveUpdateRepoBtn");
+      const updateRepoLink = document.getElementById("updateRepoLink");
+      const directUpdateBtn = document.getElementById("directUpdateBtn");
       const checkUpdateBtn = document.getElementById("checkUpdateBtn");
       const updateStatusLine = document.getElementById("updateStatusLine");
       const updateModal = document.getElementById("updateModal");
@@ -1918,6 +1976,7 @@
       let pendingSwWorker = null;
       let swRegistration = null;
       let latestReleaseVersion = "";
+      let lastUpdatePopupOpts = null;
 
       function normalizeRepo(raw) {
         const clean = String(raw || "").trim()
@@ -1946,7 +2005,10 @@
         try { localStorage.setItem(UPD_PREFS_KEY, JSON.stringify(merged)); } catch (_) {}
         autoCheckToggle.checked = merged.autoCheck;
         autoUpdateToggle.checked = merged.autoUpdate;
-        updateRepoInput.value = merged.repo;
+        if (updateRepoLink) {
+          updateRepoLink.textContent = merged.repo;
+          updateRepoLink.href = `https://github.com/${merged.repo}`;
+        }
         return merged;
       }
       function parseSemver(v) {
@@ -2004,11 +2066,23 @@
         if (manual) { checkUpdateBtn.disabled = true; updateStatusLine.textContent = "Checking GitHub Releases…"; }
         if (swRegistration) { try { await swRegistration.update(); } catch (_) {} }
         try {
-          const res = await fetch(`https://api.github.com/repos/${prefs.repo}/releases/latest`, {
+          let res = await fetch(`https://api.github.com/repos/${prefs.repo}/releases/latest`, {
             headers: { Accept: "application/vnd.github+json" }
           });
-          if (!res.ok) throw new Error(res.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${res.status}.`);
-          const data = await res.json();
+          let data = null;
+          if (res.status === 404) {
+            const listRes = await fetch(`https://api.github.com/repos/${prefs.repo}/releases?per_page=1`, {
+              headers: { Accept: "application/vnd.github+json" }
+            });
+            if (listRes.ok) {
+              const arr = await listRes.json();
+              if (Array.isArray(arr) && arr.length > 0) data = arr[0];
+            }
+          }
+          if (!data) {
+            if (!res.ok) throw new Error(res.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${res.status}.`);
+            data = await res.json();
+          }
           const tag = String(data.tag_name || "").trim();
           const latest = tag.replace(/^v/i, "");
           if (!latest) throw new Error("Release is missing a version tag.");
@@ -2021,20 +2095,24 @@
           const notes = String(data.body || "").trim().slice(0, 1800);
           if (newer) {
             updateStatusLine.textContent = `Update v${latest} available!`;
+            const popupOpts = {
+              title: `Update Available · v${latest}`,
+              sub: `Installed v${APP_VERSION} → Latest v${latest}${asset ? " · " + asset.name : ""}`,
+              notes,
+              status: pendingSwWorker ? "A newer web app build is also ready to reload." : "",
+              showReload: !!pendingSwWorker,
+              downloadUrl: assetUrl,
+              downloadLabel: asset ? `Download ${asset.name}` : "Download Update",
+              releaseUrl,
+              showSkip: true
+            };
+            lastUpdatePopupOpts = popupOpts;
+            if (directUpdateBtn) directUpdateBtn.hidden = false;
             if (manual || prefs.skippedVersion !== latest) {
-              openUpdatePopup({
-                title: `Update Available · v${latest}`,
-                sub: `Installed v${APP_VERSION} → Latest v${latest}${asset ? " · " + asset.name : ""}`,
-                notes,
-                status: pendingSwWorker ? "A newer web app build is also ready to reload." : "",
-                showReload: !!pendingSwWorker,
-                downloadUrl: assetUrl,
-                downloadLabel: asset ? `Download ${asset.name}` : "Download Update",
-                releaseUrl,
-                showSkip: true
-              });
+              openUpdatePopup(popupOpts);
             }
           } else {
+            if (directUpdateBtn) directUpdateBtn.hidden = true;
             updateStatusLine.textContent = `Up to date · v${APP_VERSION}`;
             if (manual) {
               openUpdatePopup({
@@ -2059,10 +2137,12 @@
       const initialUpdatePrefs = saveUpdatePrefs({});
       autoCheckToggle.addEventListener("change", () => saveUpdatePrefs({ autoCheck: autoCheckToggle.checked }));
       autoUpdateToggle.addEventListener("change", () => saveUpdatePrefs({ autoUpdate: autoUpdateToggle.checked }));
-      saveUpdateRepoBtn.addEventListener("click", () => {
-        const saved = saveUpdatePrefs({ repo: updateRepoInput.value });
-        updateStatusLine.textContent = `Saved repo: ${saved.repo} · v${APP_VERSION}`;
-      });
+      if (directUpdateBtn) {
+        directUpdateBtn.addEventListener("click", () => {
+          if (lastUpdatePopupOpts) openUpdatePopup(lastUpdatePopupOpts);
+          else checkForUpdates(true);
+        });
+      }
       checkUpdateBtn.addEventListener("click", () => checkForUpdates(true));
       closeUpdateModalBtn.addEventListener("click", () => { updateModal.hidden = true; });
       updateModal.addEventListener("click", (e) => { if (e.target === updateModal) updateModal.hidden = true; });

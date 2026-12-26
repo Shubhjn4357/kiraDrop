@@ -59,7 +59,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -819,7 +819,7 @@ fun SendScreen(
     }
 
     if (showManualDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showManualDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Manual Sending") },
@@ -860,7 +860,7 @@ fun SendScreen(
     }
 
     if (showTextDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showTextDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Enter text") },
@@ -889,7 +889,7 @@ fun SendScreen(
     }
 
     if (showFavouritesDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showFavouritesDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Favourites") },
@@ -946,7 +946,7 @@ fun SendScreen(
     }
 
     if (showModeDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showModeDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Send mode") },
@@ -976,7 +976,7 @@ fun SendScreen(
     }
 
     if (showTroubleshootDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showTroubleshootDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Troubleshoot Discovery") },
@@ -1015,7 +1015,7 @@ fun SendScreen(
                 it.name.lowercase().contains(q) || it.packageName.lowercase().contains(q)
             }
         }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showAppsDialog = false; appSearchQuery = "" },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text(stringResource(R.string.select_app_title)) },
@@ -1148,7 +1148,7 @@ fun SendScreen(
         var selectedPeer by remember { mutableStateOf(sortedPeers.firstOrNull()) }
         var sendWhenOnline by remember { mutableStateOf(true) }
         var delayMinutes by remember { mutableStateOf(15) }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showScheduleDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Schedule Drop") },
@@ -1220,7 +1220,7 @@ fun SendScreen(
         var bypassQuietDraft by remember(targetPeer.id) { mutableStateOf(existing.bypassQuietHours) }
         val emojiChoices = listOf("", "💻", "📱", "🏠", "⚡", "🎬", "🔒", "⭐")
 
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { editingLabelPeer = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Device Rules & Label") },
@@ -1338,7 +1338,7 @@ fun SendScreen(
                 item.name to "$base$num$ext"
             }
         }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showBatchRenameDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Batch Rename & Preview") },
@@ -1408,7 +1408,7 @@ fun SendScreen(
     if (showSnippetsDialog) {
         var snippetTitle by remember { mutableStateOf("") }
         var snippetBody by remember { mutableStateOf("") }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showSnippetsDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Quick Snippets & Templates") },

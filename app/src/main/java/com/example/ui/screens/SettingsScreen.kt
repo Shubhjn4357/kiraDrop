@@ -35,7 +35,10 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.AlertDialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.protocol.FluxProtocol
+import com.example.core.update.UpdateUiState
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -131,8 +134,7 @@ fun SettingsScreen(
     var soundThemeMenuOpen by remember { mutableStateOf(false) }
     var splitMenuOpen by remember { mutableStateOf(false) }
     var showWatchTargetDialog by remember { mutableStateOf(false) }
-    var showUpdateRepoDialog by remember { mutableStateOf(false) }
-    var updateRepoDraft by remember(settings.updateRepoSlug) { mutableStateOf(settings.updateRepoSlug) }
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     val destinationPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -832,8 +834,18 @@ fun SettingsScreen(
                 }
             }
 
-            // Updates group (GitHub Releases auto-check & in-app update)
+            // Updates group (GitHub Releases auto-check & simple Check / Update buttons)
             item(key = "updates") {
+                val repoSlug = settings.updateRepoSlug.ifBlank { FluxProtocol.DEFAULT_GITHUB_REPO }
+                val updateStatusText = when (val u = updateState) {
+                    is UpdateUiState.Checking -> "Checking GitHub Releases…"
+                    is UpdateUiState.Available -> "Update v${u.info.version} available!"
+                    is UpdateUiState.Downloading -> "Downloading v${u.info.version} (${(u.progress * 100).toInt()}%)…"
+                    is UpdateUiState.Ready -> "Update v${u.info.version} ready to install"
+                    is UpdateUiState.UpToDate -> "Up to date · v${u.currentVersion}"
+                    is UpdateUiState.Error -> u.message
+                    UpdateUiState.Idle -> "Current version v${FluxProtocol.APP_VERSION}"
+                }
                 SettingsGroupCard(title = stringResource(R.string.settings_updates)) {
                     SettingRow(label = stringResource(R.string.settings_auto_check_updates)) {
                         ReferenceCapsuleSwitch(
@@ -849,22 +861,32 @@ fun SettingsScreen(
                             testTag = "settings_auto_update_switch",
                         )
                     }
-                    SettingRow(label = stringResource(R.string.settings_update_repo)) {
+                    SettingRow(label = "Source repository") {
                         PillValueButton(
-                            text = settings.updateRepoSlug,
-                            onClick = {
-                                updateRepoDraft = settings.updateRepoSlug
-                                showUpdateRepoDialog = true
-                            },
+                            text = "${FluxProtocol.REPO_HANDLE} · ${repoSlug.substringAfter('/')}",
+                            onClick = { viewModel.openUpdateUrl("https://github.com/$repoSlug") },
                             testTag = "settings_update_repo_button",
                         )
                     }
-                    SettingRow(label = stringResource(R.string.settings_check_update_now)) {
-                        PillValueButton(
-                            text = "v${com.example.core.protocol.FluxProtocol.APP_VERSION}",
-                            onClick = { viewModel.checkForAppUpdates(manual = true) },
-                            testTag = "settings_check_updates_button",
-                        )
+                    SettingRow(label = updateStatusText) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (updateState is UpdateUiState.Available) {
+                                Button(
+                                    onClick = { viewModel.downloadAppUpdate() },
+                                    modifier = Modifier.testTag("settings_direct_update_button"),
+                                ) {
+                                    Text("Update")
+                                }
+                            }
+                            PillValueButton(
+                                text = "Check now",
+                                onClick = { viewModel.checkForAppUpdates(manual = true) },
+                                testTag = "settings_check_updates_button",
+                            )
+                        }
                     }
                 }
             }
@@ -1080,7 +1102,7 @@ fun SettingsScreen(
     }
 
     if (showAliasDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showAliasDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Device name") },
@@ -1101,7 +1123,7 @@ fun SettingsScreen(
     }
 
     if (showPinDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showPinDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Require PIN") },
@@ -1129,7 +1151,7 @@ fun SettingsScreen(
     }
 
     if (showAppLockPinDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showAppLockPinDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text(if (settings.appLockPinHash.isNotBlank()) "Change App Lock PIN" else "Set App Lock PIN") },
@@ -1169,7 +1191,7 @@ fun SettingsScreen(
     }
 
     if (showPortDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showPortDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Server Port") },
@@ -1193,7 +1215,7 @@ fun SettingsScreen(
     }
 
     if (showMulticastDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showMulticastDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Multicast Address") },
@@ -1214,7 +1236,7 @@ fun SettingsScreen(
     }
 
     if (showAboutDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showAboutDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("About kiraDrop") },
@@ -1228,46 +1250,9 @@ fun SettingsScreen(
         )
     }
 
-    if (showUpdateRepoDialog) {
-        AlertDialog(
-            onDismissRequest = { showUpdateRepoDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text(stringResource(R.string.settings_update_repo)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Enter your GitHub repository in owner/repo format to check and download releases.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = updateRepoDraft,
-                        onValueChange = { updateRepoDraft = it },
-                        label = { Text("owner/repo") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_update_repo_input"),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.updateGitHubRepoSlug(updateRepoDraft)
-                        showUpdateRepoDialog = false
-                    },
-                    modifier = Modifier.testTag("settings_update_repo_save"),
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUpdateRepoDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
 
     if (showPrivacyDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showPrivacyDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Privacy Policy") },
@@ -1282,7 +1267,7 @@ fun SettingsScreen(
     }
 
     if (showWatchTargetDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showWatchTargetDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Watch-Folder Target Device") },

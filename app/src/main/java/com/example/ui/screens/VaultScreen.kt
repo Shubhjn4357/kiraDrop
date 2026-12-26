@@ -36,7 +36,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -503,7 +503,7 @@ fun VaultScreen(
     }
 
     if (showSetPinDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showSetPinDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text(if (hasPin) "Change Vault PIN" else "Set Vault PIN") },
@@ -571,7 +571,7 @@ fun VaultScreen(
     }
 
     if (showTargetPicker) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showTargetPicker = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Choose backup companion") },
@@ -627,7 +627,7 @@ fun VaultScreen(
     }
 
     if (showBackupExportDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = {
                 showBackupExportDialog = false
                 backupPassphraseDraft = ""
@@ -670,7 +670,7 @@ fun VaultScreen(
     }
 
     if (showBackupRestoreDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = {
                 showBackupRestoreDialog = false
                 pendingRestoreUri = null

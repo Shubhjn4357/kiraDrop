@@ -43,7 +43,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -581,7 +581,7 @@ fun ReceiveViaLinkScreen(
         } else {
             linkUrl
         }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showQrDialog = false; showHotspotQr = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text(if (showHotspotQr) "Direct Pairing QR" else "Scan to open Web Portal") },
@@ -623,7 +623,7 @@ fun ReceiveViaLinkScreen(
     }
 
     if (showPinDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showPinDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Require PIN") },
@@ -699,7 +699,7 @@ fun ReceiveViaLinkScreen(
                 }
             }
         }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showNfcDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text(if (nfcWriteMode) "Write NFC Pairing Tag" else "Read NFC Pairing Tag") },
@@ -735,7 +735,7 @@ fun ReceiveViaLinkScreen(
     }
 
     if (showCreateLinkDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showCreateLinkDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Create Expiring Link") },

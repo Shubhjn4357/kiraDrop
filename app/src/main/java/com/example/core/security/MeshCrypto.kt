@@ -8,6 +8,7 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -56,6 +57,23 @@ class MeshCrypto(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
         String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }.getOrNull()
+
+    fun signData(canonical: String): String = runCatching {
+        val sig = Signature.getInstance("SHA256withECDSA")
+        sig.initSign(keyPair.private)
+        sig.update(canonical.toByteArray(Charsets.UTF_8))
+        Base64.encodeToString(sig.sign(), Base64.NO_WRAP)
+    }.getOrDefault("")
+
+    fun verifyData(canonical: String, signatureB64: String, peerPublicKeyB64: String): Boolean = runCatching {
+        if (signatureB64.isBlank() || peerPublicKeyB64.isBlank()) return false
+        val peerBytes = Base64.decode(peerPublicKeyB64, Base64.NO_WRAP)
+        val peerPub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(peerBytes))
+        val sig = Signature.getInstance("SHA256withECDSA")
+        sig.initVerify(peerPub)
+        sig.update(canonical.toByteArray(Charsets.UTF_8))
+        sig.verify(Base64.decode(signatureB64, Base64.NO_WRAP))
+    }.getOrDefault(false)
 
     private fun deriveSharedKey(peerPublicKeyB64: String): SecretKeySpec? = runCatching {
         if (peerPublicKeyB64.isBlank()) return null

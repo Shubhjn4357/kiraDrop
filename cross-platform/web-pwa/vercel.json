@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    { "source": "/chat", "destination": "/index.html" },
+    { "source": "/chat/", "destination": "/index.html" },
+    { "source": "/transfer", "destination": "/index.html" },
+    { "source": "/transfer/", "destination": "/index.html" },
+    { "source": "/download", "destination": "/download.html" },
+    { "source": "/download/", "destination": "/download.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

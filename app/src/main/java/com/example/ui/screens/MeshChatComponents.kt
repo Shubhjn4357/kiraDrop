@@ -37,7 +37,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -81,8 +81,11 @@ internal fun MeshMessageActionsSheet(
     selfAlias: String,
     timeText: String,
     context: Context,
+    canModify: Boolean,
     onReact: (String) -> Unit,
+    onOpenEmojiPicker: () -> Unit = {},
     onReply: () -> Unit,
+    onReplyInThread: () -> Unit,
     onEdit: () -> Unit,
     onPinToggle: () -> Unit,
     onCopy: () -> Unit,
@@ -142,14 +145,27 @@ internal fun MeshMessageActionsSheet(
                         shape = CircleShape,
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .clickable { onReact(emoji) }
                             .testTag("mesh_react_$emoji"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(text = emoji, fontSize = 20.sp)
+                            Text(text = emoji, fontSize = 19.sp)
                         }
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .clickable { onOpenEmojiPicker() }
+                        .testTag("mesh_react_more"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = "+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -157,7 +173,8 @@ internal fun MeshMessageActionsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             MeshSheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply", testTag = "mesh_action_reply", onClick = onReply)
-            if (msg.isOutgoing && msg.attachmentType.isBlank()) {
+            MeshSheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply in thread", testTag = "mesh_action_thread", onClick = onReplyInThread)
+            if (canModify && msg.attachmentType.isBlank()) {
                 MeshSheetAction(Icons.Rounded.Edit, "Edit message", testTag = "mesh_action_edit", onClick = onEdit)
             }
             MeshSheetAction(
@@ -182,13 +199,22 @@ internal fun MeshMessageActionsSheet(
             )
             MeshSheetAction(Icons.Rounded.CheckBox, "Select multiple", testTag = "mesh_action_select", onClick = onSelectMultiple)
             MeshSheetAction(Icons.Rounded.Info, "Message info", testTag = "mesh_action_info", onClick = onShowInfo)
-            MeshSheetAction(
-                Icons.Rounded.DeleteOutline,
-                "Delete for everyone",
-                tint = MaterialTheme.colorScheme.error,
-                testTag = "mesh_action_delete",
-                onClick = onDelete,
-            )
+            if (canModify) {
+                MeshSheetAction(
+                    Icons.Rounded.DeleteOutline,
+                    "Delete for everyone",
+                    tint = MaterialTheme.colorScheme.error,
+                    testTag = "mesh_action_delete",
+                    onClick = onDelete,
+                )
+            } else {
+                Text(
+                    text = "Only the sender can edit or delete this message",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
@@ -224,7 +250,7 @@ internal fun MeshEditMessageDialog(
     onDismiss: () -> Unit,
 ) {
     var draft by remember(originalText) { mutableStateOf(originalText) }
-    AlertDialog(
+    KiraBottomDrawer(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = { Text("Edit message") },
@@ -260,7 +286,7 @@ internal fun MeshMessageInfoDialog(
     fullTimeFmt: SimpleDateFormat,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    KiraBottomDrawer(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = { Text("Message info") },

@@ -1,5 +1,5 @@
-const CACHE_NAME = "kiradrop-pwa-v6";
-const APP_SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./qr.js", "./webrtc-drop.js", "./geohash-chat.js", "./video-call.js"];
+const CACHE_NAME = "kiradrop-pwa-v9";
+const APP_SHELL = ["./", "./index.html", "./download.html", "./downloads.js", "./manifest.json", "./icon.svg", "./qr.js", "./webrtc-drop.js", "./geohash-chat.js", "./video-call.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -30,6 +30,16 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  if (event.request.mode === "navigate") {
+    const p = url.pathname.replace(/\/+$/, "");
+    if (p.endsWith("/chat") || p.endsWith("/transfer")) {
+      event.respondWith(
+        fetch(event.request).catch(() => caches.match("./index.html"))
+      );
+      return;
+    }
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

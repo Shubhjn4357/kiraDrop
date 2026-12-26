@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,7 +50,7 @@ fun UpdatePopupDialog(
     onSkipVersion: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
-    AlertDialog(
+    KiraBottomDrawer(
         onDismissRequest = {
             if (state !is UpdateUiState.Downloading) onDismiss()
         },

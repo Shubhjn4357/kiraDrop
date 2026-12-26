@@ -1,8 +1,22 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,14 +57,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,10 +110,12 @@ fun VideoCallOverlay(
     onSwitchCamera: () -> Unit,
     onToggleSpeaker: () -> Unit,
 ) {
+    var isMinimized by remember(state.phase == CallPhase.IDLE) { mutableStateOf(false) }
+
     AnimatedVisibility(
         visible = state.phase != CallPhase.IDLE,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = fadeIn(tween(240)) + slideInVertically(initialOffsetY = { it / 8 }),
+        exit = fadeOut(tween(200)) + slideOutVertically(targetOffsetY = { it / 8 }),
     ) {
         if (state.phase == CallPhase.INCOMING_RINGING) {
             IncomingCallBanner(
@@ -92,12 +124,22 @@ fun VideoCallOverlay(
                 onAcceptAudio = onAcceptAudio,
                 onDecline = onDecline,
             )
+        } else if (isMinimized) {
+            ActiveCallPipCard(
+                state = state,
+                eglBaseProvider = eglBaseProvider,
+                remoteTrack = remoteTrack,
+                onExpand = { isMinimized = false },
+                onToggleMute = onToggleMute,
+                onHangUp = onHangUp,
+            )
         } else {
             ActiveCallFullScreen(
                 state = state,
                 eglBaseProvider = eglBaseProvider,
                 localTrack = localTrack,
                 remoteTrack = remoteTrack,
+                onMinimize = { isMinimized = true },
                 onHangUp = onHangUp,
                 onToggleMute = onToggleMute,
                 onToggleCamera = onToggleCamera,
@@ -211,16 +253,54 @@ private fun ActiveCallFullScreen(
     eglBaseProvider: () -> EglBase,
     localTrack: VideoTrack?,
     remoteTrack: VideoTrack?,
+    onMinimize: () -> Unit,
     onHangUp: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleCamera: () -> Unit,
     onSwitchCamera: () -> Unit,
     onToggleSpeaker: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val eglContext = remember { eglBaseProvider().eglBaseContext }
     val durationText = remember(state.durationSec) {
         String.format(Locale.US, "%02d:%02d", state.durationSec / 60, state.durationSec % 60)
     }
+    var cameraFlipCount by remember { mutableStateOf(0) }
+    var isFrontMirrored by remember { mutableStateOf(true) }
+    val pipFlipAngle by animateFloatAsState(
+        targetValue = cameraFlipCount * 180f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "pipCameraFlip",
+    )
+    val pipFlipScale by animateFloatAsState(
+        targetValue = if (pipFlipAngle % 180f in 30f..150f) 0.9f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pipFlipScale",
+    )
+    val switchIconRotation by animateFloatAsState(
+        targetValue = cameraFlipCount * 180f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "switchIconSpin",
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "callPulse")
+    val ring1 by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = LinearEasing), RepeatMode.Restart),
+        label = "ring1",
+    )
+    val ring2 by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1900, delayMillis = 650, easing = LinearEasing), RepeatMode.Restart),
+        label = "ring2",
+    )
+    val statusDotAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "statusDot",
+    )
 
     Box(
         modifier = Modifier
@@ -228,7 +308,7 @@ private fun ActiveCallFullScreen(
             .background(Color(0xFF12100C))
             .testTag("active_call_overlay"),
     ) {
-        // Remote full-screen video (or clean audio-only avatar placeholder)
+        // Remote full-screen video (or animated pulsing avatar placeholder)
         if (remoteTrack != null) {
             WebRtcVideoView(
                 track = remoteTrack,
@@ -241,22 +321,35 @@ private fun ActiveCallFullScreen(
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp),
-                    )
+                Box(modifier = Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+                    // Expanding pulsing radar rings while ringing or on audio call
+                    listOf(ring1, ring2).forEach { progress ->
+                        Box(
+                            modifier = Modifier
+                                .size((96f + progress * 72f).dp)
+                                .graphicsLayer {
+                                    alpha = (1f - progress) * 0.45f
+                                }
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
                 }
                 Text(
                     text = state.peerAlias.ifBlank { "Peer" },
@@ -271,7 +364,7 @@ private fun ActiveCallFullScreen(
             }
         }
 
-        // Top call header pill
+        // Top call header pill with Minimize-to-PiP button
         Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -281,44 +374,89 @@ private fun ActiveCallFullScreen(
             color = Color(0xB8181511),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(
-                    text = state.peerAlias.ifBlank { "Peer" },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color(0xFFEDE7DC),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${if (state.phase == CallPhase.CONNECTED) durationText else state.statusText} · ${
-                        if (state.transport == CallTransport.LAN_MESH) "Offline Wi-Fi" else "Online Relay"
-                    }",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+            ) {
+                IconButton(
+                    onClick = onMinimize,
+                    modifier = Modifier.testTag("call_minimize_pip_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloseFullscreen,
+                        contentDescription = "Minimize call to picture-in-picture",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text(
+                        text = state.peerAlias.ifBlank { "Peer" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color(0xFFEDE7DC),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    (if (state.phase == CallPhase.CONNECTED) Color(0xFF66BB6A)
+                                    else MaterialTheme.colorScheme.primary).copy(
+                                        alpha = if (state.phase == CallPhase.CONNECTED) 1f else statusDotAlpha,
+                                    ),
+                                ),
+                        )
+                        Text(
+                            text = "${if (state.phase == CallPhase.CONNECTED) durationText else state.statusText} · ${
+                                if (state.transport == CallTransport.LAN_MESH) "Offline Wi-Fi" else "Online Relay"
+                            }",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
 
-        // Local corner PiP preview
-        if (localTrack != null && state.isVideo && !state.isCameraOff) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 16.dp, end = 16.dp)
-                    .size(width = 108.dp, height = 148.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1C1914)),
-            ) {
-                WebRtcVideoView(
-                    track = localTrack,
-                    eglContext = eglContext,
-                    mirror = true,
-                    isOverlay = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        // Local corner PiP preview with 3D camera flip rotation animation
+        AnimatedVisibility(
+            visible = localTrack != null && state.isVideo && !state.isCameraOff,
+            enter = fadeIn() + scaleIn(initialScale = 0.8f),
+            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 16.dp, end = 16.dp),
+        ) {
+            if (localTrack != null) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 108.dp, height = 148.dp)
+                        .graphicsLayer {
+                            rotationY = pipFlipAngle
+                            cameraDistance = 12f * density
+                            scaleX = pipFlipScale
+                            scaleY = pipFlipScale
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                        .background(Color(0xFF1C1914)),
+                ) {
+                    WebRtcVideoView(
+                        track = localTrack,
+                        eglContext = eglContext,
+                        mirror = isFrontMirrored,
+                        isOverlay = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -344,7 +482,10 @@ private fun ActiveCallFullScreen(
                     icon = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                     contentDescription = if (state.isMuted) "Unmute microphone" else "Mute microphone",
                     active = state.isMuted,
-                    onClick = onToggleMute,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleMute()
+                    },
                     tag = "call_mute_button",
                 )
                 if (state.isVideo) {
@@ -352,14 +493,23 @@ private fun ActiveCallFullScreen(
                         icon = if (state.isCameraOff) Icons.Rounded.VideocamOff else Icons.Rounded.Videocam,
                         contentDescription = if (state.isCameraOff) "Turn camera on" else "Turn camera off",
                         active = state.isCameraOff,
-                        onClick = onToggleCamera,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCamera()
+                        },
                         tag = "call_camera_button",
                     )
                     CallControlCircle(
                         icon = Icons.Rounded.Cameraswitch,
                         contentDescription = "Switch camera",
                         active = false,
-                        onClick = onSwitchCamera,
+                        iconRotationDeg = switchIconRotation,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            cameraFlipCount++
+                            isFrontMirrored = !isFrontMirrored
+                            onSwitchCamera()
+                        },
                         tag = "call_switch_camera_button",
                     )
                 }
@@ -367,11 +517,17 @@ private fun ActiveCallFullScreen(
                     icon = if (state.isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                     contentDescription = if (state.isSpeakerOn) "Switch to earpiece" else "Turn speaker on",
                     active = state.isSpeakerOn,
-                    onClick = onToggleSpeaker,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSpeaker()
+                    },
                     tag = "call_speaker_button",
                 )
                 IconButton(
-                    onClick = onHangUp,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onHangUp()
+                    },
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
@@ -397,13 +553,20 @@ private fun CallControlCircle(
     icon: ImageVector,
     contentDescription: String,
     active: Boolean,
+    iconRotationDeg: Float = 0f,
     onClick: () -> Unit,
     tag: String,
 ) {
+    val activeScale by animateFloatAsState(
+        targetValue = if (active) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        label = "callCtlScale",
+    )
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(48.dp)
+            .scale(activeScale)
             .clip(CircleShape)
             .testTag(tag),
         colors = IconButtonDefaults.iconButtonColors(
@@ -411,7 +574,143 @@ private fun CallControlCircle(
             contentColor = if (active) MaterialTheme.colorScheme.onPrimary else Color(0xFFEDE7DC),
         ),
     ) {
-        Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(22.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer { rotationZ = iconRotationDeg },
+        )
+    }
+}
+
+@Composable
+private fun ActiveCallPipCard(
+    state: CallUiState,
+    eglBaseProvider: () -> EglBase,
+    remoteTrack: VideoTrack?,
+    onExpand: () -> Unit,
+    onToggleMute: () -> Unit,
+    onHangUp: () -> Unit,
+) {
+    val eglContext = remember { eglBaseProvider().eglBaseContext }
+    val durationText = remember(state.durationSec) {
+        String.format(Locale.US, "%02d:%02d", state.durationSec / 60, state.durationSec % 60)
+    }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 68.dp, end = 12.dp)
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .size(width = 144.dp, height = 188.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        offsetX += dragAmount.x
+                        offsetY += dragAmount.y
+                    }
+                }
+                .clickable(onClick = onExpand)
+                .testTag("active_call_pip_card"),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xEE181511),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+            shadowElevation = 10.dp,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (remoteTrack != null) {
+                    WebRtcVideoView(
+                        track = remoteTrack,
+                        eglContext = eglContext,
+                        mirror = false,
+                        isOverlay = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                        Text(
+                            text = state.peerAlias.ifBlank { "Peer" },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFEDE7DC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (state.phase == CallPhase.CONNECTED) durationText else "Connecting…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                // Top-right expand icon hint
+                IconButton(
+                    onClick = onExpand,
+                    modifier = Modifier.align(Alignment.TopEnd).testTag("call_pip_expand_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = "Expand call",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                // Compact bottom mute + end buttons
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color(0xA614110D))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier.testTag("call_pip_mute_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (state.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = if (state.isMuted) "Unmute" else "Mute",
+                            tint = if (state.isMuted) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onHangUp,
+                        modifier = Modifier.testTag("call_pip_hangup_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CallEnd,
+                            contentDescription = "End call",
+                            tint = Color(0xFFFF6B6B),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -428,22 +727,25 @@ private fun WebRtcVideoView(
         modifier = modifier,
         factory = { ctx ->
             SurfaceViewRenderer(ctx).apply {
-                init(eglContext, null)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                setMirror(mirror)
-                setEnableHardwareScaler(true)
-                if (isOverlay) setZOrderMediaOverlay(true)
-                track.addSink(this)
+                runCatching {
+                    init(eglContext, null)
+                    setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                    setMirror(mirror)
+                    setEnableHardwareScaler(true)
+                    if (isOverlay) setZOrderMediaOverlay(true)
+                    track.addSink(this)
+                }
                 viewRef[0] = this
             }
         },
         update = { view ->
-            view.setMirror(mirror)
+            runCatching { view.setMirror(mirror) }
         },
     )
     DisposableEffect(track) {
         onDispose {
             viewRef[0]?.let { v ->
+                runCatching { v.clearImage() }
                 runCatching { track.removeSink(v) }
                 runCatching { v.release() }
             }

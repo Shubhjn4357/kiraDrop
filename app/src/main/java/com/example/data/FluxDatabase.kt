@@ -91,6 +91,9 @@ data class MeshChannelEntity(
     @PrimaryKey val name: String,
     val isMuted: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val creatorFingerprint: String = "",
+    val isPinned: Boolean = false,
+    val moderators: String = "", // comma-separated fingerprints
 )
 
 @Entity(tableName = "clipboard_history")
@@ -157,6 +160,9 @@ interface MeshMessageDao {
     @Query("UPDATE mesh_messages SET isPending = 0 WHERE msgId = :msgId")
     suspend fun markDelivered(msgId: String)
 
+    @Query("SELECT * FROM mesh_messages WHERE msgId = :msgId LIMIT 1")
+    suspend fun getById(msgId: String): MeshMessageEntity?
+
     @Query("DELETE FROM mesh_messages WHERE msgId = :msgId")
     suspend fun deleteById(msgId: String)
 
@@ -220,14 +226,26 @@ interface PeerPreferenceDao {
 
 @Dao
 interface MeshChannelDao {
-    @Query("SELECT * FROM mesh_channels ORDER BY createdAtMs ASC")
+    @Query("SELECT * FROM mesh_channels ORDER BY isPinned DESC, createdAtMs ASC")
     fun observeAll(): Flow<List<MeshChannelEntity>>
+
+    @Query("SELECT * FROM mesh_channels WHERE name = :name LIMIT 1")
+    suspend fun getByName(name: String): MeshChannelEntity?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(channel: MeshChannelEntity)
 
     @Query("UPDATE mesh_channels SET isMuted = :muted WHERE name = :name")
     suspend fun setMuted(name: String, muted: Boolean)
+
+    @Query("UPDATE mesh_channels SET isPinned = :pinned WHERE name = :name")
+    suspend fun setPinned(name: String, pinned: Boolean)
+
+    @Query("UPDATE mesh_channels SET creatorFingerprint = :newOwner WHERE name = :name")
+    suspend fun setCreator(name: String, newOwner: String)
+
+    @Query("UPDATE mesh_channels SET moderators = :mods WHERE name = :name")
+    suspend fun setModerators(name: String, mods: String)
 
     @Query("DELETE FROM mesh_channels WHERE name = :name")
     suspend fun delete(name: String)
@@ -353,6 +371,19 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+private val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mesh_channels ADD COLUMN creatorFingerprint TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE mesh_channels ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+private val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE mesh_channels ADD COLUMN moderators TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [
         TransferRecordEntity::class,
@@ -363,7 +394,7 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
         MeshChannelEntity::class,
         ClipboardSnippetEntity::class,
     ],
-    version = 8,
+    version = 10,
     exportSchema = false,
 )
 abstract class FluxDatabase : RoomDatabase() {
@@ -393,6 +424,8 @@ abstract class FluxDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -461,6 +494,9 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
         database.meshMessageDao().markDelivered(msgId)
     }
 
+    suspend fun getMeshMessageById(msgId: String): MeshMessageEntity? =
+        database.meshMessageDao().getById(msgId)
+
     suspend fun deleteMeshMessage(msgId: String) {
         database.meshMessageDao().deleteById(msgId)
     }
@@ -519,13 +555,32 @@ class TransferHistoryRepository(private val database: FluxDatabase) {
         database.peerPreferenceDao().delete(fingerprint)
     }
 
-    suspend fun createMeshChannel(name: String) {
+    suspend fun getMeshChannelByName(name: String): MeshChannelEntity? =
+        database.meshChannelDao().getByName(name)
+
+    suspend fun createMeshChannel(name: String, creatorFingerprint: String = "") {
         val clean = name.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
-        if (clean.isNotEmpty()) database.meshChannelDao().insertIgnore(MeshChannelEntity(name = clean))
+        if (clean.isNotEmpty()) {
+            database.meshChannelDao().insertIgnore(
+                MeshChannelEntity(name = clean, creatorFingerprint = creatorFingerprint)
+            )
+        }
     }
 
     suspend fun setMeshChannelMuted(name: String, muted: Boolean) {
         database.meshChannelDao().setMuted(name, muted)
+    }
+
+    suspend fun setMeshChannelPinned(name: String, pinned: Boolean) {
+        database.meshChannelDao().setPinned(name, pinned)
+    }
+
+    suspend fun setMeshChannelCreator(name: String, newOwnerFp: String) {
+        database.meshChannelDao().setCreator(name, newOwnerFp)
+    }
+
+    suspend fun setMeshChannelModerators(name: String, moderatorsCsv: String) {
+        database.meshChannelDao().setModerators(name, moderatorsCsv)
     }
 
     suspend fun deleteMeshChannel(name: String) {

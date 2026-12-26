@@ -125,6 +125,20 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     val isRecordingVoice: StateFlow<Boolean> = voiceNoteManager.isRecording
     val playingVoicePath: StateFlow<String?> = voiceNoteManager.playingPath
+    val voicePlaybackSpeed: StateFlow<Float> = voiceNoteManager.playbackSpeed
+
+    data class ScheduledMeshMessage(
+        val id: String = java.util.UUID.randomUUID().toString(),
+        val text: String,
+        val targetFingerprint: String,
+        val channelName: String,
+        val ephemeral: EphemeralTimer,
+        val sendAtMs: Long,
+        val label: String,
+    )
+
+    private val _scheduledMessages = MutableStateFlow<List<ScheduledMeshMessage>>(emptyList())
+    val scheduledMessages: StateFlow<List<ScheduledMeshMessage>> = _scheduledMessages.asStateFlow()
     val isDictating: StateFlow<Boolean> = speechTranscriber.isListening
     val dictationPartial: StateFlow<String> = speechTranscriber.partialText
     val vaultItems: StateFlow<List<VaultItem>> = vaultManager.items
@@ -400,14 +414,52 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         onSaveIncomingAttachment = { type, b64 ->
             voiceNoteManager.saveIncomingAttachment(type, b64)
         },
-        onMessageDeleted = { targetMsgId ->
+        onMessageDeleted = { targetMsgId, originFp ->
             viewModelScope.launch(Dispatchers.IO) {
-                historyRepo.deleteMeshMessage(targetMsgId)
+                val existing = historyRepo.getMeshMessageById(targetMsgId) ?: return@launch
+                if (existing.senderFingerprint.isNotBlank() && originFp == existing.senderFingerprint) {
+                    voiceNoteManager.deleteAttachmentFile(existing.attachmentPath)
+                    historyRepo.deleteMeshMessage(targetMsgId)
+                }
             }
         },
-        onMessageEdited = { targetMsgId, newText ->
+        onMessageEdited = { targetMsgId, originFp, newText ->
             viewModelScope.launch(Dispatchers.IO) {
-                historyRepo.editMeshMessage(targetMsgId, newText)
+                val existing = historyRepo.getMeshMessageById(targetMsgId) ?: return@launch
+                if (existing.senderFingerprint.isNotBlank() && originFp == existing.senderFingerprint) {
+                    historyRepo.editMeshMessage(targetMsgId, newText)
+                }
+            }
+        },
+        onChannelCreated = { chName, creatorFp ->
+            viewModelScope.launch(Dispatchers.IO) {
+                if (!com.example.core.geo.Geohash.isGeohashChannel(chName)) {
+                    historyRepo.createMeshChannel(chName, creatorFingerprint = creatorFp)
+                }
+            }
+        },
+        onChannelDeleted = { chName, originFp ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val existing = historyRepo.getMeshChannelByName(chName) ?: return@launch
+                if (existing.creatorFingerprint.isNotBlank() && originFp == existing.creatorFingerprint) {
+                    historyRepo.deleteMeshChannel(chName)
+                }
+            }
+        },
+        onChannelTransferred = { chName, originFp, newOwnerFp ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val existing = historyRepo.getMeshChannelByName(chName) ?: return@launch
+                if (existing.creatorFingerprint.isNotBlank() && originFp == existing.creatorFingerprint) {
+                    historyRepo.setMeshChannelCreator(chName, newOwnerFp)
+                }
+            }
+        },
+        onChannelModsUpdated = { chName, originFp, modsCsv ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val existing = historyRepo.getMeshChannelByName(chName) ?: return@launch
+                if (existing.creatorFingerprint.isNotBlank() && originFp == existing.creatorFingerprint) {
+                    historyRepo.setMeshChannelModerators(chName, modsCsv)
+                }
             }
         },
         onMessageReacted = { targetMsgId, emoji ->
@@ -828,6 +880,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     // Mesh Chat
     fun markMeshRead() { _unreadMeshCount.value = 0 }
 
+    fun canDeleteChannel(ch: MeshChannelEntity): Boolean {
+        if (com.example.core.geo.Geohash.isGeohashChannel(ch.name)) return true // leaving own subscription
+        return ch.creatorFingerprint.isBlank() || ch.creatorFingerprint == _fingerprint.value
+    }
+
     fun createMeshChannel(name: String) {
         val clean = name.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "").take(20)
         if (clean.isEmpty()) {
@@ -835,7 +892,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            historyRepo.createMeshChannel(clean)
+            historyRepo.createMeshChannel(clean, creatorFingerprint = _fingerprint.value)
+            meshChatEngine.broadcastChannelCreate(clean)
             showBanner("Created #$clean")
         }
     }
@@ -847,18 +905,107 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setMeshChannelPinned(name: String, pinned: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyRepo.setMeshChannelPinned(name, pinned)
+            showBanner(if (pinned) "Pinned #$name to top" else "Unpinned #$name")
+        }
+    }
+
+    fun isChannelModerator(ch: MeshChannelEntity, fp: String = _fingerprint.value): Boolean {
+        if (fp.isBlank()) return false
+        return ch.moderators.split(",").any { it.trim() == fp }
+    }
+
+    fun transferMeshChannelOwner(name: String, newOwnerFp: String, newOwnerAlias: String) {
+        if (newOwnerFp.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = historyRepo.getMeshChannelByName(name) ?: return@launch
+            if (!canDeleteChannel(existing)) {
+                showBanner("Only the creator can transfer ownership")
+                return@launch
+            }
+            historyRepo.setMeshChannelCreator(name, newOwnerFp)
+            meshChatEngine.broadcastChannelTransfer(name, newOwnerFp)
+            showBanner("Transferred #$name ownership to $newOwnerAlias")
+        }
+    }
+
+    fun toggleMeshChannelModerator(name: String, peerFp: String, peerAlias: String) {
+        if (peerFp.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = historyRepo.getMeshChannelByName(name) ?: return@launch
+            if (!canDeleteChannel(existing)) {
+                showBanner("Only the creator can manage moderators")
+                return@launch
+            }
+            val currentSet = existing.moderators.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            val granted = if (peerFp in currentSet) {
+                currentSet.remove(peerFp); false
+            } else {
+                currentSet.add(peerFp); true
+            }
+            val csv = currentSet.joinToString(",")
+            historyRepo.setMeshChannelModerators(name, csv)
+            meshChatEngine.broadcastChannelMods(name, csv)
+            showBanner(if (granted) "$peerAlias is now a mod in #$name" else "Removed mod role from $peerAlias")
+        }
+    }
+
+    fun scheduleMeshMessage(
+        text: String,
+        targetFingerprint: String,
+        channelName: String,
+        ephemeral: EphemeralTimer,
+        delayMs: Long,
+        label: String,
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val item = ScheduledMeshMessage(
+            text = clean,
+            targetFingerprint = targetFingerprint,
+            channelName = channelName,
+            ephemeral = ephemeral,
+            sendAtMs = System.currentTimeMillis() + delayMs,
+            label = label,
+        )
+        _scheduledMessages.update { it + item }
+        showBanner("Scheduled message ($label)")
+        viewModelScope.launch {
+            delay(delayMs)
+            val stillPending = _scheduledMessages.value.any { it.id == item.id }
+            if (stillPending) {
+                _scheduledMessages.update { list -> list.filterNot { it.id == item.id } }
+                sendMeshMessage(item.text, item.targetFingerprint, item.ephemeral, item.channelName)
+                showBanner("Scheduled message sent")
+            }
+        }
+    }
+
+    fun cancelAllScheduledMessages() {
+        _scheduledMessages.value = emptyList()
+        showBanner("Cancelled scheduled messages")
+    }
+
     fun deleteMeshChannel(name: String) {
         if (com.example.core.geo.Geohash.isGeohashChannel(name)) {
             geohashRelayManager.unsubscribe(com.example.core.geo.Geohash.displayHash(name))
+            viewModelScope.launch(Dispatchers.IO) {
+                historyRepo.deleteMeshChannel(name)
+                showBanner("Left online #${com.example.core.geo.Geohash.displayHash(name)}")
+            }
+            return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            historyRepo.deleteMeshChannel(name)
-            val label = if (com.example.core.geo.Geohash.isGeohashChannel(name)) {
-                "Left online #${com.example.core.geo.Geohash.displayHash(name)}"
-            } else {
-                "Removed #$name"
+            val existing = historyRepo.getMeshChannelByName(name)
+            if (existing != null && existing.creatorFingerprint.isNotBlank() && existing.creatorFingerprint != _fingerprint.value) {
+                showBanner("Only the creator of #$name can delete it")
+                return@launch
             }
-            showBanner(label)
+            historyRepo.deleteMeshChannel(name)
+            meshChatEngine.broadcastChannelDelete(name)
+            showBanner("Deleted #$name")
         }
     }
 
@@ -1052,6 +1199,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     fun seekVoicePlayback(fraction: Float) = voiceNoteManager.seekTo(fraction)
 
+    fun setVoicePlaybackSpeed(speed: Float) = voiceNoteManager.setPlaybackSpeed(speed)
+
     fun startDictation(onTranscribed: (String) -> Unit) {
         speechTranscriber.start(
             onResult = { text -> onTranscribed(text) },
@@ -1132,7 +1281,15 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun canDeleteMessage(msg: MeshMessageEntity): Boolean {
+        return msg.isOutgoing || (msg.senderFingerprint.isNotBlank() && msg.senderFingerprint == _fingerprint.value)
+    }
+
     fun deleteMeshMessage(msg: MeshMessageEntity) {
+        if (!canDeleteMessage(msg)) {
+            showBanner("Only the sender can delete this message")
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             if (playingVoicePath.value == msg.attachmentPath && msg.attachmentPath.isNotBlank()) {
                 voiceNoteManager.stopPlayback()
@@ -1146,16 +1303,26 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteMeshMessages(msgs: List<MeshMessageEntity>) {
         if (msgs.isEmpty()) return
+        val owned = msgs.filter { canDeleteMessage(it) }
+        if (owned.isEmpty()) {
+            showBanner("You can only delete your own messages")
+            return
+        }
+        val skipped = msgs.size - owned.size
         viewModelScope.launch(Dispatchers.IO) {
-            msgs.forEach { msg ->
+            owned.forEach { msg ->
                 if (playingVoicePath.value == msg.attachmentPath && msg.attachmentPath.isNotBlank()) {
                     voiceNoteManager.stopPlayback()
                 }
                 voiceNoteManager.deleteAttachmentFile(msg.attachmentPath)
                 meshChatEngine.broadcastDelete(msg.msgId, msg.targetFingerprint)
             }
-            historyRepo.deleteMeshMessages(msgs.map { it.msgId })
-            showBanner("Deleted ${msgs.size} message(s)")
+            historyRepo.deleteMeshMessages(owned.map { it.msgId })
+            if (skipped > 0) {
+                showBanner("Deleted ${owned.size} of your message(s) · $skipped skipped (not yours)")
+            } else {
+                showBanner("Deleted ${owned.size} message(s)")
+            }
         }
     }
 
@@ -1168,6 +1335,10 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun editMeshMessage(msg: MeshMessageEntity, newText: String) {
+        if (!canDeleteMessage(msg)) {
+            showBanner("Only the sender can edit this message")
+            return
+        }
         val clean = newText.trim().take(1500)
         if (clean.isEmpty() || clean == msg.text) return
         feedback.play(FeedbackCue.TAP)

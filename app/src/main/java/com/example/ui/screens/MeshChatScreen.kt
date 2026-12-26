@@ -8,12 +8,21 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -52,6 +61,7 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
@@ -78,23 +88,30 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.KiraBottomDrawer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -105,14 +122,56 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.example.ui.components.AnimatedDeliveryStatusIcon
+import com.example.ui.components.AutocompleteSuggestion
+import com.example.ui.components.BouncingTypingBubble
+import com.example.ui.components.BurnDissolveParticleOverlay
+import com.example.ui.components.ChatFilterPillRow
+import com.example.ui.components.ChatFilterType
+import com.example.ui.components.CodeBlockCard
+import com.example.ui.components.DateDividerPill
+import com.example.ui.components.FloatingEmojiBurst
+import com.example.ui.components.GeohashAreaPinCard
+import com.example.ui.components.LiveActivityQuickBanner
+import com.example.ui.components.MediaLightboxDialog
+import com.example.ui.components.MentionAutocompleteTray
+import com.example.ui.components.MeshChannelDrawerSheet
+import com.example.ui.components.PeerProfileCardDialog
+import com.example.ui.components.BookmarkCollection
+import com.example.ui.components.BookmarkCollectionChips
+import com.example.ui.components.CustomEmojiPickerDialog
+import com.example.ui.components.PinnedCarouselBanner
+import com.example.ui.components.PrivacySafeLinkPreviewCard
+import com.example.ui.components.ScheduleSendDialog
+import com.example.ui.components.ScheduledMessageBanner
+import com.example.ui.components.channelAccentColor
+import com.example.ui.components.RichLinkPill
+import com.example.ui.components.ScrollToBottomPill
+import com.example.ui.components.ThreadSheetDialog
+import com.example.ui.components.UnreadDividerLine
+import com.example.ui.components.ChatLockPrefs
+import com.example.ui.components.DocumentPreviewSheet
+import com.example.ui.components.DrawerFolderFilter
+import com.example.ui.components.LockedChatsPinDialog
+import com.example.ui.components.PeerStatusNote
+import com.example.ui.components.PhotoAlbumGrid
+import com.example.ui.components.PostStatusDialog
+import com.example.ui.components.PresenceTypingBubble
+import com.example.ui.components.ViewOnceBlurredImagePill
+import com.example.ui.components.ViewStatusDialog
+import com.example.ui.components.formatChatDateDivider
+import com.example.ui.components.warmContourBackground
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +190,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.model.EphemeralTimer
@@ -221,6 +281,39 @@ fun MeshChatScreen(
     var voicePlaybackProgress by remember { mutableStateOf(0f) }
     var walkieMode by remember { mutableStateOf(false) }
     var pttPressed by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var lightboxImagePath by remember { mutableStateOf<String?>(null) }
+    var burstEmoji by remember { mutableStateOf("") }
+    var burstTrigger by remember { mutableIntStateOf(0) }
+    var burnParticleTrigger by remember { mutableIntStateOf(0) }
+    var sendMenuOpen by remember { mutableStateOf(false) }
+    var activeFilter by remember { mutableStateOf(ChatFilterType.ALL) }
+    var bookmarkCollection by remember { mutableStateOf(BookmarkCollection.ALL) }
+    var emojiPickerTargetMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var voiceLocked by remember { mutableStateOf(false) }
+    var voiceElapsedSec by remember { mutableIntStateOf(0) }
+    var threadRootMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
+    var profileTargetMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
+    var unreadAnchorMsgId by remember { mutableStateOf<String?>(null) }
+    var highlightedMsgId by remember { mutableStateOf<String?>(null) }
+    var drawerFolderFilter by remember { mutableStateOf(DrawerFolderFilter.ALL) }
+    var lockedRoomKeys by remember(context) { mutableStateOf(ChatLockPrefs.getLockedRooms(context)) }
+    var isLockedFolderUnlocked by remember { mutableStateOf(false) }
+    var showLockedPinDialog by remember { mutableStateOf(false) }
+    var pendingLockRoomKey by remember { mutableStateOf<String?>(null) }
+    var lockedPinError by remember { mutableStateOf<String?>(null) }
+    var selfStatusNote by remember { mutableStateOf("") }
+    var showPostStatusDialog by remember { mutableStateOf(false) }
+    var viewingStatusNote by remember { mutableStateOf<PeerStatusNote?>(null) }
+    var previewDocumentMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
+    var burnOnLightboxDismiss by remember { mutableStateOf<MeshMessageEntity?>(null) }
+    var voiceAutoQueue by remember { mutableStateOf(true) }
+    var lastPlayingVoicePath by remember { mutableStateOf<String?>(null) }
+    var manualStopVoice by remember { mutableStateOf(false) }
+    var voiceCancelDragOffset by remember { mutableFloatStateOf(0f) }
+    val voicePlaybackSpeed by viewModel.voicePlaybackSpeed.collectAsStateWithLifecycle()
+    val scheduledMessages by viewModel.scheduledMessages.collectAsStateWithLifecycle()
     val currentTargetFp by rememberUpdatedState(targetFingerprint)
     val currentEphemeralTimer by rememberUpdatedState(ephemeralTimer)
     val currentChannel by rememberUpdatedState(activeChannel)
@@ -344,19 +437,107 @@ fun MeshChatScreen(
         }
     }
 
-    val filtered = remember(messages, targetFingerprint, activeChannel, showStarredOnly, searchQuery) {
+    LaunchedEffect(isRecordingVoice) {
+        if (isRecordingVoice) {
+            voiceElapsedSec = 0
+            while (isRecordingVoice) {
+                delay(1000L)
+                voiceElapsedSec++
+            }
+        } else {
+            voiceLocked = false
+            voiceElapsedSec = 0
+        }
+    }
+
+    val filtered = remember(messages, targetFingerprint, activeChannel, showStarredOnly, searchQuery, activeFilter, bookmarkCollection) {
         val q = searchQuery.trim().lowercase(Locale.getDefault())
         messages.filter { msg ->
             if (com.example.core.mesh.MeshPollCodec.isVotePacket(msg.text)) return@filter false
-            val matchesPeer = targetFingerprint.isBlank() ||
-                msg.senderFingerprint == targetFingerprint ||
-                msg.targetFingerprint == targetFingerprint
-            val matchesChannel = activeChannel.isBlank() || msg.channelName == activeChannel
+            val matchesConversation = when {
+                showStarredOnly -> true
+                targetFingerprint.isNotBlank() ->
+                    msg.senderFingerprint == targetFingerprint || msg.targetFingerprint == targetFingerprint
+                activeChannel.isNotBlank() ->
+                    msg.channelName == activeChannel
+                else ->
+                    msg.channelName.isBlank() && msg.targetFingerprint.isBlank()
+            }
             val matchesStar = !showStarredOnly || msg.isStarred
+            val matchesBookmark = !showStarredOnly || when (bookmarkCollection) {
+                BookmarkCollection.ALL -> true
+                BookmarkCollection.MEDIA -> msg.attachmentType.isNotBlank()
+                BookmarkCollection.LINKS -> msg.text.contains("http://", ignoreCase = true) || msg.text.contains("https://", ignoreCase = true)
+                BookmarkCollection.CODE -> msg.text.contains("```")
+                BookmarkCollection.POLLS -> com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) != null
+                BookmarkCollection.NOTES -> msg.attachmentType.isBlank() && !msg.text.contains("http://", ignoreCase = true) && !msg.text.contains("https://", ignoreCase = true) && !msg.text.contains("```") && com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) == null
+            }
+            val matchesFilter = when (activeFilter) {
+                ChatFilterType.ALL -> true
+                ChatFilterType.MEDIA -> msg.attachmentType.isNotBlank()
+                ChatFilterType.LINKS -> msg.text.contains("http://", ignoreCase = true) || msg.text.contains("https://", ignoreCase = true)
+                ChatFilterType.PINS -> msg.isPinned
+                ChatFilterType.POLLS -> com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) != null
+            }
             val matchesQuery = q.isEmpty() ||
                 msg.text.lowercase(Locale.getDefault()).contains(q) ||
                 msg.senderAlias.lowercase(Locale.getDefault()).contains(q)
-            matchesPeer && matchesChannel && matchesStar && matchesQuery
+            matchesConversation && matchesStar && matchesBookmark && matchesFilter && matchesQuery
+        }
+    }
+
+    val autocompleteSuggestions = remember(draft, peers, meshChannels) {
+        val lastToken = draft.substringAfterLast(" ")
+        when {
+            lastToken.startsWith("@") && lastToken.length >= 1 -> {
+                val query = lastToken.removePrefix("@").lowercase()
+                peers.filter { query.isEmpty() || it.alias.lowercase().contains(query) }
+                    .map {
+                        AutocompleteSuggestion(
+                            label = "@${it.alias}",
+                            insertText = "@${it.alias} ",
+                            isChannel = false,
+                            subtitle = if (it.meshPublicKey.isNotBlank()) "Online · E2E" else "Online",
+                        )
+                    }
+            }
+            lastToken.startsWith("#") && lastToken.length >= 1 -> {
+                val query = lastToken.removePrefix("#").lowercase()
+                (listOf("general") + meshChannels.map { it.name })
+                    .distinct()
+                    .filter { query.isEmpty() || it.lowercase().contains(query) }
+                    .map {
+                        val isGeo = Geohash.isGeohashChannel(it)
+                        val display = if (isGeo) Geohash.displayHash(it) else it
+                        AutocompleteSuggestion(
+                            label = "#$display",
+                            insertText = "#$display ",
+                            isChannel = true,
+                            subtitle = if (isGeo) "Online geohash room" else "LAN channel",
+                        )
+                    }
+            }
+            else -> emptyList()
+        }
+    }
+
+    val channelMessageCounts = remember(messages) {
+        messages
+            .filter { !com.example.core.mesh.MeshPollCodec.isVotePacket(it.text) && it.targetFingerprint.isBlank() }
+            .groupingBy { it.channelName }
+            .eachCount()
+    }
+    val peerMessageCounts = remember(messages) {
+        messages
+            .filter { !com.example.core.mesh.MeshPollCodec.isVotePacket(it.text) && it.targetFingerprint.isNotBlank() }
+            .groupingBy { if (it.isOutgoing) it.targetFingerprint else it.senderFingerprint }
+            .eachCount()
+    }
+    val showScrollToBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 4 && lastVisible < info.totalItemsCount - 2
         }
     }
 
@@ -366,16 +547,147 @@ fun MeshChatScreen(
     }
 
     LaunchedEffect(Unit) { viewModel.markMeshRead() }
-    LaunchedEffect(filtered.size) {
+    LaunchedEffect(activeChannel, targetFingerprint) {
+        unreadAnchorMsgId = null
+        activeFilter = ChatFilterType.ALL
+    }
+    LaunchedEffect(filtered.size, activeChannel, targetFingerprint) {
         if (filtered.isNotEmpty() && searchQuery.isBlank() && !multiSelectMode) {
-            listState.animateScrollToItem(filtered.size - 1)
+            val newest = filtered.last()
+            if (!newest.isOutgoing && unreadAnchorMsgId == null && showScrollToBottom) {
+                unreadAnchorMsgId = newest.msgId
+            }
+            if (!showScrollToBottom) {
+                listState.animateScrollToItem(filtered.size - 1)
+            }
         }
     }
+    LaunchedEffect(highlightedMsgId) {
+        if (highlightedMsgId != null) {
+            delay(1400L)
+            highlightedMsgId = null
+        }
+    }
+    LaunchedEffect(playingVoicePath) {
+        val prevPath = lastPlayingVoicePath
+        lastPlayingVoicePath = playingVoicePath
+        if (prevPath != null && playingVoicePath == null && voiceAutoQueue && !manualStopVoice) {
+            val voiceMsgs = filtered.filter { it.attachmentType == "VOICE" && it.attachmentPath.isNotBlank() }
+            val idx = voiceMsgs.indexOfFirst { it.attachmentPath == prevPath }
+            if (idx >= 0 && idx + 1 < voiceMsgs.size) {
+                viewModel.toggleVoiceNotePlayback(voiceMsgs[idx + 1].attachmentPath)
+            }
+        }
+        if (playingVoicePath != null) manualStopVoice = false
+    }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !multiSelectMode,
+        drawerContent = {
+            val drawerPeerStatuses = remember(peers) {
+                peers.filter { !it.alias.isNullOrBlank() && it.meshPublicKey.isNotBlank() }.take(8).map {
+                    PeerStatusNote(
+                        id = it.fingerprint,
+                        author = it.alias,
+                        text = "Online on Wi-Fi mesh · Tap to message or call",
+                    )
+                }
+            }
+            MeshChannelDrawerSheet(
+                peers = peers,
+                trustedPeers = trustedPeers,
+                meshChannels = meshChannels,
+                activeChannel = activeChannel,
+                targetFingerprint = targetFingerprint,
+                showStarredOnly = showStarredOnly,
+                hasStarred = hasStarred,
+                channelMessageCounts = channelMessageCounts,
+                peerMessageCounts = peerMessageCounts,
+                geohashRelayStates = geohashRelayStates,
+                folderFilter = drawerFolderFilter,
+                onSelectFolder = { drawerFolderFilter = it },
+                lockedRoomKeys = lockedRoomKeys,
+                isLockedFolderUnlocked = isLockedFolderUnlocked,
+                onClickLockedFolder = {
+                    if (isLockedFolderUnlocked) {
+                        isLockedFolderUnlocked = false
+                        if (activeChannel in lockedRoomKeys) activeChannel = ""
+                    } else {
+                        pendingLockRoomKey = null
+                        lockedPinError = null
+                        showLockedPinDialog = true
+                    }
+                },
+                selfAlias = selfAlias,
+                selfStatus = selfStatusNote,
+                peerStatuses = drawerPeerStatuses,
+                onPostStatus = {
+                    scope.launch { drawerState.close() }
+                    showPostStatusDialog = true
+                },
+                onViewStatus = { note ->
+                    scope.launch { drawerState.close() }
+                    viewingStatusNote = note
+                },
+                onSelectGeneral = {
+                    activeChannel = ""
+                    targetFingerprint = ""
+                    showStarredOnly = false
+                    replyTargetMsg = null
+                    scope.launch { drawerState.close() }
+                },
+                onSelectChannel = { name ->
+                    activeChannel = name
+                    targetFingerprint = ""
+                    showStarredOnly = false
+                    replyTargetMsg = null
+                    scope.launch { drawerState.close() }
+                },
+                onManageChannel = { ch ->
+                    manageChannel = ch
+                },
+                onSelectPeer = { peer ->
+                    targetFingerprint = peer.fingerprint
+                    activeChannel = ""
+                    showStarredOnly = false
+                    replyTargetMsg = null
+                    scope.launch { drawerState.close() }
+                },
+                onToggleStarred = {
+                    showStarredOnly = !showStarredOnly
+                    scope.launch { drawerState.close() }
+                },
+                onCreateChannel = {
+                    channelDraft = ""
+                    showCreateChannelDialog = true
+                    scope.launch { drawerState.close() }
+                },
+                onJoinGeohash = {
+                    showGeohashDialog = true
+                    scope.launch { drawerState.close() }
+                },
+                onOpenWalkie = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openWalkieScreen(
+                        channelName = activeChannel,
+                        targetFingerprint = targetFingerprint,
+                        targetLabel = selectedPeer?.alias ?: activeChannel.ifBlank { "general" },
+                    )
+                },
+            )
+        },
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .warmContourBackground(
+                channelAccentColor(
+                    key = targetFingerprint.ifBlank { activeChannel },
+                    defaultPrimary = MaterialTheme.colorScheme.primary,
+                ),
+            )
             .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -416,6 +728,7 @@ fun MeshChatScreen(
                     ) {
                         Icon(Icons.Rounded.Star, contentDescription = "Star selected", tint = MaterialTheme.colorScheme.primary)
                     }
+                    val ownedSelectedCount = messages.count { it.msgId in selectedIds && viewModel.canDeleteMessage(it) }
                     IconButton(
                         onClick = {
                             val chosen = messages.filter { it.msgId in selectedIds }
@@ -423,45 +736,108 @@ fun MeshChatScreen(
                             multiSelectMode = false
                             selectedIds = emptySet()
                         },
-                        enabled = selectedIds.isNotEmpty(),
+                        enabled = ownedSelectedCount > 0,
                         modifier = Modifier.testTag("mesh_bulk_delete_button"),
                     ) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected", tint = MaterialTheme.colorScheme.error)
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete selected",
+                            tint = if (ownedSelectedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        )
                     }
                 }
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp),
+                        .padding(top = 12.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Hub,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.mesh_chat_title),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            text = buildString {
-                                if (peers.isEmpty()) append("Listening · 0 nodes")
-                                else append("${peers.size} node(s) · 3-hop")
-                                if (bleNearbyCount > 0) append(" · $bleNearbyCount BLE")
-                                if (pendingQueueCount > 0) append(" · $pendingQueueCount queued")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    // Smooth filled drawer toggle (Discord-style channel menu)
+                    Surface(
+                        onClick = { scope.launch { drawerState.open() } },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(48.dp).testTag("mesh_drawer_toggle_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Open channels menu",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
-                    IconButton(
+                    // Properly aligned unified active Channel / DM pill
+                    val isGeoActive = Geohash.isGeohashChannel(activeChannel)
+                    val activePillLabel = when {
+                        showStarredOnly -> "starred"
+                        targetFingerprint.isNotBlank() -> selectedPeer?.alias ?: "Direct"
+                        isGeoActive -> Geohash.displayHash(activeChannel)
+                        activeChannel.isNotBlank() -> activeChannel
+                        else -> "general"
+                    }
+                    val activePillSub = when {
+                        showStarredOnly -> "Saved messages"
+                        targetFingerprint.isNotBlank() -> if (selectedPeerVerified) "E2E · Verified" else "Direct E2E"
+                        isGeoActive -> {
+                            val st = geohashRelayStates[Geohash.displayHash(activeChannel)] ?: RelayConnState.OFFLINE
+                            if (st == RelayConnState.CONNECTED) "Live relay" else "Online geohash"
+                        }
+                        else -> if (peers.isEmpty()) "Listening · 0 nodes" else "${peers.size} node(s) · 3-hop"
+                    }
+                    Surface(
+                        onClick = { scope.launch { drawerState.open() } },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("mesh_active_channel_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = when {
+                                        showStarredOnly -> Icons.Rounded.Star
+                                        isGeoActive -> Icons.Rounded.Public
+                                        targetFingerprint.isNotBlank() -> Icons.Rounded.Lock
+                                        else -> Icons.Rounded.Tag
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activePillLabel,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = activePillSub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = "Switch channel",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    // Smooth borderless tonal call buttons
+                    Surface(
                         onClick = {
                             val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                             if (hasMic) {
@@ -476,15 +852,20 @@ fun MeshChatScreen(
                                 callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
                             }
                         },
-                        modifier = Modifier.testTag("mesh_voice_call_button"),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(48.dp).testTag("mesh_voice_call_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = "Start voice call",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = "Start voice call",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                    IconButton(
+                    Surface(
                         onClick = {
                             val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                             val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -500,42 +881,53 @@ fun MeshChatScreen(
                                 callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
                             }
                         },
-                        modifier = Modifier.testTag("mesh_video_call_button"),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(48.dp).testTag("mesh_video_call_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Videocam,
-                            contentDescription = "Start video call",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { showCreatePollDialog = true },
-                        modifier = Modifier.testTag("mesh_create_poll_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Poll,
-                            contentDescription = "Create offline poll",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            showSearch = !showSearch
-                            if (!showSearch) searchQuery = ""
-                        },
-                        modifier = Modifier.testTag("mesh_search_toggle"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search chat messages",
-                            tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Videocam,
+                                contentDescription = "Start video call",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                     Box {
-                        IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.testTag("mesh_more_menu_button")) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "More chat options")
+                        Surface(
+                            onClick = { exportMenuOpen = true },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(48.dp).testTag("mesh_more_menu_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More chat options",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                         DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (showSearch) "Hide search" else "Search messages") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    showSearch = !showSearch
+                                    if (!showSearch) searchQuery = ""
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Create poll") },
+                                leadingIcon = { Icon(Icons.Rounded.Poll, contentDescription = null) },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    showCreatePollDialog = true
+                                },
+                            )
                             val currentChEntity = remember(meshChannels, activeChannel) {
                                 if (activeChannel.isBlank()) null else meshChannels.firstOrNull { it.name == activeChannel }
                             }
@@ -548,15 +940,23 @@ fun MeshChatScreen(
                                         manageChannel = currentChEntity
                                     },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.mesh_delete_channel, currentChEntity.name), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        exportMenuOpen = false
-                                        viewModel.deleteMeshChannel(currentChEntity.name)
-                                        activeChannel = ""
-                                    },
-                                )
+                                if (viewModel.canDeleteChannel(currentChEntity)) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (Geohash.isGeohashChannel(currentChEntity.name)) "Leave #${Geohash.displayHash(currentChEntity.name)}"
+                                                else stringResource(R.string.mesh_delete_channel, currentChEntity.name),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            exportMenuOpen = false
+                                            viewModel.deleteMeshChannel(currentChEntity.name)
+                                            activeChannel = ""
+                                        },
+                                    )
+                                }
                             }
                             if (selectedPeer != null) {
                                 val selectedPref = peerPreferences[selectedPeer.fingerprint]
@@ -631,76 +1031,66 @@ fun MeshChatScreen(
                 }
             }
 
-            // In-chat Search bar
+            // In-chat Search bar + Quick Filter pills (All / Media / Links / Pins / Polls)
             AnimatedVisibility(visible = showSearch) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search messages or sender…") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search messages or sender…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .testTag("mesh_search_input"),
-                )
-            }
-
-            // Pinned message banner
-            AnimatedVisibility(visible = pinnedMessage != null && !multiSelectMode) {
-                pinnedMessage?.let { pMsg ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                val idx = filtered.indexOfFirst { it.msgId == pMsg.msgId }
-                                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
-                            }
-                            .testTag("mesh_pinned_banner"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = "Pinned message",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Pinned · ${if (pMsg.isOutgoing) selfAlias else pMsg.senderAlias}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = pMsg.text.ifBlank { "Attachment" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(onClick = { viewModel.toggleMeshMessagePin(pMsg) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Unpin message", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
+                            .testTag("mesh_search_input"),
+                    )
+                    ChatFilterPillRow(selected = activeFilter, onSelect = { activeFilter = it })
                 }
+            }
+
+            // Bookmark collections bar when browsing Starred messages
+            AnimatedVisibility(visible = showStarredOnly) {
+                BookmarkCollectionChips(selected = bookmarkCollection, onSelect = { bookmarkCollection = it })
+            }
+
+            // Scheduled messages queue pill
+            AnimatedVisibility(visible = scheduledMessages.isNotEmpty()) {
+                ScheduledMessageBanner(
+                    count = scheduledMessages.size,
+                    nextLabel = scheduledMessages.firstOrNull()?.label.orEmpty(),
+                    onCancelAll = { viewModel.cancelAllScheduledMessages() },
+                )
+            }
+
+            // Collapsible swipeable carousel for all pinned messages in this room
+            val roomPinned = remember(filtered) { filtered.filter { it.isPinned }.reversed() }
+            AnimatedVisibility(visible = roomPinned.isNotEmpty() && !multiSelectMode) {
+                PinnedCarouselBanner(
+                    pinnedMessages = roomPinned,
+                    selfAlias = selfAlias,
+                    onJumpTo = { pMsg ->
+                        val idx = filtered.indexOfFirst { it.msgId == pMsg.msgId }
+                        if (idx >= 0) {
+                            highlightedMsgId = pMsg.msgId
+                            scope.launch { listState.animateScrollToItem(idx) }
+                        }
+                    },
+                )
             }
 
             AnimatedVisibility(visible = showTopology && !showSearch) {
@@ -710,142 +1100,33 @@ fun MeshChatScreen(
                     pendingQueueCount = pendingQueueCount,
                     bleNearbyCount = bleNearbyCount,
                     modifier = Modifier.padding(bottom = 6.dp),
+                    onPeerTap = { peer ->
+                        targetFingerprint = peer.fingerprint
+                        activeChannel = ""
+                        showStarredOnly = false
+                        viewModel.showBanner("Opened direct chat with ${peer.alias}")
+                    },
                 )
             }
 
-            // Room / Direct peer / Starred filter chips
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                item(key = "all_mesh") {
-                    FilterChip(
-                        selected = targetFingerprint.isBlank() && activeChannel.isBlank() && !showStarredOnly,
-                        onClick = {
-                            targetFingerprint = ""
-                            activeChannel = ""
-                            showStarredOnly = false
-                        },
-                        label = { Text(stringResource(R.string.mesh_all_chip)) },
-                    )
-                }
-                items(meshChannels, key = { "ch_${it.name}" }) { ch ->
-                    val isSelected = activeChannel == ch.name
-                    val isGeo = Geohash.isGeohashChannel(ch.name)
-                    val displayLabel = if (isGeo) Geohash.displayHash(ch.name) else ch.name
-                    val geoState = if (isGeo) geohashRelayStates[displayLabel] else null
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                        ),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .combinedClickable(
-                                onClick = {
-                                    if (isSelected) {
-                                        manageChannel = ch
-                                    } else {
-                                        activeChannel = ch.name
-                                        targetFingerprint = ""
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    manageChannel = ch
-                                },
-                            )
-                            .testTag("mesh_channel_chip_${ch.name}"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (isGeo) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when (geoState) {
-                                                RelayConnState.CONNECTED -> Color(0xFF4CAF50)
-                                                RelayConnState.CONNECTING -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
-                                            },
-                                        ),
-                                )
-                            } else if (ch.isMuted) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NotificationsOff,
-                                    contentDescription = "Muted channel",
-                                    tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            Text(
-                                text = "#$displayLabel",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Manage or delete channel #$displayLabel",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                item(key = "add_geohash") {
-                    FilterChip(
-                        selected = false,
-                        onClick = { showGeohashDialog = true },
-                        leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = "Join online geohash channel", modifier = Modifier.size(16.dp)) },
-                        label = { Text("Geohash") },
-                        modifier = Modifier.testTag("mesh_add_geohash_chip"),
-                    )
-                }
-                item(key = "add_channel") {
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            channelDraft = ""
-                            showCreateChannelDialog = true
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = "Create channel", modifier = Modifier.size(16.dp)) },
-                        label = { Text(stringResource(R.string.mesh_channel_chip)) },
-                        modifier = Modifier.testTag("mesh_add_channel_chip"),
-                    )
-                }
-                if (hasStarred || showStarredOnly) {
-                    item(key = "starred_filter") {
-                        FilterChip(
-                            selected = showStarredOnly,
-                            onClick = { showStarredOnly = !showStarredOnly },
-                            leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text(stringResource(R.string.mesh_starred_chip)) },
-                            modifier = Modifier.testTag("mesh_starred_filter_chip"),
+            // Channels & DMs now live inside the smooth Discord-style side drawer!
+            val walkieLiveNow by viewModel.walkieLiveState.collectAsStateWithLifecycle()
+            AnimatedVisibility(visible = walkieLiveNow.isReceiving || walkieLiveNow.isTalking) {
+                LiveActivityQuickBanner(
+                    label = if (walkieLiveNow.isReceiving) {
+                        "${walkieLiveNow.activeSpeakerAlias.ifBlank { "Nearby" }} is live on Walkie-Talkie"
+                    } else {
+                        "Walkie-Talkie live session active"
+                    },
+                    isReceiving = walkieLiveNow.isReceiving,
+                    onClick = {
+                        viewModel.openWalkieScreen(
+                            channelName = activeChannel,
+                            targetFingerprint = targetFingerprint,
+                            targetLabel = selectedPeer?.alias ?: activeChannel.ifBlank { "general" },
                         )
-                    }
-                }
-                items(peers, key = { it.id }) { peer ->
-                    FilterChip(
-                        selected = targetFingerprint == peer.fingerprint,
-                        onClick = {
-                            targetFingerprint = if (targetFingerprint == peer.fingerprint) "" else peer.fingerprint
-                            if (targetFingerprint.isNotBlank()) activeChannel = ""
-                        },
-                        label = { Text(peer.alias, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
-                }
+                    },
+                )
             }
 
             if (Geohash.isGeohashChannel(activeChannel)) {
@@ -945,73 +1226,209 @@ fun MeshChatScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    items(filtered, key = { it.msgId }) { msg ->
-                        val isSelected = msg.msgId in selectedIds
-                        val poll = remember(msg.text) { com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) }
-                        if (poll != null) {
-                            val tally = pollTallies[poll.pollId] ?: com.example.core.mesh.MeshPollTally(emptyMap(), 0, null)
-                            MeshPollCard(
-                                senderAlias = if (msg.isOutgoing) selfAlias else msg.senderAlias,
-                                timeText = timeFmt.format(Date(msg.timestampMs)),
-                                poll = poll,
-                                tally = tally,
-                                onVote = { idx ->
-                                    viewModel.sendMeshPollVote(poll.pollId, idx, targetFingerprint, activeChannel)
-                                },
-                                onLongPress = { actionTargetMsg = msg },
-                            )
-                        } else {
-                            MeshBubble(
-                                msg = msg,
-                                selfAlias = selfAlias,
-                                timeText = timeFmt.format(Date(msg.timestampMs)),
-                                isPlayingVoice = playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank(),
-                                playbackProgress = if (playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank()) voicePlaybackProgress else 0f,
-                                onSeekVoice = { frac ->
-                                    voicePlaybackProgress = frac
-                                    viewModel.seekVoicePlayback(frac)
-                                },
-                                multiSelectMode = multiSelectMode,
-                                isSelected = isSelected,
-                                onToggleVoice = { viewModel.toggleVoiceNotePlayback(msg.attachmentPath) },
-                                onSwipeReply = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    replyTargetMsg = msg
-                                },
-                                onTap = {
-                                    if (multiSelectMode) {
-                                        selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
-                                    } else if (msg.burnAfterRead && !msg.isOutgoing) {
-                                        viewModel.burnMeshMessage(msg)
-                                        viewModel.showBanner("Message burned after reading")
-                                    } else {
-                                        copyMeshText(context, msg.text)
-                                        viewModel.showBanner("Copied · Swipe to reply or long-press for more")
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AnimatedContent(
+                        targetState = "$activeChannel|$targetFingerprint|$showStarredOnly",
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "roomCrossfade",
+                    ) { _ ->
+                        val albumSkipIndices = remember(filtered) {
+                            val skip = mutableSetOf<Int>()
+                            var i = 0
+                            while (i < filtered.size) {
+                                val m = filtered[i]
+                                if (m.attachmentType == "IMAGE" && m.attachmentPath.isNotBlank() && !m.burnAfterRead && m.text.isBlank()) {
+                                    var j = i + 1
+                                    while (j < filtered.size) {
+                                        val n = filtered[j]
+                                        if (n.attachmentType == "IMAGE" && n.attachmentPath.isNotBlank() && !n.burnAfterRead && n.text.isBlank() &&
+                                            n.isOutgoing == m.isOutgoing && n.senderFingerprint == m.senderFingerprint &&
+                                            (n.timestampMs - m.timestampMs) in 0..60_000L
+                                        ) {
+                                            skip.add(j)
+                                            j++
+                                        } else break
                                     }
-                                },
-                                onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (multiSelectMode) {
-                                        selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
-                                    } else {
-                                        actionTargetMsg = msg
+                                    i = j
+                                } else {
+                                    i++
+                                }
+                            }
+                            skip
+                        }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                        ) {
+                            items(filtered.size, key = { idx -> filtered[idx].msgId }) { idx ->
+                                if (idx in albumSkipIndices) return@items
+                                val msg = filtered[idx]
+                                val albumImages = if (msg.attachmentType == "IMAGE" && msg.attachmentPath.isNotBlank() && !msg.burnAfterRead && msg.text.isBlank()) {
+                                    val list = mutableListOf(msg.attachmentPath)
+                                    var j = idx + 1
+                                    while (j < filtered.size && j in albumSkipIndices) {
+                                        list.add(filtered[j].attachmentPath)
+                                        j++
                                     }
-                                },
-                            )
+                                    list
+                                } else emptyList()
+                                val prev = if (idx > 0) filtered[idx - 1] else null
+                                val dateLabel = formatChatDateDivider(msg.timestampMs)
+                                val prevDateLabel = prev?.let { formatChatDateDivider(it.timestampMs) }
+                                val showDateDivider = prevDateLabel != dateLabel
+                                val showUnreadDivider = unreadAnchorMsgId == msg.msgId
+                                val groupedWithPrev = prev != null && !showDateDivider && !showUnreadDivider &&
+                                    prev.isOutgoing == msg.isOutgoing &&
+                                    prev.senderFingerprint == msg.senderFingerprint &&
+                                    (msg.timestampMs - prev.timestampMs) in 0..180_000L
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .padding(top = if (groupedWithPrev) 2.dp else 8.dp),
+                                ) {
+                                    if (showDateDivider) {
+                                        DateDividerPill(label = dateLabel)
+                                    }
+                                    if (showUnreadDivider) {
+                                        UnreadDividerLine()
+                                    }
+                                    val isSelected = msg.msgId in selectedIds
+                                    val poll = remember(msg.text) { com.example.core.mesh.MeshPollCodec.decodePoll(msg.text) }
+                                    if (poll != null) {
+                                        val tally = pollTallies[poll.pollId] ?: com.example.core.mesh.MeshPollTally(emptyMap(), 0, null)
+                                        MeshPollCard(
+                                            senderAlias = if (msg.isOutgoing) selfAlias else msg.senderAlias,
+                                            timeText = timeFmt.format(Date(msg.timestampMs)),
+                                            poll = poll,
+                                            tally = tally,
+                                            onVote = { voteIdx ->
+                                                viewModel.sendMeshPollVote(poll.pollId, voteIdx, targetFingerprint, activeChannel)
+                                            },
+                                            onLongPress = { actionTargetMsg = msg },
+                                        )
+                                    } else {
+                                        MeshBubble(
+                                            msg = msg,
+                                            selfAlias = selfAlias,
+                                            timeText = timeFmt.format(Date(msg.timestampMs)),
+                                            groupedWithPrev = groupedWithPrev,
+                                            albumImages = if (albumImages.size >= 2) albumImages else emptyList(),
+                                            isHighlighted = highlightedMsgId == msg.msgId,
+                                            isPlayingVoice = playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank(),
+                                            playbackProgress = if (playingVoicePath == msg.attachmentPath && msg.attachmentPath.isNotBlank()) voicePlaybackProgress else 0f,
+                                            playbackSpeed = voicePlaybackSpeed,
+                                            voiceAutoQueue = voiceAutoQueue,
+                                            onToggleVoiceAutoQueue = { voiceAutoQueue = !voiceAutoQueue },
+                                            onCycleSpeed = {
+                                                val nextSpeed = when {
+                                                    voicePlaybackSpeed < 1.25f -> 1.5f
+                                                    voicePlaybackSpeed < 1.75f -> 2.0f
+                                                    else -> 1.0f
+                                                }
+                                                viewModel.setVoicePlaybackSpeed(nextSpeed)
+                                            },
+                                            onSeekVoice = { frac ->
+                                                voicePlaybackProgress = frac
+                                                viewModel.seekVoicePlayback(frac)
+                                            },
+                                            multiSelectMode = multiSelectMode,
+                                            isSelected = isSelected,
+                                            onToggleVoice = {
+                                                if (playingVoicePath == msg.attachmentPath) manualStopVoice = true
+                                                viewModel.toggleVoiceNotePlayback(msg.attachmentPath)
+                                            },
+                                            onOpenImage = { path ->
+                                                if (msg.burnAfterRead && !msg.isOutgoing) burnOnLightboxDismiss = msg
+                                                lightboxImagePath = path
+                                            },
+                                            onPreviewDocument = { previewDocumentMsg = msg },
+                                            onSenderClick = {
+                                                if (!msg.isOutgoing && msg.senderFingerprint.isNotBlank()) {
+                                                    profileTargetMsg = msg
+                                                }
+                                            },
+                                            onQuoteClick = { snippet ->
+                                                val matchIdx = filtered.indexOfFirst {
+                                                    it.msgId != msg.msgId && it.text.contains(snippet, ignoreCase = true)
+                                                }
+                                                if (matchIdx >= 0) {
+                                                    highlightedMsgId = filtered[matchIdx].msgId
+                                                    scope.launch { listState.animateScrollToItem(matchIdx) }
+                                                }
+                                            },
+                                            onJoinGeohashPin = { hash ->
+                                                val joined = viewModel.joinGeohashChannel(hash)
+                                                if (joined != null) {
+                                                    activeChannel = joined
+                                                    targetFingerprint = ""
+                                                }
+                                            },
+                                            onSwipeReply = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                replyTargetMsg = msg
+                                            },
+                                            onDoubleTapReact = {
+                                                viewModel.setMeshMessageReaction(msg, "❤️")
+                                                burstEmoji = "❤️"
+                                                burstTrigger++
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onTap = {
+                                                if (multiSelectMode) {
+                                                    selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
+                                                } else if (msg.burnAfterRead && !msg.isOutgoing) {
+                                                    burnParticleTrigger++
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    viewModel.burnMeshMessage(msg)
+                                                    viewModel.showBanner("Message burned after reading")
+                                                } else {
+                                                    copyMeshText(context, msg.text)
+                                                    viewModel.showBanner("Copied · Swipe to reply or long-press for more")
+                                                }
+                                            },
+                                            onLongPress = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (multiSelectMode) {
+                                                    selectedIds = if (isSelected) selectedIds - msg.msgId else selectedIds + msg.msgId
+                                                } else {
+                                                    actionTargetMsg = msg
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    ScrollToBottomPill(
+                        visible = showScrollToBottom,
+                        unreadCount = 0,
+                        onClick = {
+                            unreadAnchorMsgId = null
+                            if (filtered.isNotEmpty()) {
+                                scope.launch { listState.animateScrollToItem(filtered.size - 1) }
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 10.dp),
+                    )
+                    FloatingEmojiBurst(emoji = burstEmoji, triggerKey = burstTrigger)
+                    BurnDissolveParticleOverlay(triggerKey = burnParticleTrigger)
                 }
             }
 
-            // Live Typing indicator
+            // Animated rich presence typing/recording/sending indicator bubble
             AnimatedVisibility(visible = visibleTypingNames.isNotEmpty()) {
-                TypingIndicatorRow(names = visibleTypingNames)
+                PresenceTypingBubble(
+                    who = visibleTypingNames.firstOrNull().orEmpty(),
+                    mode = if (visibleTypingNames.any { it.contains("record", ignoreCase = true) }) "recording" else "typing",
+                )
             }
 
             // Reply preview banner
@@ -1176,14 +1593,36 @@ fun MeshChatScreen(
                 }
             }
 
-            // Live recording waveform strip
+            // Live recording waveform strip with interactive slide-to-cancel & popping trash animation
             AnimatedVisibility(visible = isRecordingVoice) {
+                val cancelProgress = (-voiceCancelDragOffset / 140f).coerceIn(0f, 1f)
+                val trashScale by animateFloatAsState(
+                    targetValue = 1f + cancelProgress * 0.55f,
+                    label = "trashScale",
+                )
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    color = if (cancelProgress > 0.7f) MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
+                    else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp)
+                        .offset { IntOffset(voiceCancelDragOffset.roundToInt(), 0) }
+                        .pointerInput(isRecordingVoice) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (voiceCancelDragOffset <= -110f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.cancelVoiceNoteRecording()
+                                    }
+                                    voiceCancelDragOffset = 0f
+                                },
+                                onDragCancel = { voiceCancelDragOffset = 0f },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    voiceCancelDragOffset = (voiceCancelDragOffset + dragAmount).coerceIn(-160f, 0f)
+                                },
+                            )
+                        }
                         .testTag("mesh_recording_waveform"),
                 ) {
                     Row(
@@ -1192,10 +1631,22 @@ fun MeshChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Mic,
+                            imageVector = if (cancelProgress > 0.15f) Icons.Rounded.DeleteOutline
+                            else if (voiceLocked) Icons.Rounded.Lock else Icons.Rounded.Mic,
                             contentDescription = "Recording",
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = trashScale
+                                    scaleY = trashScale
+                                },
+                        )
+                        Text(
+                            text = if (cancelProgress > 0.7f) "Release to cancel"
+                            else String.format(Locale.getDefault(), "%02d:%02d", voiceElapsedSec / 60, voiceElapsedSec % 60),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.error,
                         )
                         Row(
                             modifier = Modifier.weight(1f).height(26.dp),
@@ -1212,7 +1663,15 @@ fun MeshChatScreen(
                                 )
                             }
                         }
-                        TextButton(onClick = { viewModel.cancelVoiceNoteRecording() }) {
+                        if (!voiceLocked) {
+                            IconButton(onClick = { voiceLocked = true }, modifier = Modifier.size(36.dp).testTag("mesh_voice_lock_button")) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "Lock hands-free recording", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        TextButton(onClick = {
+                            voiceCancelDragOffset = 0f
+                            viewModel.cancelVoiceNoteRecording()
+                        }) {
                             Text("Cancel", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -1221,6 +1680,15 @@ fun MeshChatScreen(
 
             // Walkie-Talkie quick launcher removed in favor of dedicated full-screen live radio experience
 
+
+            // Smart @mention / #channel autocomplete floating tray
+            MentionAutocompleteTray(
+                suggestions = autocompleteSuggestions,
+                onPick = { picked ->
+                    val prefix = if (draft.contains(" ")) draft.substringBeforeLast(" ") + " " else ""
+                    draft = prefix + picked.insertText
+                },
+            )
 
             // Composer bar (adapts cleanly when keyboard is open without blank gap)
             Row(
@@ -1272,56 +1740,126 @@ fun MeshChatScreen(
                     modifier = Modifier.weight(1f).testTag("mesh_chat_input"),
                 )
                 val showMic = draft.isBlank()
-                Surface(
-                    shape = CircleShape,
-                    color = if (isRecordingVoice) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            if (isRecordingVoice) {
-                                viewModel.stopAndSendVoiceNote(targetFingerprint, ephemeralTimer, activeChannel)
-                            } else if (showMic) {
-                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    viewModel.startVoiceNoteRecording()
-                                } else {
-                                    pendingMicAction = "voice"
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            } else {
-                                val finalPayload = replyTargetMsg?.let { rMsg ->
-                                    val rName = if (rMsg.isOutgoing) selfAlias else rMsg.senderAlias
-                                    val snippet = rMsg.text.take(48).replace("\n", " ")
-                                    "↩ $rName: \"$snippet\"\n$draft"
-                                } ?: draft
-                                viewModel.sendMeshMessage(finalPayload, targetFingerprint, ephemeralTimer, activeChannel)
-                                viewModel.sendTypingStatus(targetFingerprint, false)
-                                draft = ""
-                                replyTargetMsg = null
+                Box {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isRecordingVoice) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = {
+                                    if (isRecordingVoice) {
+                                        viewModel.stopAndSendVoiceNote(targetFingerprint, ephemeralTimer, activeChannel)
+                                    } else if (showMic) {
+                                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            viewModel.startVoiceNoteRecording()
+                                        } else {
+                                            pendingMicAction = "voice"
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    } else {
+                                        val finalPayload = replyTargetMsg?.let { rMsg ->
+                                            val rName = if (rMsg.isOutgoing) selfAlias else rMsg.senderAlias
+                                            val snippet = rMsg.text.take(48).replace("\n", " ")
+                                            "↩ $rName: \"$snippet\"\n$draft"
+                                        } ?: draft
+                                        viewModel.sendMeshMessage(finalPayload, targetFingerprint, ephemeralTimer, activeChannel)
+                                        viewModel.sendTypingStatus(targetFingerprint, false)
+                                        draft = ""
+                                        replyTargetMsg = null
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!showMic && !isRecordingVoice) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        sendMenuOpen = true
+                                    }
+                                },
+                            )
+                            .testTag(if (showMic) "mesh_voice_button" else "mesh_send_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AnimatedContent(
+                                targetState = when {
+                                    isRecordingVoice -> 2
+                                    showMic -> 0
+                                    else -> 1
+                                },
+                                transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
+                                label = "composerSendMorph",
+                            ) { mode ->
+                                Icon(
+                                    imageVector = when (mode) {
+                                        2 -> Icons.Rounded.Stop
+                                        0 -> Icons.Rounded.Mic
+                                        else -> Icons.AutoMirrored.Rounded.Send
+                                    },
+                                    contentDescription = when (mode) {
+                                        2 -> "Stop and send voice note"
+                                        0 -> "Record voice note"
+                                        else -> "Send mesh message (long-press for options)"
+                                    },
+                                    tint = if (mode == 2) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
-                        .testTag(if (showMic) "mesh_voice_button" else "mesh_send_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = when {
-                                isRecordingVoice -> Icons.Rounded.Stop
-                                showMic -> Icons.Rounded.Mic
-                                else -> Icons.AutoMirrored.Rounded.Send
+                    }
+                    DropdownMenu(expanded = sendMenuOpen, onDismissRequest = { sendMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Send silently") },
+                            onClick = {
+                                sendMenuOpen = false
+                                val finalPayload = draft
+                                if (finalPayload.isNotBlank()) {
+                                    viewModel.sendMeshMessage(finalPayload, targetFingerprint, ephemeralTimer, activeChannel)
+                                    draft = ""
+                                    replyTargetMsg = null
+                                    viewModel.showBanner("Sent silently")
+                                }
                             },
-                            contentDescription = when {
-                                isRecordingVoice -> "Stop and send voice note"
-                                showMic -> "Record voice walkie-talkie note"
-                                else -> "Send mesh message"
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Send with burn-after-read") },
+                            onClick = {
+                                sendMenuOpen = false
+                                if (draft.isNotBlank()) {
+                                    viewModel.sendMeshMessage(draft, targetFingerprint, EphemeralTimer.BURN_AFTER_READ, activeChannel)
+                                    draft = ""
+                                    replyTargetMsg = null
+                                }
                             },
-                            tint = if (isRecordingVoice) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Schedule message…") },
+                            onClick = {
+                                sendMenuOpen = false
+                                if (draft.isNotBlank()) showScheduleDialog = true
+                            },
                         )
                     }
                 }
             }
         }
+    }
+    } // end ModalNavigationDrawer
+
+    lightboxImagePath?.let { path ->
+        MediaLightboxDialog(
+            imagePath = path,
+            onDismiss = {
+                val burnMsg = burnOnLightboxDismiss
+                burnOnLightboxDismiss = null
+                lightboxImagePath = null
+                if (burnMsg != null) {
+                    burnParticleTrigger++
+                    viewModel.burnMeshMessage(burnMsg)
+                    viewModel.showBanner("View-once photo burned")
+                }
+            },
+        )
     }
 
     actionTargetMsg?.let { msg ->
@@ -1330,8 +1868,19 @@ fun MeshChatScreen(
             selfAlias = selfAlias,
             timeText = timeFmt.format(Date(msg.timestampMs)),
             context = context,
-            onReact = { emoji -> viewModel.setMeshMessageReaction(msg, emoji); actionTargetMsg = null },
+            canModify = viewModel.canDeleteMessage(msg),
+            onReact = { emoji ->
+                viewModel.setMeshMessageReaction(msg, emoji)
+                burstEmoji = emoji
+                burstTrigger++
+                actionTargetMsg = null
+            },
+            onOpenEmojiPicker = {
+                emojiPickerTargetMsg = msg
+                actionTargetMsg = null
+            },
             onReply = { replyTargetMsg = msg; actionTargetMsg = null },
+            onReplyInThread = { threadRootMsg = msg; actionTargetMsg = null },
             onEdit = { editTargetMsg = msg; actionTargetMsg = null },
             onPinToggle = { viewModel.toggleMeshMessagePin(msg); actionTargetMsg = null },
             onCopy = { copyMeshText(context, msg.text); viewModel.showBanner("Copied message"); actionTargetMsg = null },
@@ -1347,6 +1896,90 @@ fun MeshChatScreen(
             onShowInfo = { infoTargetMsg = msg; actionTargetMsg = null },
             onDelete = { viewModel.deleteMeshMessage(msg); actionTargetMsg = null },
             onDismiss = { actionTargetMsg = null },
+        )
+    }
+
+    emojiPickerTargetMsg?.let { msg ->
+        CustomEmojiPickerDialog(
+            onPick = { emoji ->
+                viewModel.setMeshMessageReaction(msg, emoji)
+                burstEmoji = emoji
+                burstTrigger++
+                emojiPickerTargetMsg = null
+            },
+            onDismiss = { emojiPickerTargetMsg = null },
+        )
+    }
+
+    if (showScheduleDialog) {
+        ScheduleSendDialog(
+            onSchedule = { delayMs, label ->
+                viewModel.scheduleMeshMessage(draft, targetFingerprint, activeChannel, ephemeralTimer, delayMs, label)
+                draft = ""
+                replyTargetMsg = null
+                showScheduleDialog = false
+            },
+            onDismiss = { showScheduleDialog = false },
+        )
+    }
+
+    threadRootMsg?.let { root ->
+        ThreadSheetDialog(
+            rootMessage = root,
+            allMessages = messages,
+            selfAlias = selfAlias,
+            timeFmt = timeFmt,
+            onSendReply = { formatted ->
+                viewModel.sendMeshMessage(formatted, targetFingerprint, ephemeralTimer, root.channelName)
+            },
+            onDismiss = { threadRootMsg = null },
+        )
+    }
+
+    profileTargetMsg?.let { msg ->
+        val peerOnline = peers.firstOrNull { it.fingerprint == msg.senderFingerprint }
+        val isVerified = trustedPeers.any { it.fingerprint == msg.senderFingerprint && it.safetyVerified }
+        PeerProfileCardDialog(
+            alias = peerOnline?.alias ?: msg.senderAlias,
+            fingerprint = msg.senderFingerprint,
+            isVerified = isVerified,
+            hasE2e = (peerOnline?.meshPublicKey?.isNotBlank() == true) || msg.isEncrypted,
+            isOnline = peerOnline != null,
+            onOpenDm = {
+                targetFingerprint = msg.senderFingerprint
+                activeChannel = ""
+                showStarredOnly = false
+                profileTargetMsg = null
+            },
+            onVerify = peerOnline?.let { p -> { profileTargetMsg = null; safetyTargetPeer = p } },
+            onVoiceCall = peerOnline?.let { p ->
+                {
+                    profileTargetMsg = null
+                    val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (micOk) {
+                        viewModel.startCall(peerAlias = p.alias, peerFingerprint = p.fingerprint, channelName = activeChannel, isVideo = false)
+                    } else {
+                        targetFingerprint = p.fingerprint
+                        pendingCallIsVideo = false
+                        callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+                }
+            },
+            onVideoCall = peerOnline?.let { p ->
+                {
+                    profileTargetMsg = null
+                    val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    val camOk = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (micOk && camOk) {
+                        viewModel.startCall(peerAlias = p.alias, peerFingerprint = p.fingerprint, channelName = activeChannel, isVideo = true)
+                    } else {
+                        targetFingerprint = p.fingerprint
+                        pendingCallIsVideo = true
+                        callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+                    }
+                }
+            },
+            onDismiss = { profileTargetMsg = null },
         )
     }
 
@@ -1387,7 +2020,7 @@ fun MeshChatScreen(
         val selectedChime = pref?.chimeName?.takeIf { it.isNotBlank() }?.let { name ->
             runCatching { ReceiveChime.valueOf(name) }.getOrNull()
         }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { soundTargetPeer = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Alerts for ${peer.alias}") },
@@ -1460,7 +2093,7 @@ fun MeshChatScreen(
     }
 
     if (showCreateChannelDialog) {
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showCreateChannelDialog = false },
             title = { Text("New Mesh Channel") },
             text = {
@@ -1510,16 +2143,33 @@ fun MeshChatScreen(
     }
 
     manageChannel?.let { ch ->
-        AlertDialog(
+        val canDeleteCh = viewModel.canDeleteChannel(ch)
+        val isGeoCh = Geohash.isGeohashChannel(ch.name)
+        KiraBottomDrawer(
             onDismissRequest = { manageChannel = null },
             title = {
                 Text(
-                    if (Geohash.isGeohashChannel(ch.name)) "Online #${Geohash.displayHash(ch.name)}"
+                    if (isGeoCh) "Online #${Geohash.displayHash(ch.name)}"
                     else "#${ch.name}",
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Pin to top of drawer", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = ch.isPinned,
+                            onCheckedChange = { pinned ->
+                                viewModel.setMeshChannelPinned(ch.name, pinned)
+                                manageChannel = ch.copy(isPinned = pinned)
+                            },
+                            modifier = Modifier.testTag("mesh_channel_pin_switch"),
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1535,42 +2185,177 @@ fun MeshChatScreen(
                             modifier = Modifier.testTag("mesh_channel_mute_switch"),
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                viewModel.deleteMeshChannel(ch.name)
-                                if (activeChannel == ch.name) activeChannel = ""
-                                manageChannel = null
-                            }
-                            .testTag("mesh_channel_delete_button"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.mesh_delete_channel, ch.name),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+                        Text("Hide behind PIN lock", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = ch.name in lockedRoomKeys,
+                            onCheckedChange = {
+                                if (!ChatLockPrefs.hasPin(context)) {
+                                    pendingLockRoomKey = ch.name
+                                    lockedPinError = null
+                                    showLockedPinDialog = true
+                                } else {
+                                    lockedRoomKeys = ChatLockPrefs.toggleRoomLocked(context, ch.name)
+                                    if (ch.name in lockedRoomKeys && activeChannel == ch.name && !isLockedFolderUnlocked) {
+                                        activeChannel = ""
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("mesh_channel_lock_switch"),
+                        )
+                    }
+                    if (canDeleteCh && !isGeoCh && peers.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        Text("Roles & Ownership", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                        peers.take(4).forEach { peer ->
+                            val isMod = viewModel.isChannelModerator(ch, peer.fingerprint)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(peer.alias, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    viewModel.toggleMeshChannelModerator(ch.name, peer.fingerprint, peer.alias)
+                                    manageChannel = null
+                                }) {
+                                    Text(if (isMod) "Remove mod" else "Make mod", style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(onClick = {
+                                    viewModel.transferMeshChannelOwner(ch.name, peer.fingerprint, peer.alias)
+                                    manageChannel = null
+                                }) {
+                                    Text("Transfer", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
+                    }
+                    if (canDeleteCh) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    viewModel.deleteMeshChannel(ch.name)
+                                    if (activeChannel == ch.name) activeChannel = ""
+                                    manageChannel = null
+                                }
+                                .testTag("mesh_channel_delete_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = if (isGeoCh) "Leave #${Geohash.displayHash(ch.name)}"
+                                    else stringResource(R.string.mesh_delete_channel, ch.name),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Only the creator of #${ch.name} can delete this channel.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { manageChannel = null }) { Text(stringResource(R.string.common_done)) }
             },
+        )
+    }
+
+    if (showPostStatusDialog) {
+        PostStatusDialog(
+            currentStatus = selfStatusNote,
+            onSave = {
+                selfStatusNote = it
+                showPostStatusDialog = false
+                viewModel.showBanner("Status updated")
+            },
+            onClear = {
+                selfStatusNote = ""
+                showPostStatusDialog = false
+            },
+            onDismiss = { showPostStatusDialog = false },
+        )
+    }
+
+    viewingStatusNote?.let { note ->
+        ViewStatusDialog(
+            note = note,
+            isSelf = note.id == "self",
+            onEditSelf = {
+                viewingStatusNote = null
+                showPostStatusDialog = true
+            },
+            onDismiss = { viewingStatusNote = null },
+        )
+    }
+
+    if (showLockedPinDialog) {
+        val hasPin = ChatLockPrefs.hasPin(context)
+        LockedChatsPinDialog(
+            hasExistingPin = hasPin,
+            errorMessage = lockedPinError,
+            onSubmitPin = { pin ->
+                if (!hasPin) {
+                    ChatLockPrefs.setPin(context, pin)
+                    pendingLockRoomKey?.let { key ->
+                        lockedRoomKeys = ChatLockPrefs.toggleRoomLocked(context, key)
+                    }
+                    isLockedFolderUnlocked = pendingLockRoomKey == null
+                    pendingLockRoomKey = null
+                    lockedPinError = null
+                    showLockedPinDialog = false
+                } else if (ChatLockPrefs.verifyPin(context, pin)) {
+                    isLockedFolderUnlocked = true
+                    lockedPinError = null
+                    showLockedPinDialog = false
+                } else {
+                    lockedPinError = "Incorrect PIN. Try again."
+                }
+            },
+            onDismiss = {
+                pendingLockRoomKey = null
+                lockedPinError = null
+                showLockedPinDialog = false
+            },
+        )
+    }
+
+    previewDocumentMsg?.let { docMsg ->
+        val isCode = docMsg.text.contains("```")
+        val cleanBody = docMsg.text.removePrefix("```").removeSuffix("```").trim()
+        val byteLen = cleanBody.toByteArray(Charsets.UTF_8).size
+        val sizeStr = if (byteLen >= 1024) "${byteLen / 1024} KB" else "$byteLen B"
+        DocumentPreviewSheet(
+            title = if (isCode) "Code snippet" else "Document note",
+            subtitle = if (docMsg.isOutgoing) selfAlias else docMsg.senderAlias,
+            sizeLabel = sizeStr,
+            contentPreview = cleanBody,
+            onCopy = {
+                copyMeshText(context, cleanBody)
+                viewModel.showBanner("Copied content")
+            },
+            onDismiss = { previewDocumentMsg = null },
         )
     }
 
@@ -1692,6 +2477,20 @@ fun MeshChatScreen(
                         onClick = {
                             showToolsSheet = false
                             showCreatePollDialog = true
+                        },
+                    )
+                    MeshToolTile(
+                        icon = Icons.Rounded.LocationOn,
+                        label = "Area Pin",
+                        modifier = Modifier.weight(1f).testTag("mesh_share_area_pin_button"),
+                        onClick = {
+                            showToolsSheet = false
+                            val hash = if (Geohash.isGeohashChannel(activeChannel)) {
+                                Geohash.displayHash(activeChannel)
+                            } else {
+                                "tdr1y"
+                            }
+                            viewModel.sendMeshMessage("geo://#$hash", targetFingerprint, ephemeralTimer, activeChannel)
                         },
                     )
                     if (speechAvailable) {
@@ -1870,7 +2669,7 @@ fun MeshChatScreen(
         var opt1 by remember { mutableStateOf("") }
         var opt2 by remember { mutableStateOf("") }
         var opt3 by remember { mutableStateOf("") }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showCreatePollDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Create Offline Poll") },
@@ -1926,7 +2725,7 @@ fun MeshChatScreen(
     if (showSnippetsDialog) {
         var snippetTitle by remember { mutableStateOf("") }
         var snippetBody by remember { mutableStateOf("") }
-        AlertDialog(
+        KiraBottomDrawer(
             onDismissRequest = { showSnippetsDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("Quick Snippets & Templates") },
@@ -2095,23 +2894,43 @@ private fun MeshBubble(
     timeText: String,
     isPlayingVoice: Boolean,
     playbackProgress: Float = 0f,
+    playbackSpeed: Float = 1.0f,
+    onCycleSpeed: () -> Unit = {},
     onSeekVoice: (Float) -> Unit = {},
     multiSelectMode: Boolean,
     isSelected: Boolean,
+    isHighlighted: Boolean = false,
+    groupedWithPrev: Boolean = false,
+    albumImages: List<String> = emptyList(),
+    voiceAutoQueue: Boolean = true,
+    onToggleVoiceAutoQueue: () -> Unit = {},
     onToggleVoice: () -> Unit,
+    onOpenImage: (String) -> Unit = {},
+    onPreviewDocument: () -> Unit = {},
+    onSenderClick: () -> Unit = {},
+    onQuoteClick: (String) -> Unit = {},
+    onJoinGeohashPin: (String) -> Unit = {},
     onSwipeReply: () -> Unit,
+    onDoubleTapReact: () -> Unit = {},
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val dragOffset = remember { Animatable(0f) }
+    var snappedReply by remember { mutableStateOf(false) }
     val align = if (msg.isOutgoing) Alignment.End else Alignment.Start
-    val bubbleColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-    else if (msg.isOutgoing) MaterialTheme.colorScheme.primaryContainer
-    else MaterialTheme.colorScheme.surfaceContainerLow
-    val textColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
-    else if (msg.isOutgoing) MaterialTheme.colorScheme.onPrimaryContainer
-    else MaterialTheme.colorScheme.onSurface
+    val bubbleColor = when {
+        isHighlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
+        isSelected -> MaterialTheme.colorScheme.secondaryContainer
+        msg.isOutgoing -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val textColor = when {
+        isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
+        msg.isOutgoing -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     val hopLabel = when {
         msg.isOutgoing -> if (msg.targetFingerprint.isBlank()) "Broadcast" else "Direct"
         msg.hopCount > 0 -> "Relayed · ${msg.hopCount} hop${if (msg.hopCount > 1) "s" else ""}"
@@ -2125,135 +2944,343 @@ private fun MeshBubble(
         bottomEnd = if (msg.isOutgoing) 4.dp else 18.dp,
     )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(msg.msgId, multiSelectMode) {
-                if (multiSelectMode) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (dragOffset.value >= 120f) onSwipeReply()
-                        scope.launch { dragOffset.animateTo(0f, spring()) }
-                    },
-                    onDragCancel = { scope.launch { dragOffset.animateTo(0f, spring()) } },
-                    onHorizontalDrag = { _, dragAmount ->
-                        val next = (dragOffset.value + dragAmount).coerceIn(0f, 160f)
-                        scope.launch { dragOffset.snapTo(next) }
-                    },
-                )
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (msg.isOutgoing) Arrangement.End else Arrangement.Start,
-    ) {
-        if (multiSelectMode) {
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = { onTap() },
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .offset { IntOffset(dragOffset.value.roundToInt(), 0) },
-            horizontalAlignment = align,
-        ) {
-            Surface(
-                shape = bubbleShape,
-                color = bubbleColor,
-                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+    Box(modifier = Modifier.fillMaxWidth()) {
+        // Spring-loaded curved reply arrow revealed behind bubble during swipe
+        if (dragOffset.value > 18f) {
+            val fraction = (dragOffset.value / 115f).coerceIn(0f, 1f)
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 310.dp)
-                    .clip(bubbleShape)
-                    .combinedClickable(onClick = onTap, onLongClick = onLongPress)
-                    .testTag("mesh_message_bubble"),
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = if (msg.isOutgoing) selfAlias else msg.senderAlias,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (msg.isPinned) {
-                            Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        }
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .size(34.dp)
+                    .graphicsLayer {
+                        scaleX = 0.6f + fraction * 0.45f
+                        scaleY = 0.6f + fraction * 0.45f
+                        alpha = fraction
                     }
-                    Spacer(Modifier.height(4.dp))
-                    if (msg.attachmentType == "IMAGE" && msg.attachmentPath.isNotBlank()) {
-                        AsyncImage(
-                            model = File(msg.attachmentPath),
-                            contentDescription = "Mesh photo attachment",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(12.dp)),
+                    .clip(CircleShape)
+                    .background(
+                        if (fraction >= 0.95f) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(msg.msgId, multiSelectMode) {
+                    if (multiSelectMode) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (dragOffset.value >= 115f) onSwipeReply()
+                            snappedReply = false
+                            scope.launch { dragOffset.animateTo(0f, spring(dampingRatio = 0.72f)) }
+                        },
+                        onDragCancel = {
+                            snappedReply = false
+                            scope.launch { dragOffset.animateTo(0f, spring()) }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            val next = (dragOffset.value + dragAmount).coerceIn(0f, 155f)
+                            if (next >= 115f && !snappedReply) {
+                                snappedReply = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            scope.launch { dragOffset.snapTo(next) }
+                        },
+                    )
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (msg.isOutgoing) Arrangement.End else Arrangement.Start,
+        ) {
+            if (multiSelectMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onTap() },
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .offset { IntOffset(dragOffset.value.roundToInt(), 0) },
+                horizontalAlignment = align,
+            ) {
+                Surface(
+                    shape = bubbleShape,
+                    color = bubbleColor,
+                    border = when {
+                        isHighlighted -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        else -> null
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 310.dp)
+                        .clip(bubbleShape)
+                        .combinedClickable(
+                            onClick = onTap,
+                            onLongClick = onLongPress,
+                            onDoubleClick = onDoubleTapReact,
                         )
-                        Spacer(Modifier.height(4.dp))
-                    } else if (msg.attachmentType == "VOICE" && msg.attachmentPath.isNotBlank()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-                            modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleVoice).testTag("mesh_voice_play_button"),
-                        ) {
+                        .testTag("mesh_message_bubble"),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = if (groupedWithPrev) 8.dp else 10.dp)) {
+                        if (!groupedWithPrev) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !msg.isOutgoing) { onSenderClick() },
+                            ) {
+                                Text(
+                                    text = if (msg.isOutgoing) selfAlias else msg.senderAlias,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                if (msg.isPinned) {
+                                    Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (albumImages.size >= 2) {
+                            PhotoAlbumGrid(
+                                imagePaths = albumImages,
+                                onOpenImage = onOpenImage,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        } else if (msg.attachmentType == "IMAGE" && msg.attachmentPath.isNotBlank()) {
+                            if (msg.burnAfterRead && !msg.isOutgoing) {
+                                ViewOnceBlurredImagePill(
+                                    imagePath = msg.attachmentPath,
+                                    onOpen = { onOpenImage(msg.attachmentPath) },
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = File(msg.attachmentPath),
+                                    contentDescription = "Mesh photo attachment (tap to zoom)",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(172.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenImage(msg.attachmentPath) },
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        } else if (msg.attachmentType == "VOICE" && msg.attachmentPath.isNotBlank()) {
+                            val speedLabel = when {
+                                playbackSpeed >= 1.9f -> "2x"
+                                playbackSpeed >= 1.4f -> "1.5x"
+                                else -> "1x"
+                            }
+                            Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(if (isPlayingVoice) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = if (isPlayingVoice) "Stop voice note" else "Play voice note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = textColor.copy(alpha = 0.75f), modifier = Modifier.size(18.dp))
-                                Text("${msg.attachmentDurationSec.coerceAtLeast(1)}s", style = MaterialTheme.typography.labelMedium, color = textColor)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
+                                    modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleVoice).testTag("mesh_voice_play_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            if (isPlayingVoice) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (isPlayingVoice) "Stop voice note" else "Play voice note",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        // Mini live waveform bars
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            val heights = remember { listOf(6, 12, 9, 16, 11, 14, 7, 13, 10, 8) }
+                                            heights.forEachIndexed { idx, h ->
+                                                val barFrac = idx.toFloat() / heights.size.toFloat()
+                                                val lit = isPlayingVoice && playbackProgress >= barFrac
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(2.5.dp)
+                                                        .height(h.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (lit) MaterialTheme.colorScheme.primary
+                                                            else textColor.copy(alpha = 0.35f),
+                                                        ),
+                                                )
+                                            }
+                                        }
+                                        Text("${msg.attachmentDurationSec.coerceAtLeast(1)}s", style = MaterialTheme.typography.labelSmall, color = textColor)
+                                    }
+                                }
+                                Surface(
+                                    onClick = onCycleSpeed,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                                    modifier = Modifier.testTag("mesh_voice_speed_pill"),
+                                ) {
+                                    Text(
+                                        text = speedLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = onToggleVoiceAutoQueue,
+                                    shape = CircleShape,
+                                    color = if (voiceAutoQueue) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                                    modifier = Modifier.testTag("mesh_voice_auto_queue_pill"),
+                                ) {
+                                    Text(
+                                        text = if (voiceAutoQueue) "Auto" else "Single",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (voiceAutoQueue) MaterialTheme.colorScheme.primary else textColor.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                            if (isPlayingVoice) {
+                                Slider(
+                                    value = playbackProgress.coerceIn(0f, 1f),
+                                    onValueChange = onSeekVoice,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("mesh_voice_scrubber"),
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (msg.text.isNotBlank()) {
+                            val trimmed = msg.text.trim()
+                            val localCtx = LocalContext.current
+                            if (trimmed.startsWith("↩ ") && trimmed.contains("\n")) {
+                                val quoteLine = trimmed.substringBefore("\n")
+                                val quoteSnippet = quoteLine.substringAfter("\"", "").substringBeforeLast("\"")
+                                val body = trimmed.substringAfter("\n")
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { if (quoteSnippet.isNotBlank()) onQuoteClick(quoteSnippet) }
+                                        .padding(bottom = 2.dp),
+                                ) {
+                                    Text(
+                                        text = quoteLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(body, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                            } else when {
+                                trimmed.startsWith("geo://#") -> {
+                                    val hash = Geohash.normalize(trimmed.removePrefix("geo://#"))
+                                    GeohashAreaPinCard(hash = hash.ifBlank { "tdr1y" }, onJoin = onJoinGeohashPin)
+                                }
+                                trimmed.startsWith("```") && trimmed.endsWith("```") && trimmed.length > 6 -> {
+                                    val code = trimmed.removePrefix("```").removeSuffix("```").trim()
+                                    CodeBlockCard(code = code, onCopy = { copyMeshText(localCtx, it) })
+                                }
+                                trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> {
+                                    if (!trimmed.contains(" ") && !trimmed.contains("\n")) {
+                                        PrivacySafeLinkPreviewCard(
+                                            url = trimmed,
+                                            onOpen = { url ->
+                                                runCatching {
+                                                    localCtx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                                }
+                                            },
+                                            onCopy = { url -> copyMeshText(localCtx, url) },
+                                        )
+                                    } else {
+                                        Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                                    }
+                                }
+                                else -> Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                            }
+                            if (trimmed.length > 140 || trimmed.contains("```")) {
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    onClick = onPreviewDocument,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                                    modifier = Modifier.testTag("mesh_doc_preview_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Description,
+                                            contentDescription = "Preview document",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = "Preview",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
                             }
                         }
-                        if (isPlayingVoice) {
-                            Slider(
-                                value = playbackProgress.coerceIn(0f, 1f),
-                                onValueChange = onSeekVoice,
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("mesh_voice_scrubber"),
-                            )
-                        }
                         Spacer(Modifier.height(4.dp))
-                    }
-                    if (msg.text.isNotBlank()) {
-                        Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (msg.isStarred) Icon(Icons.Rounded.Star, contentDescription = "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        if (msg.isEncrypted) Icon(Icons.Rounded.Lock, contentDescription = "End-to-end encrypted", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        if (msg.burnAfterRead) Icon(Icons.Rounded.LocalFireDepartment, contentDescription = "Burn after read", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(12.dp))
-                        else if (msg.expiresAtMs > 0L) Icon(Icons.Rounded.Timer, contentDescription = "Disappearing message", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp))
-                        Text(
-                            text = buildString {
-                                if (msg.channelName.isNotBlank()) append("#${msg.channelName} · ")
-                                append("$timeText · $hopLabel")
-                                if (msg.isEdited) append(" · edited")
-                                if (msg.isEncrypted) append(" · E2E")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = textColor.copy(alpha = 0.65f),
-                        )
-                        if (msg.isOutgoing) {
-                            when {
-                                msg.isPending -> Icon(Icons.Rounded.Schedule, contentDescription = "Queued", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(13.dp))
-                                msg.isRead -> Icon(Icons.Rounded.DoneAll, contentDescription = "Delivered and acknowledged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                                else -> Icon(Icons.Rounded.Done, contentDescription = "Sent", tint = textColor.copy(alpha = 0.6f), modifier = Modifier.size(13.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (msg.isStarred) Icon(Icons.Rounded.Star, contentDescription = "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                            if (msg.isEncrypted) Icon(Icons.Rounded.Lock, contentDescription = "End-to-end encrypted", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                            if (msg.burnAfterRead) Icon(Icons.Rounded.LocalFireDepartment, contentDescription = "Burn after read", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(12.dp))
+                            else if (msg.expiresAtMs > 0L) Icon(Icons.Rounded.Timer, contentDescription = "Disappearing message", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = buildString {
+                                    if (msg.channelName.isNotBlank()) append("#${msg.channelName} · ")
+                                    append("$timeText · $hopLabel")
+                                    if (msg.isEdited) append(" · edited")
+                                    if (msg.isEncrypted) append(" · E2E")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = textColor.copy(alpha = 0.65f),
+                            )
+                            if (msg.isOutgoing) {
+                                AnimatedDeliveryStatusIcon(
+                                    isPending = msg.isPending,
+                                    isRead = msg.isRead,
+                                    neutralTint = textColor.copy(alpha = 0.6f),
+                                )
                             }
                         }
                     }
                 }
-            }
-            if (msg.reaction.isNotBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp).clip(CircleShape).clickable(onClick = onLongPress),
-                ) {
-                    Text(text = msg.reaction, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                if (msg.reaction.isNotBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp).clip(CircleShape).clickable(onClick = onLongPress),
+                    ) {
+                        Text(text = msg.reaction, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
                 }
             }
         }

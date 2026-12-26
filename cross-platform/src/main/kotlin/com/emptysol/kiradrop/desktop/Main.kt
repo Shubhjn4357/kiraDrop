@@ -250,6 +250,88 @@ fun main(args: Array<String>) {
         else sendBytes(ex, 200, "image/svg+xml", bytes)
     }
 
+    server.createContext("/api/kiradrop/update/settings") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (ex.requestMethod.equals("POST", ignoreCase = true)) {
+            val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+            val current = DesktopUpdater.loadPrefs()
+            val autoCheck = parseJsonBool(body, "autoCheckUpdates") ?: current.autoCheckUpdates
+            val autoUpdate = parseJsonBool(body, "autoUpdateEnabled") ?: current.autoUpdateEnabled
+            val repo = parseJsonString(body, "repoSlug")?.let { DesktopUpdater.normalizeRepoSlug(it) } ?: current.repoSlug
+            val saved = DesktopUpdater.savePrefs(
+                current.copy(
+                    autoCheckUpdates = autoCheck,
+                    autoUpdateEnabled = autoUpdate,
+                    repoSlug = repo,
+                ),
+            )
+            sendJson(ex, 200, updatePrefsJson(saved))
+        } else {
+            sendJson(ex, 200, updatePrefsJson(DesktopUpdater.loadPrefs()))
+        }
+    }
+
+    server.createContext("/api/kiradrop/update/check") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        val q = parseQuery(ex.requestURI.rawQuery.orEmpty())
+        val force = q["force"] == "1" || q["force"] == "true"
+        val prefs = DesktopUpdater.loadPrefs()
+        val info = if (!force && DesktopUpdater.latestCheck != null) {
+            DesktopUpdater.latestCheck
+        } else {
+            DesktopUpdater.checkLatestRelease(prefs.repoSlug).getOrNull()
+        }
+        val err = DesktopUpdater.lastError
+        val dl = DesktopUpdater.lastDownload
+        if (info == null) {
+            sendJson(ex, 200, """{"ok":false,"error":"${escapeJson(err.ifBlank { "Offline or unable to reach GitHub." })}","currentVersion":"${DesktopUpdater.APP_VERSION}","prefs":${updatePrefsJson(prefs)}}""")
+        } else {
+            sendJson(
+                ex,
+                200,
+                """{"ok":true,"currentVersion":"${escapeJson(info.currentVersion)}","latestVersion":"${escapeJson(info.latestVersion)}","releaseName":"${escapeJson(info.releaseName)}","releaseNotes":"${escapeJson(info.releaseNotes)}","htmlUrl":"${escapeJson(info.htmlUrl)}","assetName":"${escapeJson(info.assetName)}","assetUrl":"${escapeJson(info.assetUrl)}","assetSizeBytes":${info.assetSizeBytes},"isUpdateAvailable":${info.isUpdateAvailable},"skipped":${prefs.skippedVersion == info.latestVersion},"downloadInProgress":${DesktopUpdater.downloadInProgress},"downloadPercent":${DesktopUpdater.downloadPercent},"downloadedPath":"${escapeJson(dl?.file?.absolutePath.orEmpty())}","downloadedMessage":"${escapeJson(dl?.message.orEmpty())}","prefs":${updatePrefsJson(prefs)}}""",
+            )
+        }
+    }
+
+    server.createContext("/api/kiradrop/update/download") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val info = DesktopUpdater.latestCheck ?: DesktopUpdater.checkLatestRelease().getOrNull()
+        if (info == null) {
+            sendJson(ex, 400, """{"ok":false,"error":"No release metadata available. Check for updates first."}""")
+            return@createContext
+        }
+        val res = DesktopUpdater.downloadReleaseAsset(info)
+        res.fold(
+            onSuccess = { dl ->
+                sendJson(
+                    ex,
+                    200,
+                    """{"ok":true,"path":"${escapeJson(dl.file.absolutePath)}","sizeBytes":${dl.sizeBytes},"sha256Verified":${dl.sha256Verified ?: "null"},"message":"${escapeJson(dl.message)}"}""",
+                )
+            },
+            onFailure = { e ->
+                sendJson(ex, 500, """{"ok":false,"error":"${escapeJson(e.message ?: "Download failed.")}"}""")
+            },
+        )
+    }
+
+    server.createContext("/api/kiradrop/update/skip") { ex ->
+        if (handleCorsPreflight(ex)) return@createContext
+        if (!ex.requestMethod.equals("POST", ignoreCase = true)) {
+            sendJson(ex, 405, """{"error":"Method not allowed"}""")
+            return@createContext
+        }
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        val version = parseJsonString(body, "version").orEmpty().trim()
+        val saved = DesktopUpdater.savePrefs(DesktopUpdater.loadPrefs().copy(skippedVersion = version))
+        sendJson(ex, 200, updatePrefsJson(saved))
+    }
+
     server.createContext("/") { ex ->
         if (handleCorsPreflight(ex)) return@createContext
         val html = DesktopWebUi.build(
@@ -263,6 +345,23 @@ fun main(args: Array<String>) {
     }
 
     server.start()
+
+    // Background silent GitHub Release check & optional auto-download (fails silently offline)
+    Thread {
+        runCatching {
+            Thread.sleep(3_000L)
+            val prefs = DesktopUpdater.loadPrefs()
+            if (!prefs.autoCheckUpdates) return@runCatching
+            val info = DesktopUpdater.checkLatestRelease(prefs.repoSlug).getOrNull() ?: return@runCatching
+            if (info.isUpdateAvailable && prefs.skippedVersion != info.latestVersion) {
+                println("[UPDATE] New version v${info.latestVersion} available: ${info.htmlUrl}")
+                if (prefs.autoUpdateEnabled && info.assetUrl.isNotBlank()) {
+                    val dl = DesktopUpdater.downloadReleaseAsset(info).getOrNull()
+                    if (dl != null) println("[UPDATE] ${dl.message}")
+                }
+            }
+        }
+    }.apply { isDaemon = true }.start()
 
     // Announce on LocalSend v2 multicast group
     Thread {
@@ -372,3 +471,17 @@ private fun sendBytes(ex: HttpExchange, code: Int, contentType: String, bytes: B
 
 private fun escapeJson(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "")
+
+private fun updatePrefsJson(p: DesktopUpdatePrefs): String =
+    """{"autoCheckUpdates":${p.autoCheckUpdates},"autoUpdateEnabled":${p.autoUpdateEnabled},"repoSlug":"${escapeJson(p.repoSlug)}","skippedVersion":"${escapeJson(p.skippedVersion)}","lastCheckMs":${p.lastCheckMs}}"""
+
+private fun parseJsonBool(json: String, key: String): Boolean? =
+    Regex(""""$key"\s*:\s*(true|false)""", RegexOption.IGNORE_CASE)
+        .find(json)?.groupValues?.get(1)?.lowercase()?.toBooleanStrictOrNull()
+
+private fun parseJsonString(json: String, key: String): String? =
+    Regex(""""$key"\s*:\s*"((?:\\.|[^"\\])*)"""")
+        .find(json)?.groupValues?.get(1)
+        ?.replace("\\\"", "\"")
+        ?.replace("\\\\", "\\")
+

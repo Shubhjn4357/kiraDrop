@@ -93,6 +93,18 @@ object DesktopWebUi {
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   .status { margin-top: 10px; font-size: 12.5px; color: var(--accent); min-height: 18px; }
   .footer { text-align: center; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; cursor: pointer; background: var(--bg); border: 1px solid var(--outline); border-radius: 999px; transition: 0.18s; }
+  .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: var(--muted); border-radius: 50%; transition: 0.18s; }
+  .switch input:checked + .slider { background: var(--accent-container); border-color: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(20px); background: var(--accent); }
+  .input { width: 100%; background: var(--bg); border: 1px solid var(--outline-variant); color: var(--text); border-radius: 12px; padding: 8px 10px; font-size: 12.5px; font-family: ui-monospace, Menlo, monospace; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(12,10,8,0.82); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 60; }
+  .modal-backdrop[hidden] { display: none; }
+  .modal { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--outline-variant); border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .notes { max-height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -172,6 +184,28 @@ object DesktopWebUi {
           <div class="setting-row"><span>Save Directory</span><code style="font-size:11.5px;">$safeShare</code></div>
           <div class="setting-row"><span>Port</span><code>$port</code></div>
         </div>
+        <div class="card" style="max-width:640px;">
+          <h2>Updates</h2>
+          <div class="setting-row">
+            <div><strong>Auto-check updates</strong><div class="sub">Checks GitHub Releases silently on launch</div></div>
+            <label class="switch" aria-label="Auto-check updates"><input type="checkbox" id="updAutoCheck" checked><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><strong>Auto-update from GitHub</strong><div class="sub">Automatically download matching release package</div></div>
+            <label class="switch" aria-label="Auto-update from GitHub"><input type="checkbox" id="updAutoDownload" checked><span class="slider"></span></label>
+          </div>
+          <div class="setting-row" style="flex-direction:column;align-items:stretch;">
+            <div><strong>GitHub repository</strong><div class="sub">owner/repo used for releases</div></div>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <input id="updRepoInput" class="input" type="text" value="${DesktopUpdater.DEFAULT_REPO}" placeholder="owner/repo" />
+              <button type="button" class="btn-sec" id="updSaveRepoBtn">Save</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div><strong>Check for updates</strong><div class="sub" id="updStatusLine">Current version v${DesktopUpdater.APP_VERSION}</div></div>
+            <button type="button" class="btn-sec" id="updCheckBtn">Check now</button>
+          </div>
+        </div>
       </section>
 
       <div class="footer">kiraDrop · LocalSend v2 Compatible · 100% Offline LAN · By @Shubhjn4357</div>
@@ -184,6 +218,24 @@ object DesktopWebUi {
     <button type="button" class="nav-btn" data-tab="mesh" aria-selected="false"><span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg></span><span>Mesh</span></button>
     <button type="button" class="nav-btn" data-tab="settings" aria-selected="false"><span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"/></svg></span><span>Settings</span></button>
   </nav>
+  <div id="updateModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="updModalTitle">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <h2 id="updModalTitle" style="margin:0;font-size:17px;">Update Available</h2>
+        <button type="button" class="btn-sec" id="updCloseBtn">Later</button>
+      </div>
+      <div id="updModalSub" class="sub"></div>
+      <div id="updModalNotes" class="notes" hidden></div>
+      <div id="updModalStatus" class="status" style="margin-top:0;"></div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="updDownloadBtn" style="flex:1;">Download Update</button>
+      </div>
+      <div class="btn-row">
+        <a class="btn-sec" id="updReleaseLink" href="#" target="_blank" rel="noopener noreferrer" style="flex:1;text-align:center;">Release Page</a>
+        <button type="button" class="btn-sec" id="updSkipBtn" style="flex:1;">Skip Version</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="/qr.js"></script>
@@ -274,6 +326,106 @@ async function uploadFiles() {
 }
 loadFiles();
 setInterval(loadFiles, 5000);
+
+let lastUpdateInfo = null;
+const updAutoCheckEl = document.getElementById('updAutoCheck');
+const updAutoDownloadEl = document.getElementById('updAutoDownload');
+const updRepoInput = document.getElementById('updRepoInput');
+const updStatusLine = document.getElementById('updStatusLine');
+const updCheckBtn = document.getElementById('updCheckBtn');
+const updModal = document.getElementById('updateModal');
+const updModalTitle = document.getElementById('updModalTitle');
+const updModalSub = document.getElementById('updModalSub');
+const updModalNotes = document.getElementById('updModalNotes');
+const updModalStatus = document.getElementById('updModalStatus');
+const updDownloadBtn = document.getElementById('updDownloadBtn');
+const updReleaseLink = document.getElementById('updReleaseLink');
+const updSkipBtn = document.getElementById('updSkipBtn');
+
+function applyUpdatePrefs(p) {
+  if (!p) return;
+  updAutoCheckEl.checked = !!p.autoCheckUpdates;
+  updAutoDownloadEl.checked = !!p.autoUpdateEnabled;
+  if (p.repoSlug) updRepoInput.value = p.repoSlug;
+}
+async function saveUpdatePrefs(patch) {
+  try {
+    const r = await fetch('/api/kiradrop/update/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    const saved = await r.json();
+    applyUpdatePrefs(saved);
+    updStatusLine.textContent = 'Update settings saved · v${DesktopUpdater.APP_VERSION}';
+  } catch (e) { updStatusLine.textContent = 'Could not save settings.'; }
+}
+function openUpdateModal(info) {
+  lastUpdateInfo = info;
+  updModalTitle.textContent = info.isUpdateAvailable ? 'Update Available: v' + info.latestVersion : 'Up to date (v' + info.currentVersion + ')';
+  updModalSub.textContent = info.isUpdateAvailable
+    ? 'Installed v' + info.currentVersion + ' → Latest v' + info.latestVersion + (info.assetName ? ' · ' + info.assetName + (info.assetSizeBytes ? ' (' + fmtSize(info.assetSizeBytes) + ')' : '') : '')
+    : 'You are running the latest kiraDrop Desktop release.';
+  if (info.releaseNotes) { updModalNotes.textContent = info.releaseNotes; updModalNotes.hidden = false; } else { updModalNotes.hidden = true; }
+  updModalStatus.textContent = info.downloadedMessage || '';
+  updDownloadBtn.hidden = !(info.isUpdateAvailable && info.assetUrl);
+  updSkipBtn.hidden = !info.isUpdateAvailable;
+  if (info.htmlUrl && info.htmlUrl.startsWith('https://')) { updReleaseLink.href = info.htmlUrl; updReleaseLink.hidden = false; } else { updReleaseLink.hidden = true; }
+  updModal.hidden = false;
+}
+async function checkUpdates(manual) {
+  if (manual) { updCheckBtn.disabled = true; updStatusLine.textContent = 'Checking GitHub Releases…'; }
+  try {
+    const r = await fetch('/api/kiradrop/update/check' + (manual ? '?force=1' : ''));
+    const d = await r.json();
+    applyUpdatePrefs(d.prefs);
+    if (!d.ok) {
+      if (manual) updStatusLine.textContent = d.error || 'Could not reach GitHub Releases.';
+      return;
+    }
+    if (d.isUpdateAvailable) {
+      updStatusLine.textContent = 'Update v' + d.latestVersion + ' available!' + (d.downloadedPath ? ' · Downloaded' : '');
+      if (manual || !d.skipped) openUpdateModal(d);
+    } else {
+      updStatusLine.textContent = 'Up to date · v' + d.currentVersion;
+      if (manual) openUpdateModal(d);
+    }
+  } catch (e) {
+    if (manual) updStatusLine.textContent = 'Offline or unable to reach GitHub.';
+  } finally {
+    updCheckBtn.disabled = false;
+  }
+}
+updAutoCheckEl.addEventListener('change', () => saveUpdatePrefs({ autoCheckUpdates: updAutoCheckEl.checked }));
+updAutoDownloadEl.addEventListener('change', () => saveUpdatePrefs({ autoUpdateEnabled: updAutoDownloadEl.checked }));
+document.getElementById('updSaveRepoBtn').addEventListener('click', () => saveUpdatePrefs({ repoSlug: updRepoInput.value.trim() }));
+updCheckBtn.addEventListener('click', () => checkUpdates(true));
+document.getElementById('updCloseBtn').addEventListener('click', () => { updModal.hidden = true; });
+updModal.addEventListener('click', e => { if (e.target === updModal) updModal.hidden = true; });
+updDownloadBtn.addEventListener('click', async () => {
+  updDownloadBtn.disabled = true;
+  updModalStatus.textContent = 'Downloading & verifying SHA-256…';
+  try {
+    const r = await fetch('/api/kiradrop/update/download', { method: 'POST' });
+    const d = await r.json();
+    updModalStatus.textContent = d.ok ? d.message : (d.error || 'Download failed.');
+    if (d.ok) updStatusLine.textContent = 'Update downloaded to ~/Downloads/kiraDrop/updates/';
+  } catch (e) { updModalStatus.textContent = 'Download failed: ' + e.message; }
+  updDownloadBtn.disabled = false;
+});
+updSkipBtn.addEventListener('click', async () => {
+  if (!lastUpdateInfo || !lastUpdateInfo.latestVersion) return;
+  try {
+    await fetch('/api/kiradrop/update/skip', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: lastUpdateInfo.latestVersion })
+    });
+  } catch (_) {}
+  updModal.hidden = true;
+});
+fetch('/api/kiradrop/update/settings').then(r => r.json()).then(p => {
+  applyUpdatePrefs(p);
+  if (p.autoCheckUpdates) setTimeout(() => checkUpdates(false), 3800);
+}).catch(() => {});
 </script>
 </body>
 </html>

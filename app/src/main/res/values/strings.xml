@@ -150,4 +150,9 @@
     <string name="settings_privacy">Privacy Policy</string>
     <string name="settings_advanced">Advanced settings</string>
     <string name="settings_visibility_timer">Visibility timer</string>
+    <string name="settings_updates">Updates</string>
+    <string name="settings_auto_check_updates">Auto-check updates</string>
+    <string name="settings_auto_update">Auto-update from GitHub</string>
+    <string name="settings_update_repo">GitHub repository</string>
+    <string name="settings_check_update_now">Check for updates</string>
 </resources>

@@ -1,11 +1,16 @@
-const CACHE_NAME = "kiradrop-pwa-v3";
+const CACHE_NAME = "kiradrop-pwa-v4";
 const APP_SHELL = ["./", "./index.html", "./manifest.json", "./icon.svg", "./qr.js", "./webrtc-drop.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
   );
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

@@ -249,6 +249,11 @@ data class FluxSettings(
     val watchFolderTargetPort: Int = 53317,
     val watchFolderSeenJson: String = "[]",
     val walkieAutoPlay: Boolean = false,
+    val autoCheckUpdates: Boolean = true,
+    val autoUpdateEnabled: Boolean = true,
+    val updateRepoSlug: String = com.example.core.protocol.FluxProtocol.DEFAULT_GITHUB_REPO,
+    val skippedUpdateVersion: String = "",
+    val lastUpdateCheckMs: Long = 0L,
     val onboardingCompleted: Boolean = false,
 ) {
     val shortTag: String

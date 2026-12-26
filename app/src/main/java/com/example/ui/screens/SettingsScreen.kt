@@ -131,6 +131,8 @@ fun SettingsScreen(
     var soundThemeMenuOpen by remember { mutableStateOf(false) }
     var splitMenuOpen by remember { mutableStateOf(false) }
     var showWatchTargetDialog by remember { mutableStateOf(false) }
+    var showUpdateRepoDialog by remember { mutableStateOf(false) }
+    var updateRepoDraft by remember(settings.updateRepoSlug) { mutableStateOf(settings.updateRepoSlug) }
 
     val destinationPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -830,6 +832,43 @@ fun SettingsScreen(
                 }
             }
 
+            // Updates group (GitHub Releases auto-check & in-app update)
+            item(key = "updates") {
+                SettingsGroupCard(title = stringResource(R.string.settings_updates)) {
+                    SettingRow(label = stringResource(R.string.settings_auto_check_updates)) {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = { viewModel.updateAutoCheckUpdates(it) },
+                            testTag = "settings_auto_check_updates_switch",
+                        )
+                    }
+                    SettingRow(label = stringResource(R.string.settings_auto_update)) {
+                        ReferenceCapsuleSwitch(
+                            checked = settings.autoUpdateEnabled,
+                            onCheckedChange = { viewModel.updateAutoUpdateEnabled(it) },
+                            testTag = "settings_auto_update_switch",
+                        )
+                    }
+                    SettingRow(label = stringResource(R.string.settings_update_repo)) {
+                        PillValueButton(
+                            text = settings.updateRepoSlug,
+                            onClick = {
+                                updateRepoDraft = settings.updateRepoSlug
+                                showUpdateRepoDialog = true
+                            },
+                            testTag = "settings_update_repo_button",
+                        )
+                    }
+                    SettingRow(label = stringResource(R.string.settings_check_update_now)) {
+                        PillValueButton(
+                            text = "v${com.example.core.protocol.FluxProtocol.APP_VERSION}",
+                            onClick = { viewModel.checkForAppUpdates(manual = true) },
+                            testTag = "settings_check_updates_button",
+                        )
+                    }
+                }
+            }
+
             // Other group
             item(key = "other") {
                 SettingsGroupCard(title = stringResource(R.string.settings_other)) {
@@ -1186,6 +1225,44 @@ fun SettingsScreen(
                 )
             },
             confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showUpdateRepoDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpdateRepoDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text(stringResource(R.string.settings_update_repo)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter your GitHub repository in owner/repo format to check and download releases.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = updateRepoDraft,
+                        onValueChange = { updateRepoDraft = it },
+                        label = { Text("owner/repo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_update_repo_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateGitHubRepoSlug(updateRepoDraft)
+                        showUpdateRepoDialog = false
+                    },
+                    modifier = Modifier.testTag("settings_update_repo_save"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateRepoDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 

@@ -512,6 +512,7 @@
     .scanner-view video { width: 100%; height: 100%; object-fit: cover; }
     .scanner-frame { position: absolute; inset: 18%; border: 2px solid var(--accent); border-radius: 16px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 
+    .update-notes { max-height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; margin: 0; }
     .footer { text-align: center; font-size: 11.5px; color: var(--muted); opacity: 0.85; padding-top: 6px; }
   </style>
 </head>
@@ -775,6 +776,47 @@
           </div>
 
           <div class="card" style="max-width:640px;">
+            <div class="card-title"><span>Updates</span></div>
+            <div class="setting-row">
+              <div>
+                <strong>Auto-check updates</strong>
+                <small>Checks GitHub Releases &amp; PWA updates automatically</small>
+              </div>
+              <label class="switch" aria-label="Auto-check updates">
+                <input type="checkbox" id="autoCheckUpdatesToggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Auto-update (PWA)</strong>
+                <small>Refresh cached web app automatically when a new build arrives</small>
+              </div>
+              <label class="switch" aria-label="Auto-update PWA">
+                <input type="checkbox" id="autoUpdateToggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row" style="flex-direction:column;align-items:stretch;">
+              <div>
+                <strong>GitHub repository</strong>
+                <small>owner/repo used for checking releases</small>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <input type="text" id="updateRepoInput" value="Shubhjn4357/kiradrop" placeholder="owner/repo" aria-label="GitHub repository">
+                <button type="button" class="secondary-btn small" id="saveUpdateRepoBtn">Save</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Check for updates</strong>
+                <small id="updateStatusLine">Current version v2.0.0</small>
+              </div>
+              <button type="button" class="secondary-btn small" id="checkUpdateBtn">Check now</button>
+            </div>
+          </div>
+
+          <div class="card" style="max-width:640px;">
             <div class="card-title"><span>About kiraDrop</span></div>
             <p class="empty-state">
               Free, open-source, ad-free, and 100% local peer-to-peer. Compatible with LocalSend v2. Files never pass through Vercel or any cloud server.
@@ -823,6 +865,25 @@
         Scan from image
         <input id="scannerFileInput" type="file" accept="image/*" hidden>
       </label>
+    </div>
+  </div>
+
+  <!-- UPDATE AVAILABLE MODAL -->
+  <div id="updateModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal">
+      <div class="label-row" style="margin-bottom:0;">
+        <strong id="updateModalTitle" style="font-size:16px;">Update Available</strong>
+        <button type="button" class="secondary-btn small" id="closeUpdateModalBtn">Later</button>
+      </div>
+      <div id="updateModalSub" class="empty-state"></div>
+      <pre id="updateModalNotes" class="update-notes" hidden></pre>
+      <div id="updateModalStatus" class="status" style="margin-top:0;"></div>
+      <button type="button" class="primary-btn" id="updateReloadBtn" hidden>Reload to update web app</button>
+      <a class="primary-btn" id="updateDownloadBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" hidden>Download Release</a>
+      <div class="btn-row">
+        <a class="secondary-btn" id="updateReleaseLink" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Release Page</a>
+        <button type="button" class="secondary-btn" id="updateSkipBtn">Skip Version</button>
+      </div>
     </div>
   </div>
 
@@ -1365,10 +1426,226 @@
         installRow.hidden = true;
       });
 
+      // --- Auto-update & GitHub Releases checker ---
+      const APP_VERSION = "2.0.0";
+      const DEFAULT_REPO = "Shubhjn4357/kiradrop";
+      const UPD_PREFS_KEY = "kiradrop_update_prefs_v1";
+      const UPD_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+      const autoCheckToggle = document.getElementById("autoCheckUpdatesToggle");
+      const autoUpdateToggle = document.getElementById("autoUpdateToggle");
+      const updateRepoInput = document.getElementById("updateRepoInput");
+      const saveUpdateRepoBtn = document.getElementById("saveUpdateRepoBtn");
+      const checkUpdateBtn = document.getElementById("checkUpdateBtn");
+      const updateStatusLine = document.getElementById("updateStatusLine");
+      const updateModal = document.getElementById("updateModal");
+      const updateModalTitle = document.getElementById("updateModalTitle");
+      const updateModalSub = document.getElementById("updateModalSub");
+      const updateModalNotes = document.getElementById("updateModalNotes");
+      const updateModalStatus = document.getElementById("updateModalStatus");
+      const updateReloadBtn = document.getElementById("updateReloadBtn");
+      const updateDownloadBtn = document.getElementById("updateDownloadBtn");
+      const updateReleaseLink = document.getElementById("updateReleaseLink");
+      const updateSkipBtn = document.getElementById("updateSkipBtn");
+      const closeUpdateModalBtn = document.getElementById("closeUpdateModalBtn");
+
+      let pendingSwWorker = null;
+      let swRegistration = null;
+      let latestReleaseVersion = "";
+
+      function normalizeRepo(raw) {
+        const clean = String(raw || "").trim()
+          .replace(/^https?:\/\/github\.com\//i, "")
+          .replace(/\/+$/, "")
+          .replace(/\.git$/i, "");
+        return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(clean) ? clean : DEFAULT_REPO;
+      }
+      function loadUpdatePrefs() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(UPD_PREFS_KEY) || "{}");
+          return {
+            autoCheck: parsed.autoCheck !== false,
+            autoUpdate: parsed.autoUpdate !== false,
+            repo: normalizeRepo(parsed.repo || DEFAULT_REPO),
+            skippedVersion: String(parsed.skippedVersion || ""),
+            lastCheckMs: Number(parsed.lastCheckMs || 0)
+          };
+        } catch (_) {
+          return { autoCheck: true, autoUpdate: true, repo: DEFAULT_REPO, skippedVersion: "", lastCheckMs: 0 };
+        }
+      }
+      function saveUpdatePrefs(next) {
+        const merged = Object.assign(loadUpdatePrefs(), next);
+        merged.repo = normalizeRepo(merged.repo);
+        try { localStorage.setItem(UPD_PREFS_KEY, JSON.stringify(merged)); } catch (_) {}
+        autoCheckToggle.checked = merged.autoCheck;
+        autoUpdateToggle.checked = merged.autoUpdate;
+        updateRepoInput.value = merged.repo;
+        return merged;
+      }
+      function parseSemver(v) {
+        return String(v || "").trim().replace(/^v/i, "").split(/[-+]/)[0].split(".").map((n) => parseInt(n.replace(/\D/g, ""), 10) || 0);
+      }
+      function isRemoteNewer(cur, rem) {
+        const a = parseSemver(cur), b = parseSemver(rem), len = Math.max(a.length, b.length);
+        for (let i = 0; i < len; i++) {
+          const av = a[i] || 0, bv = b[i] || 0;
+          if (bv !== av) return bv > av;
+        }
+        return false;
+      }
+      function safeHttps(u) {
+        const s = String(u || "").trim();
+        return /^https:\/\//i.test(s) ? s : "";
+      }
+      function pickReleaseAsset(assets) {
+        const list = Array.isArray(assets) ? assets.filter((a) => a && a.name && !/\.sha256$/i.test(a.name)) : [];
+        const ua = (navigator.userAgent || "").toLowerCase();
+        const hints = ua.includes("android") ? [".apk"]
+          : ua.includes("win") ? ["windows", ".zip", ".exe"]
+          : ua.includes("mac") ? ["macos", "darwin", ".dmg"]
+          : ua.includes("linux") ? ["linux", ".tar.gz", ".appimage"]
+          : ["web-pwa", ".tar.gz"];
+        for (const h of hints) {
+          const hit = list.find((a) => a.name.toLowerCase().includes(h));
+          if (hit) return hit;
+        }
+        return list.find((a) => a.name.toLowerCase().includes("web-pwa")) || list[0] || null;
+      }
+      function openUpdatePopup(opts) {
+        updateModalTitle.textContent = opts.title || "Update Available";
+        updateModalSub.textContent = opts.sub || "";
+        if (opts.notes) { updateModalNotes.textContent = opts.notes; updateModalNotes.hidden = false; } else { updateModalNotes.hidden = true; }
+        updateModalStatus.textContent = opts.status || "";
+        updateReloadBtn.hidden = !opts.showReload;
+        const dlUrl = safeHttps(opts.downloadUrl);
+        if (dlUrl) {
+          updateDownloadBtn.href = dlUrl;
+          updateDownloadBtn.textContent = opts.downloadLabel || "Download Update";
+          updateDownloadBtn.hidden = false;
+        } else {
+          updateDownloadBtn.hidden = true;
+        }
+        const relUrl = safeHttps(opts.releaseUrl);
+        if (relUrl) { updateReleaseLink.href = relUrl; updateReleaseLink.hidden = false; } else { updateReleaseLink.hidden = true; }
+        updateSkipBtn.hidden = !opts.showSkip;
+        updateModal.hidden = false;
+      }
+      async function checkForUpdates(manual) {
+        const prefs = loadUpdatePrefs();
+        if (!manual && !prefs.autoCheck) return;
+        if (!manual && prefs.lastCheckMs && Date.now() - prefs.lastCheckMs < UPD_CHECK_INTERVAL_MS) return;
+        if (manual) { checkUpdateBtn.disabled = true; updateStatusLine.textContent = "Checking GitHub Releases…"; }
+        if (swRegistration) { try { await swRegistration.update(); } catch (_) {} }
+        try {
+          const res = await fetch(`https://api.github.com/repos/${prefs.repo}/releases/latest`, {
+            headers: { Accept: "application/vnd.github+json" }
+          });
+          if (!res.ok) throw new Error(res.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${res.status}.`);
+          const data = await res.json();
+          const tag = String(data.tag_name || "").trim();
+          const latest = tag.replace(/^v/i, "");
+          if (!latest) throw new Error("Release is missing a version tag.");
+          latestReleaseVersion = latest;
+          saveUpdatePrefs({ lastCheckMs: Date.now() });
+          const newer = isRemoteNewer(APP_VERSION, latest);
+          const asset = pickReleaseAsset(data.assets);
+          const assetUrl = asset ? safeHttps(asset.browser_download_url) : "";
+          const releaseUrl = safeHttps(data.html_url) || `https://github.com/${prefs.repo}/releases/latest`;
+          const notes = String(data.body || "").trim().slice(0, 1800);
+          if (newer) {
+            updateStatusLine.textContent = `Update v${latest} available!`;
+            if (manual || prefs.skippedVersion !== latest) {
+              openUpdatePopup({
+                title: `Update Available · v${latest}`,
+                sub: `Installed v${APP_VERSION} → Latest v${latest}${asset ? " · " + asset.name : ""}`,
+                notes,
+                status: pendingSwWorker ? "A newer web app build is also ready to reload." : "",
+                showReload: !!pendingSwWorker,
+                downloadUrl: assetUrl,
+                downloadLabel: asset ? `Download ${asset.name}` : "Download Update",
+                releaseUrl,
+                showSkip: true
+              });
+            }
+          } else {
+            updateStatusLine.textContent = `Up to date · v${APP_VERSION}`;
+            if (manual) {
+              openUpdatePopup({
+                title: `Up to date (v${APP_VERSION})`,
+                sub: `Latest GitHub release is v${latest}.`,
+                notes: "",
+                status: pendingSwWorker ? "A newer web app cache is ready to reload." : "",
+                showReload: !!pendingSwWorker,
+                downloadUrl: "",
+                releaseUrl,
+                showSkip: false
+              });
+            }
+          }
+        } catch (err) {
+          if (manual) updateStatusLine.textContent = err && err.message ? err.message : "Offline or unable to reach GitHub.";
+        } finally {
+          checkUpdateBtn.disabled = false;
+        }
+      }
+
+      const initialUpdatePrefs = saveUpdatePrefs({});
+      autoCheckToggle.addEventListener("change", () => saveUpdatePrefs({ autoCheck: autoCheckToggle.checked }));
+      autoUpdateToggle.addEventListener("change", () => saveUpdatePrefs({ autoUpdate: autoUpdateToggle.checked }));
+      saveUpdateRepoBtn.addEventListener("click", () => {
+        const saved = saveUpdatePrefs({ repo: updateRepoInput.value });
+        updateStatusLine.textContent = `Saved repo: ${saved.repo} · v${APP_VERSION}`;
+      });
+      checkUpdateBtn.addEventListener("click", () => checkForUpdates(true));
+      closeUpdateModalBtn.addEventListener("click", () => { updateModal.hidden = true; });
+      updateModal.addEventListener("click", (e) => { if (e.target === updateModal) updateModal.hidden = true; });
+      updateSkipBtn.addEventListener("click", () => {
+        if (latestReleaseVersion) saveUpdatePrefs({ skippedVersion: latestReleaseVersion });
+        updateModal.hidden = true;
+      });
+      updateReloadBtn.addEventListener("click", () => {
+        if (pendingSwWorker) pendingSwWorker.postMessage({ type: "SKIP_WAITING" });
+        else window.location.reload();
+      });
+
       if ("serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (!refreshing) { refreshing = true; window.location.reload(); }
         });
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").then((reg) => {
+            swRegistration = reg;
+            const handleWaiting = (worker) => {
+              if (!worker) return;
+              pendingSwWorker = worker;
+              const prefs = loadUpdatePrefs();
+              if (prefs.autoUpdate) {
+                worker.postMessage({ type: "SKIP_WAITING" });
+              } else {
+                openUpdatePopup({
+                  title: "Web App Update Ready",
+                  sub: "A newer version of kiraDrop Web has finished downloading.",
+                  status: "Tap below to refresh cleanly.",
+                  showReload: true,
+                  releaseUrl: `https://github.com/${prefs.repo}/releases/latest`,
+                  showSkip: false
+                });
+              }
+            };
+            if (reg.waiting) handleWaiting(reg.waiting);
+            reg.addEventListener("updatefound", () => {
+              const nw = reg.installing;
+              if (!nw) return;
+              nw.addEventListener("statechange", () => {
+                if (nw.state === "installed" && navigator.serviceWorker.controller) handleWaiting(nw);
+              });
+            });
+          }).catch(() => {});
+        });
+      }
+      if (initialUpdatePrefs.autoCheck) {
+        setTimeout(() => checkForUpdates(false), 3500);
       }
     })();
   </script>

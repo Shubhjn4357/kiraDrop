@@ -141,4 +141,9 @@
     <string name="settings_privacy">Política de privacidad</string>
     <string name="settings_advanced">Ajustes avanzados</string>
     <string name="settings_visibility_timer">Temporizador visible</string>
+    <string name="settings_updates">Actualizaciones</string>
+    <string name="settings_auto_check_updates">Buscar actualizaciones automáticamente</string>
+    <string name="settings_auto_update">Actualización automática (GitHub)</string>
+    <string name="settings_update_repo">Repositorio de GitHub</string>
+    <string name="settings_check_update_now">Buscar actualizaciones</string>
 </resources>

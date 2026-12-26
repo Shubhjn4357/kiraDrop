@@ -7,7 +7,9 @@ package com.example.core.protocol
 object FluxProtocol {
     const val PROTOCOL_VERSION = "2.0"
     const val APP_BRAND = "kiraDrop"
+    const val APP_VERSION = "2.0.0"
     const val REPO_HANDLE = "@Shubhjn4357"
+    const val DEFAULT_GITHUB_REPO = "Shubhjn4357/kiradrop"
 
     // LocalSend v2 standard multicast address (stays inside 224.0.0.0/24 for Android compatibility)
     const val MULTICAST_GROUP = "224.0.0.167"

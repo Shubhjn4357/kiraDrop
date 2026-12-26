@@ -141,4 +141,9 @@
     <string name="settings_privacy">गोपनीयता नीति</string>
     <string name="settings_advanced">उन्नत सेटिंग्स</string>
     <string name="settings_visibility_timer">दृश्यता टाइमर</string>
+    <string name="settings_updates">अपडेट</string>
+    <string name="settings_auto_check_updates">अपडेट अपने-आप जांचें</string>
+    <string name="settings_auto_update">GitHub से ऑटो-अपडेट</string>
+    <string name="settings_update_repo">GitHub रिपॉजिटरी</string>
+    <string name="settings_check_update_now">अपडेट जांचें</string>
 </resources>

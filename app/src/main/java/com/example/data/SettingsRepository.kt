@@ -100,6 +100,11 @@ class SettingsRepository(private val context: Context) {
         val WATCH_FOLDER_TARGET_PORT = intPreferencesKey("watch_folder_target_port")
         val WATCH_FOLDER_SEEN = stringPreferencesKey("watch_folder_seen_json")
         val WALKIE_AUTO_PLAY = booleanPreferencesKey("walkie_auto_play")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
+        val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         val FINGERPRINT = stringPreferencesKey("device_fingerprint")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -207,6 +212,12 @@ class SettingsRepository(private val context: Context) {
             watchFolderTargetPort = (prefs[Keys.WATCH_FOLDER_TARGET_PORT] ?: FluxProtocol.DEFAULT_PORT).coerceIn(1024, 65535),
             watchFolderSeenJson = prefs[Keys.WATCH_FOLDER_SEEN]?.takeIf { it.isNotBlank() } ?: "[]",
             walkieAutoPlay = prefs[Keys.WALKIE_AUTO_PLAY] ?: false,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            autoUpdateEnabled = prefs[Keys.AUTO_UPDATE_ENABLED] ?: true,
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() }
+                ?: FluxProtocol.DEFAULT_GITHUB_REPO,
+            skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION].orEmpty(),
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
         )
     }
@@ -636,4 +647,16 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setOnboardingCompleted(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = v } }
+    suspend fun updateAutoCheckUpdates(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = v } }
+    suspend fun updateAutoUpdateEnabled(v: Boolean) { context.fluxSettingsDataStore.edit { it[Keys.AUTO_UPDATE_ENABLED] = v } }
+    suspend fun updateRepoSlug(slug: String) {
+        val clean = slug.trim().ifBlank { FluxProtocol.DEFAULT_GITHUB_REPO }
+        context.fluxSettingsDataStore.edit { it[Keys.UPDATE_REPO_SLUG] = clean }
+    }
+    suspend fun updateSkippedUpdateVersion(version: String) {
+        context.fluxSettingsDataStore.edit { it[Keys.SKIPPED_UPDATE_VERSION] = version.trim() }
+    }
+    suspend fun updateLastUpdateCheckMs(ms: Long) {
+        context.fluxSettingsDataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = ms }
+    }
 }

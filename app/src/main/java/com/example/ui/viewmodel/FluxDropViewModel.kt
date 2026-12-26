@@ -45,7 +45,11 @@ import com.example.core.network.TransferClient
 import com.example.core.network.WifiDirectGroupState
 import com.example.core.network.WifiDirectManager
 import com.example.core.protocol.DevicePlatform
+import com.example.core.protocol.FluxProtocol
 import com.example.core.protocol.PairingLinkParser
+import com.example.core.update.AppUpdateChecker
+import com.example.core.update.ReleaseUpdateInfo
+import com.example.core.update.UpdateUiState
 import com.example.core.security.EncryptedVaultManager
 import com.example.core.security.MeshCrypto
 import com.example.core.security.TlsIdentityManager
@@ -212,6 +216,14 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private val _showUpdatePopup = MutableStateFlow(false)
+    val showUpdatePopup: StateFlow<Boolean> = _showUpdatePopup.asStateFlow()
+
+    private var updateJob: Job? = null
 
     private val _previewTarget = MutableStateFlow<PreviewTarget?>(null)
     val previewTarget: StateFlow<PreviewTarget?> = _previewTarget.asStateFlow()
@@ -436,6 +448,15 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             if (initial.historyRetentionDays > 0) {
                 withContext(Dispatchers.IO) {
                     historyRepo.purgeHistoryOlderThanDays(initial.historyRetentionDays)
+                }
+            }
+            if (initial.autoCheckUpdates && (initial.onboardingCompleted || com.example.core.util.DeviceFormFactor.isTelevision(getApplication()))) {
+                val elapsed = System.currentTimeMillis() - initial.lastUpdateCheckMs
+                if (elapsed > 6 * 60 * 60 * 1000L || initial.lastUpdateCheckMs == 0L) {
+                    launch(Dispatchers.IO) {
+                        delay(3_500L)
+                        checkForAppUpdates(manual = false)
+                    }
                 }
             }
 
@@ -2458,6 +2479,107 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                     timestampMs = System.currentTimeMillis(),
                 )
             )
+        }
+    }
+
+    fun updateAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.updateAutoCheckUpdates(enabled) }
+    }
+
+    fun updateAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.updateAutoUpdateEnabled(enabled) }
+    }
+
+    fun updateGitHubRepoSlug(slug: String) {
+        val clean = slug.trim()
+        if (!AppUpdateChecker.isValidRepoSlug(clean)) {
+            showBanner("Use GitHub format: owner/repo")
+            return
+        }
+        viewModelScope.launch {
+            settingsRepo.updateRepoSlug(clean)
+            showBanner("Update source saved: $clean")
+        }
+    }
+
+    fun dismissUpdatePopup() {
+        _showUpdatePopup.value = false
+    }
+
+    fun skipUpdateVersion(version: String) {
+        _showUpdatePopup.value = false
+        viewModelScope.launch {
+            settingsRepo.updateSkippedUpdateVersion(version)
+            showBanner("Skipped v$version")
+        }
+    }
+
+    fun openUpdateUrl(url: String) {
+        AppUpdateChecker.openExternalUrl(getApplication(), url)
+    }
+
+    fun openDownloadedUpdate(uriString: String) {
+        AppUpdateChecker.openDownloadedFile(getApplication(), uriString)
+    }
+
+    fun checkForAppUpdates(manual: Boolean = true) {
+        if (updateJob?.isActive == true) return
+        val current = settings.value
+        val repo = current.updateRepoSlug.ifBlank { FluxProtocol.DEFAULT_GITHUB_REPO }
+        if (manual) {
+            _updateState.value = UpdateUiState.Checking
+            _showUpdatePopup.value = true
+        }
+        updateJob = viewModelScope.launch(Dispatchers.IO) {
+            val result = AppUpdateChecker.checkLatestRelease(repo, FluxProtocol.APP_VERSION)
+            val now = System.currentTimeMillis()
+            settingsRepo.updateLastUpdateCheckMs(now)
+            result.onSuccess { info ->
+                if (info.isNewer) {
+                    val isSkipped = !manual && current.skippedUpdateVersion == info.version
+                    if (!isSkipped) {
+                        _updateState.value = UpdateUiState.Available(info)
+                        _showUpdatePopup.value = true
+                        if (!manual && current.autoUpdateEnabled && info.downloadUrl.isNotBlank()) {
+                            downloadAppUpdate(info)
+                        }
+                    }
+                } else {
+                    _updateState.value = UpdateUiState.UpToDate(FluxProtocol.APP_VERSION, now)
+                    if (!manual) _showUpdatePopup.value = false
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    _updateState.value = UpdateUiState.Error(err.message ?: "Unable to reach GitHub releases.")
+                    _showUpdatePopup.value = true
+                }
+            }
+        }
+    }
+
+    fun downloadAppUpdate(info: ReleaseUpdateInfo? = null) {
+        val target = info ?: (_updateState.value as? UpdateUiState.Available)?.info ?: return
+        if (target.downloadUrl.isBlank()) {
+            openUpdateUrl(target.htmlUrl)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _updateState.value = UpdateUiState.Downloading(target, 0f, 0L, target.assetSizeBytes)
+            val res = AppUpdateChecker.downloadUpdateApk(
+                context = getApplication(),
+                info = target,
+                onProgress = { frac, done, total ->
+                    _updateState.value = UpdateUiState.Downloading(target, frac, done, total)
+                },
+            )
+            res.onSuccess { saved ->
+                _updateState.value = UpdateUiState.Ready(target, saved)
+                _showUpdatePopup.value = true
+                showBanner("Update v${target.version} downloaded")
+            }.onFailure { err ->
+                _updateState.value = UpdateUiState.Error(err.message ?: "Download failed.")
+                _showUpdatePopup.value = true
+            }
         }
     }
 }

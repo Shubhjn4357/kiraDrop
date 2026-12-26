@@ -85,9 +85,11 @@ import androidx.navigation.compose.rememberNavController
 import com.example.core.feedback.FeedbackCue
 import com.example.core.nfc.NfcPairingHelper
 import com.example.core.network.LocalNetworkAccess
+import com.example.core.util.DeviceFormFactor
 import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.FilePreviewDialog
 import com.example.ui.components.FloatingSpringBottomBar
+import com.example.ui.components.UpdatePopupDialog
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LaunchSplashScreen
 import com.example.ui.screens.MeshChatScreen
@@ -102,6 +104,7 @@ import com.example.ui.screens.SpeedTestScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.StorageBackupScreen
 import com.example.ui.screens.SupportScreen
+import com.example.ui.screens.TvHomeScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.FluxDropTheme
 import com.example.ui.viewmodel.FluxDropViewModel
@@ -193,9 +196,12 @@ class MainActivity : ComponentActivity() {
                 resources.updateConfiguration(appCfg, resources.displayMetrics)
             }
 
+            val isTelevision = remember(this@MainActivity) {
+                DeviceFormFactor.isTelevision(this@MainActivity)
+            }
             val stage = when {
                 !splashDone || !settingsLoaded -> AppLaunchStage.SPLASH
-                !settings.onboardingCompleted -> AppLaunchStage.ONBOARDING
+                !settings.onboardingCompleted && !isTelevision -> AppLaunchStage.ONBOARDING
                 else -> AppLaunchStage.MAIN
             }
 
@@ -363,6 +369,8 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val activeTransfers by fluxViewModel.activeTransfers.collectAsStateWithLifecycle()
     val history by fluxViewModel.history.collectAsStateWithLifecycle()
     val bannerMessage by fluxViewModel.bannerMessage.collectAsStateWithLifecycle()
+    val updateState by fluxViewModel.updateState.collectAsStateWithLifecycle()
+    val showUpdatePopup by fluxViewModel.showUpdatePopup.collectAsStateWithLifecycle()
     val previewTarget by fluxViewModel.previewTarget.collectAsStateWithLifecycle()
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
     val failedTransfers by fluxViewModel.failedTransfers.collectAsStateWithLifecycle()
@@ -425,11 +433,41 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val appCtx = LocalContext.current
+    val isTv = remember(appCtx) { DeviceFormFactor.isTelevision(appCtx) }
+    var useFullUiOnTv by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
-        val useDualPane = maxWidth >= 840.dp
-        val showFloatingDock = !useRail && showBottomChrome && !imeVisible
+    if (isTv && !useFullUiOnTv) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        ) { tvPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(tvPadding)) {
+                TvHomeScreen(
+                    viewModel = fluxViewModel,
+                    settings = settings,
+                    localIp = localIp,
+                    activePort = activePort,
+                    fingerprint = fingerprint,
+                    isServerRunning = isServerRunning,
+                    pendingRequests = pendingIncoming,
+                    activeTransfers = activeTransfers,
+                    peers = peers,
+                    queuedItems = queuedItems,
+                    history = history,
+                    onOpenFullUi = { useFullUiOnTv = true },
+                )
+            }
+        }
+    } else {
+        androidx.activity.compose.BackHandler(enabled = isTv && useFullUiOnTv && currentRoute == FluxDestination.Receive.route) {
+            useFullUiOnTv = false
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
+            val useDualPane = maxWidth >= 840.dp
+            val showFloatingDock = !useRail && showBottomChrome && !imeVisible
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
@@ -764,6 +802,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
             }
         }
     }
+    }
 
     previewTarget?.let { target ->
         FilePreviewDialog(target = target, onDismiss = { fluxViewModel.closePreview() })
@@ -795,6 +834,18 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                 ) { Text("Send") }
             },
             dismissButton = { TextButton(onClick = { fluxViewModel.dismissPinPrompt() }) { Text("Cancel") } },
+        )
+    }
+
+    if (showUpdatePopup) {
+        UpdatePopupDialog(
+            state = updateState,
+            onDismiss = { fluxViewModel.dismissUpdatePopup() },
+            onDownloadNow = { fluxViewModel.downloadAppUpdate() },
+            onOpenDownloaded = { uri -> fluxViewModel.openDownloadedUpdate(uri) },
+            onOpenReleasePage = { url -> fluxViewModel.openUpdateUrl(url) },
+            onSkipVersion = { ver -> fluxViewModel.skipUpdateVersion(ver) },
+            onRetry = { fluxViewModel.checkForAppUpdates(manual = true) },
         )
     }
 }

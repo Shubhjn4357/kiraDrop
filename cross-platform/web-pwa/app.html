@@ -383,17 +383,23 @@
 
     .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
     .qr-box {
-      width: 192px;
-      height: 192px;
+      width: 204px;
+      height: 204px;
       background: #FFFFFF;
-      border-radius: 18px;
-      padding: 6px;
+      border-radius: 20px;
+      padding: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease;
     }
-    .qr-box svg { width: 100%; height: 100%; display: block; }
+    .qr-box:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.34);
+    }
+    .qr-box svg { width: 100%; height: 100%; display: block; border-radius: 6px; }
+    .qr-fallback { font-size: 12px; color: #5B5246; font-weight: 600; text-align: center; padding: 12px; }
 
     .link-bar {
       width: 100%;
@@ -962,6 +968,56 @@
     }
     @keyframes cmdkFade { from { opacity: 0; } to { opacity: 1; } }
     @keyframes cmdkPop { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+    /* Mesh unread count pill */
+    .nav-pill { position: relative; }
+    .nav-unread {
+      position: absolute;
+      top: -4px;
+      right: -6px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--on-accent);
+      font-size: 10.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px var(--accent-glow);
+      animation: cmdkPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-unread[hidden] { display: none; }
+
+    /* Full-window Drag & Drop Overlay */
+    .global-drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(24, 21, 17, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      pointer-events: none;
+      animation: cmdkFade 0.14s ease-out;
+    }
+    .global-drop-overlay[hidden] { display: none; }
+    .global-drop-card {
+      width: min(460px, 100%);
+      padding: 44px 28px;
+      border-radius: 32px;
+      background: var(--surface);
+      border: 2px dashed var(--accent);
+      text-align: center;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      animation: cmdkPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .global-drop-card h3 { margin: 14px 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+    .global-drop-card p { margin: 0; color: var(--muted); font-size: 14.5px; }
   </style>
 </head>
 <body>
@@ -978,7 +1034,10 @@
         <span>Send</span>
       </button>
       <button type="button" class="nav-btn" data-tab="mesh" aria-selected="false">
-        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg></span>
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg>
+          <span id="meshUnreadBadge" class="nav-unread" hidden>0</span>
+        </span>
         <span>Mesh</span>
       </button>
       <button type="button" class="nav-btn" data-tab="settings" aria-selected="false">
@@ -1005,11 +1064,11 @@
             <a href="./" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--surface-elev);color:var(--text);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
               Home
             </a>
-            <a href="./download.html" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
+            <a href="./download" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
               Download
             </a>
             <div id="netBadge" class="status-pill" aria-live="polite">
-              <span class="dot"></span>
+              <span class="presence-orb" aria-hidden="true"></span>
               <span id="netBadgeText">Ready</span>
             </div>
           </div>
@@ -1517,6 +1576,15 @@
     </div>
   </div>
 
+  <!-- FULL-WINDOW DRAG & DROP OVERLAY -->
+  <div id="globalDropOverlay" class="global-drop-overlay" hidden aria-hidden="true">
+    <div class="global-drop-card">
+      <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent);"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <h3>Drop files to send</h3>
+      <p>Release anywhere to queue instantly in your Send workspace.</p>
+    </div>
+  </div>
+
   <script src="./qr.js"></script>
   <script>
     (() => {
@@ -1608,6 +1676,7 @@
         const valid = panels[name] ? name : "mesh";
         Object.entries(panels).forEach(([key, el]) => { el.hidden = key !== valid; });
         navButtons.forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.tab === valid)));
+        if (valid === "receive") renderPortalQr();
         if (updateUrl) syncUrlForTab(valid);
       }
       navButtons.forEach((btn) => btn.addEventListener("click", () => selectTab(btn.dataset.tab, true)));
@@ -1759,7 +1828,10 @@
 
       function renderPortalQr() {
         const target = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
-        const fallbackUrl = window.location.origin + window.location.pathname;
+        const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+        const fallbackUrl = isHttp
+          ? (window.location.origin + window.location.pathname)
+          : "https://github.com/Shubhjn4357/kiradrop";
         const payload = target ? (qrMode === "web" ? buildWebShareUrl(target) : target.url) : fallbackUrl;
         portalShareLink.textContent = payload;
         qrHintText.textContent = target
@@ -1768,10 +1840,17 @@
               : "Scan to open this device's local portal directly on the same Wi-Fi.")
           : "Scan to open kiraDrop Web on another device. Enter an IP on Send to bind a phone.";
         portalQrBox.replaceChildren();
-        if (window.KiraQR) {
-          const svg = window.KiraQR.renderSvg(payload, { label: `QR code for ${payload}` });
-          if (svg) portalQrBox.appendChild(svg);
+        if (window.KiraQR && typeof window.KiraQR.renderSvg === "function") {
+          const svg = window.KiraQR.renderSvg(payload, { size: 184, label: `QR code for ${payload}` });
+          if (svg) {
+            portalQrBox.appendChild(svg);
+            return;
+          }
         }
+        const msg = document.createElement("div");
+        msg.className = "qr-fallback";
+        msg.textContent = "QR unavailable — copy the pairing link below instead.";
+        portalQrBox.appendChild(msg);
       }
 
       async function probeTarget(target) {
@@ -2393,7 +2472,7 @@
           applyTheme(cur);
         }},
         { label: "Go to Landing Page", group: "Page", keys: "home landing hero", run: () => { window.location.href = "./"; } },
-        { label: "Download Native Apps", group: "Page", keys: "download apk windows mac linux tv", run: () => { window.location.href = "./download.html"; } },
+        { label: "Download Native Apps", group: "Page", keys: "download apk windows mac linux tv", run: () => { window.location.href = "./download"; } },
       ];
       let cmdkFiltered = cmdkItems.slice();
       let cmdkActive = 0;
@@ -2460,6 +2539,70 @@
           if (cmdkBackdrop?.hidden) openCmdk(); else closeCmdk();
         } else if (e.key === "Escape" && cmdkBackdrop && !cmdkBackdrop.hidden) {
           closeCmdk();
+        }
+      });
+
+      // Live unread badge for Mesh tab when new messages arrive off-tab
+      const meshUnreadBadge = document.getElementById("meshUnreadBadge");
+      const geoFeedEl = document.getElementById("geoFeed");
+      let unreadMeshCount = 0;
+      function setMeshUnread(n) {
+        unreadMeshCount = Math.max(0, n);
+        if (!meshUnreadBadge) return;
+        meshUnreadBadge.hidden = unreadMeshCount === 0;
+        meshUnreadBadge.textContent = unreadMeshCount > 99 ? "99+" : String(unreadMeshCount);
+      }
+      const prevSelectTabForUnread = selectTab;
+      selectTab = function(name, updateUrl = true) {
+        prevSelectTabForUnread(name, updateUrl);
+        if (name === "mesh") setMeshUnread(0);
+      };
+      if (geoFeedEl && window.MutationObserver) {
+        let lastChildCount = geoFeedEl.children.length;
+        const feedObs = new MutationObserver(() => {
+          const cur = geoFeedEl.children.length;
+          const added = cur - lastChildCount;
+          lastChildCount = cur;
+          const onMeshTab = panels.mesh && !panels.mesh.hidden;
+          if (added > 0 && !onMeshTab) setMeshUnread(unreadMeshCount + added);
+        });
+        feedObs.observe(geoFeedEl, { childList: true });
+      }
+
+      // Full-window drag-and-drop file overlay forwarding straight to #rtcFileInput
+      const globalDropOverlay = document.getElementById("globalDropOverlay");
+      const rtcFileInputEl = document.getElementById("rtcFileInput");
+      let dragDepth = 0;
+      const hasFiles = (dt) => dt && Array.from(dt.types || []).includes("Files");
+      window.addEventListener("dragenter", (e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        dragDepth++;
+        if (globalDropOverlay) globalDropOverlay.hidden = false;
+      });
+      window.addEventListener("dragover", (e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+      });
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0 && globalDropOverlay) globalDropOverlay.hidden = true;
+      });
+      window.addEventListener("drop", (e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        dragDepth = 0;
+        if (globalDropOverlay) globalDropOverlay.hidden = true;
+        const droppedFiles = e.dataTransfer.files;
+        if (droppedFiles && droppedFiles.length > 0 && rtcFileInputEl) {
+          selectTab("send", true);
+          try {
+            const dt = new DataTransfer();
+            Array.from(droppedFiles).forEach((f) => dt.items.add(f));
+            rtcFileInputEl.files = dt.files;
+            rtcFileInputEl.dispatchEvent(new Event("change", { bubbles: true }));
+          } catch (_) {
+            setStatus(`Ready — ${droppedFiles.length} file(s) dropped. Tap Files to attach.`, "ok");
+          }
         }
       });
     })();

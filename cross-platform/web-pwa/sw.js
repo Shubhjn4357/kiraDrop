@@ -1,9 +1,10 @@
-const CACHE_NAME = "kiradrop-pwa-v11";
+const CACHE_NAME = "kiradrop-pwa-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.html",
-  "./download.html",
+  "./download",
+  "./download/index.html",
   "./theme.css",
   "./downloads.js",
   "./manifest.json",
@@ -54,7 +55,7 @@ self.addEventListener("fetch", (event) => {
     }
     if (p.endsWith("/download")) {
       event.respondWith(
-        fetch(event.request).catch(() => caches.match("./download.html"))
+        fetch(event.request).catch(() => caches.match("./download/index.html"))
       );
       return;
     }

@@ -409,6 +409,18 @@
       color: var(--accent);
     }
 
+    .platform-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
     .platform-pill small {
       display: block;
       font-weight: 500;
@@ -446,6 +458,47 @@
       gap: 12px;
     }
 
+    /* Interactive micro-animations inside feature tiles */
+    .tile-icon { position: relative; overflow: visible; }
+    .tile-icon.fx-bolt svg { animation: boltGlow 2.8s ease-in-out infinite; }
+    .tile-icon.fx-mesh svg { animation: meshTilt 4.2s ease-in-out infinite; }
+    .tile-icon.fx-radio::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 18px;
+      border: 1.5px solid var(--accent);
+      opacity: 0;
+      animation: tileRing 2.6s ease-out infinite;
+    }
+    .tile-icon.fx-call::before {
+      content: "";
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: liveGlint 1.8s ease-in-out infinite;
+    }
+    @keyframes boltGlow {
+      0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 transparent); }
+      50% { transform: scale(1.1); filter: drop-shadow(0 0 8px rgba(229, 195, 132, 0.55)); }
+    }
+    @keyframes meshTilt {
+      0%, 100% { transform: rotate(0deg) scale(1); }
+      50% { transform: rotate(8deg) scale(1.06); }
+    }
+    @keyframes tileRing {
+      0% { opacity: 0.6; transform: scale(0.92); }
+      100% { opacity: 0; transform: scale(1.28); }
+    }
+    @keyframes liveGlint {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+
     @media (max-width: 900px) {
       .hero-wrap {
         grid-template-columns: 1fr;
@@ -475,11 +528,13 @@
         <nav class="site-nav" aria-label="Primary navigation">
           <a href="#features" class="nav-item">Features</a>
           <a href="#how" class="nav-item">How it Works</a>
-          <a href="./download.html" class="nav-item">Download</a>
+          <a href="./download" class="nav-item">Download</a>
           <a href="./app.html?tab=mesh" class="nav-item">Chat</a>
         </nav>
         <div class="header-actions">
-          <button type="button" class="icon-toggle" id="themeToggle" aria-label="Toggle theme" title="Switch light/dark theme">◐</button>
+          <button type="button" class="icon-toggle" id="themeToggle" aria-label="Toggle theme" title="Switch light/dark theme">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
           <a href="./app.html?tab=mesh" class="btn-pill primary compact">Open Dashboard</a>
         </div>
       </div>
@@ -502,7 +557,7 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
               <span>Open Chat &amp; Dashboard</span>
             </a>
-            <a href="./download.html" class="btn-pill tonal">
+            <a href="./download" class="btn-pill tonal">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>Download Apps</span>
             </a>
@@ -555,28 +610,28 @@
         </div>
         <div class="feature-grid">
           <article class="feature-tile reveal">
-            <div class="tile-icon">
+            <div class="tile-icon fx-bolt">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             </div>
             <h3>Full-Speed File Drops</h3>
             <p>Beam photos, folders, APKs, and large archives across local Wi-Fi, QR pairing, or direct browser WebRTC links.</p>
           </article>
           <article class="feature-tile reveal reveal-delay-1">
-            <div class="tile-icon">
+            <div class="tile-icon fx-mesh">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg>
             </div>
             <h3>E2E Mesh &amp; Geohash Chat</h3>
             <p>Discord-style channels, encrypted direct messages, threads, polls, view-once media, and locked private folders.</p>
           </article>
           <article class="feature-tile reveal reveal-delay-2">
-            <div class="tile-icon">
+            <div class="tile-icon fx-radio">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
             </div>
             <h3>Live Walkie-Talkie</h3>
             <p>Dedicated push-to-talk screen with reactive audio rings and instant playback directly over local Wi-Fi.</p>
           </article>
           <article class="feature-tile reveal reveal-delay-3">
-            <div class="tile-icon">
+            <div class="tile-icon fx-call">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
             </div>
             <h3>P2P Voice &amp; Video Calls</h3>
@@ -617,24 +672,24 @@
           <h2>Native apps crafted for all your devices.</h2>
         </div>
         <div class="platform-row reveal">
-          <a href="./download.html#devices" class="platform-pill">
-            <span>📱</span>
+          <a href="./download#devices" class="platform-pill">
+            <span class="platform-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></span>
             <div>Android<small>Phones &amp; Tablets</small></div>
           </a>
-          <a href="./download.html#devices" class="platform-pill">
-            <span>📺</span>
+          <a href="./download#devices" class="platform-pill">
+            <span class="platform-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/></svg></span>
             <div>Android TV<small>D-Pad Ready</small></div>
           </a>
-          <a href="./download.html#devices" class="platform-pill">
-            <span>🪟</span>
+          <a href="./download#devices" class="platform-pill">
+            <span class="platform-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></span>
             <div>Windows<small>x64 Desktop</small></div>
           </a>
-          <a href="./download.html#devices" class="platform-pill">
-            <span>🍎</span>
+          <a href="./download#devices" class="platform-pill">
+            <span class="platform-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M2 20h20"/></svg></span>
             <div>macOS<small>Apple Silicon</small></div>
           </a>
-          <a href="./download.html#devices" class="platform-pill">
-            <span>🐧</span>
+          <a href="./download#devices" class="platform-pill">
+            <span class="platform-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
             <div>Linux<small>x64 Portable</small></div>
           </a>
         </div>
@@ -647,7 +702,7 @@
           <p>Start using the full send, receive, and encrypted chat dashboard right now, or grab the native app for your device.</p>
           <div class="cta-actions">
             <a href="./app.html?tab=mesh" class="btn-pill primary">Launch Dashboard</a>
-            <a href="./download.html" class="btn-pill tonal">Get Native App</a>
+            <a href="./download" class="btn-pill tonal">Get Native App</a>
           </div>
         </div>
       </section>
@@ -669,12 +724,12 @@
             <a href="./">Home</a>
             <a href="./app.html?tab=mesh">Chat &amp; Dashboard</a>
             <a href="./app.html?tab=receive">Send &amp; Receive</a>
-            <a href="./download.html">Downloads</a>
+            <a href="./download">Downloads</a>
           </div>
           <div class="footer-col">
             <h4>Project</h4>
             <a href="https://github.com/Shubhjn4357/kiradrop" target="_blank" rel="noopener noreferrer">@Shubhjn4357 · GitHub</a>
-            <a href="./download.html#builds">Live Build Tracker</a>
+            <a href="./download#builds">Live Build Tracker</a>
             <a href="https://github.com/Shubhjn4357/kiradrop/releases" target="_blank" rel="noopener noreferrer">Release Notes</a>
           </div>
         </div>
@@ -696,7 +751,11 @@
         document.documentElement.setAttribute("data-theme", clean);
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute("content", clean === "light" ? "#FCF8F0" : "#181511");
-        if (themeBtn) themeBtn.textContent = clean === "light" ? "☾" : "◐";
+        if (themeBtn) {
+          themeBtn.innerHTML = clean === "light"
+            ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
+            : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+        }
         try { localStorage.setItem(THEME_KEY, clean); } catch (_) {}
       }
       setTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (_) { return null; } })() || "dark");

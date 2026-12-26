@@ -15,13 +15,18 @@
     Cache-Control = "no-cache"
 
 [[redirects]]
+  from = "/download.html"
+  to = "/download"
+  status = 301
+
+[[redirects]]
   from = "/download"
-  to = "/download.html"
+  to = "/download/index.html"
   status = 200
 
 [[redirects]]
   from = "/download/"
-  to = "/download.html"
+  to = "/download/index.html"
   status = 200
 
 [[redirects]]

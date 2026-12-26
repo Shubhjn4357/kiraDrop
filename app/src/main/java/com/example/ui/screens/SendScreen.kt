@@ -7,13 +7,19 @@ import android.content.pm.ApplicationInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +47,12 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -176,8 +186,20 @@ fun SendScreen(
     var showBatchRenameDialog by remember { mutableStateOf(false) }
     var showSnippetsDialog by remember { mutableStateOf(false) }
     var editingLabelPeer by remember { mutableStateOf<PeerDevice?>(null) }
+    var queueSelectMode by remember { mutableStateOf(false) }
+    var selectedQueueIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var manualIpText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
+
+    LaunchedEffect(queuedItems.size) {
+        if (queuedItems.isEmpty()) {
+            queueSelectMode = false
+            selectedQueueIds = emptySet()
+        } else {
+            val validIds = queuedItems.map { it.id }.toSet()
+            selectedQueueIds = selectedQueueIds.intersect(validIds)
+        }
+    }
 
     val sortedPeers = remember(peers, peerCustomLabels) {
         peers.sortedWith(
@@ -391,6 +413,18 @@ fun SendScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        item(key = "tool_select_reorder") {
+                            FilterChip(
+                                selected = queueSelectMode,
+                                onClick = {
+                                    queueSelectMode = !queueSelectMode
+                                    if (!queueSelectMode) selectedQueueIds = emptySet()
+                                },
+                                label = { Text(if (queueSelectMode) "Done" else "Reorder / Select") },
+                                leadingIcon = { Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("queue_select_reorder_chip"),
+                            )
+                        }
                         item(key = "tool_schedule") {
                             FilterChip(
                                 selected = false,
@@ -441,23 +475,46 @@ fun SendScreen(
                     }
                 }
                 items(queuedItems, key = { it.id }) { item ->
+                    val idx = queuedItems.indexOfFirst { it.id == item.id }
+                    val isSelected = item.id in selectedQueueIds
                     var thumbBounds by remember(item.id) {
                         mutableStateOf<com.example.ui.viewmodel.PreviewSourceBounds?>(null)
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateItem()
                             .kiraPressScale(0.98f, enabled = settings.animationsEnabled)
-                            .clickable { viewModel.openPreview(item, thumbBounds) },
+                            .combinedClickable(
+                                onClick = {
+                                    if (queueSelectMode) {
+                                        selectedQueueIds = if (isSelected) selectedQueueIds - item.id else selectedQueueIds + item.id
+                                    } else {
+                                        viewModel.openPreview(item, thumbBounds)
+                                    }
+                                },
+                                onLongClick = {
+                                    queueSelectMode = true
+                                    selectedQueueIds = selectedQueueIds + item.id
+                                },
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            AnimatedVisibility(visible = queueSelectMode) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        selectedQueueIds = if (checked) selectedQueueIds + item.id else selectedQueueIds - item.id
+                                    },
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
@@ -493,8 +550,23 @@ fun SendScreen(
                                 Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(formatBytes(item.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { viewModel.removeQueuedItem(item.id) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_remove_item))
+                            if (queueSelectMode) {
+                                IconButton(
+                                    onClick = { viewModel.moveQueuedItem(item.id, -1) },
+                                    enabled = idx > 0,
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up")
+                                }
+                                IconButton(
+                                    onClick = { viewModel.moveQueuedItem(item.id, 1) },
+                                    enabled = idx >= 0 && idx < queuedItems.lastIndex,
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down")
+                                }
+                            } else {
+                                IconButton(onClick = { viewModel.removeQueuedItem(item.id) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_remove_item))
+                                }
                             }
                         }
                     }
@@ -863,7 +935,58 @@ fun SendScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(104.dp)) }
+            item { Spacer(Modifier.height(if (queueSelectMode) 154.dp else 104.dp)) }
+        }
+
+        AnimatedVisibility(
+            visible = queueSelectMode && queuedItems.isNotEmpty(),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 92.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (selectedQueueIds.isEmpty()) "Tap or ↑↓ reorder" else "${selectedQueueIds.size} selected",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            selectedQueueIds = if (selectedQueueIds.size == queuedItems.size) emptySet()
+                            else queuedItems.map { it.id }.toSet()
+                        },
+                        modifier = Modifier.testTag("queue_batch_select_all"),
+                    ) {
+                        Icon(Icons.Rounded.SelectAll, contentDescription = "Select all queued items")
+                    }
+                    IconButton(
+                        onClick = {
+                            viewModel.removeQueuedItems(selectedQueueIds)
+                            selectedQueueIds = emptySet()
+                        },
+                        enabled = selectedQueueIds.isNotEmpty(),
+                        modifier = Modifier.testTag("queue_batch_remove"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Remove selected items",
+                            tint = if (selectedQueueIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 

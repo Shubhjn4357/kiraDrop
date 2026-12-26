@@ -14,7 +14,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -471,19 +475,31 @@ fun FilePreviewDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberSystemReducedMotion()
     val progress = remember(target.title, target.uriString) { androidx.compose.animation.core.Animatable(0f) }
     var dialogBounds by remember(target.title, target.uriString) {
         mutableStateOf<com.example.ui.viewmodel.PreviewSourceBounds?>(null)
     }
     var dismissing by remember(target.title, target.uriString) { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(target.title, target.uriString) {
+    // Pinch-to-zoom & pan state for images
+    var zoomScale by remember(target.title, target.uriString) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var panOffset by remember(target.title, target.uriString) { mutableStateOf(Offset.Zero) }
+
+    // Swipe-down elastic dismiss state (active when not zoomed in)
+    var dragOffsetY by remember(target.title, target.uriString) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+
+    androidx.compose.runtime.LaunchedEffect(target.title, target.uriString, reducedMotion) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.80f,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-            ),
+            animationSpec = if (reducedMotion) {
+                tween(durationMillis = 120)
+            } else {
+                spring(
+                    dampingRatio = 0.80f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                )
+            },
         )
     }
 
@@ -493,7 +509,7 @@ fun FilePreviewDialog(
             scope.launch {
                 progress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 190),
+                    animationSpec = tween(durationMillis = if (reducedMotion) 90 else 190),
                 )
                 onDismiss()
             }
@@ -503,15 +519,16 @@ fun FilePreviewDialog(
     val t = progress.value.coerceIn(0f, 1.08f)
     val src = target.sourceBounds
     val dst = dialogBounds
-    val startScale = if (src != null && dst != null && dst.width > 1f) {
+    val startScale = if (!reducedMotion && src != null && dst != null && dst.width > 1f) {
         (src.width / dst.width).coerceIn(0.18f, 0.72f)
-    } else 0.84f
-    val startOffsetX = if (src != null && dst != null) {
+    } else if (reducedMotion) 1f else 0.84f
+    val startOffsetX = if (!reducedMotion && src != null && dst != null) {
         (src.left + src.width / 2f) - (dst.left + dst.width / 2f)
     } else 0f
-    val startOffsetY = if (src != null && dst != null) {
+    val startOffsetY = if (!reducedMotion && src != null && dst != null) {
         (src.top + src.height / 2f) - (dst.top + dst.height / 2f)
-    } else 32f
+    } else if (reducedMotion) 0f else 32f
+    val dragDismissProgress = (dragOffsetY / 380f).coerceIn(0f, 1f)
 
     Dialog(
         onDismissRequest = handleDismiss,
@@ -531,13 +548,41 @@ fun FilePreviewDialog(
                         )
                     }
                 }
+                .pointerInput(zoomScale, dismissing) {
+                    if (zoomScale <= 1.02f && !dismissing) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetY > 170f) {
+                                    handleDismiss()
+                                } else {
+                                    scope.launch {
+                                        val anim = androidx.compose.animation.core.Animatable(dragOffsetY)
+                                        anim.animateTo(
+                                            0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                                            ),
+                                        ) { dragOffsetY = value }
+                                    }
+                                }
+                            },
+                            onDragCancel = { dragOffsetY = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                val next = (dragOffsetY + dragAmount).coerceAtLeast(-28f)
+                                dragOffsetY = next
+                            },
+                        )
+                    }
+                }
                 .graphicsLayer {
-                    val s = startScale + (1f - startScale) * t
-                    scaleX = s
-                    scaleY = s
+                    val baseScale = startScale + (1f - startScale) * t
+                    val dragScale = 1f - (dragDismissProgress * 0.14f)
+                    scaleX = baseScale * dragScale
+                    scaleY = baseScale * dragScale
                     translationX = startOffsetX * (1f - t)
-                    translationY = startOffsetY * (1f - t)
-                    alpha = (progress.value * 1.45f).coerceIn(0f, 1f)
+                    translationY = startOffsetY * (1f - t) + dragOffsetY
+                    alpha = ((progress.value * 1.45f).coerceIn(0f, 1f)) * (1f - dragDismissProgress * 0.45f)
                 }
                 .clip(RoundedCornerShape(24.dp)),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -610,16 +655,71 @@ fun FilePreviewDialog(
 
                 when {
                     target.mimeType.startsWith("image/") && target.uriString != null -> {
-                        AsyncImage(
-                            model = target.uriString,
-                            contentDescription = target.title,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(4f / 3f)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentScale = ContentScale.Fit,
-                        )
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .pointerInput(target.uriString) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (zoomScale > 1.15f) {
+                                                zoomScale = 1f
+                                                panOffset = Offset.Zero
+                                            } else {
+                                                zoomScale = 2.4f
+                                            }
+                                        },
+                                    )
+                                }
+                                .pointerInput(target.uriString) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        val nextZoom = (zoomScale * zoom).coerceIn(1f, 4f)
+                                        zoomScale = nextZoom
+                                        if (nextZoom <= 1.01f) {
+                                            panOffset = Offset.Zero
+                                        } else {
+                                            val maxX = size.width * (nextZoom - 1f) / 2f
+                                            val maxY = size.height * (nextZoom - 1f) / 2f
+                                            panOffset = Offset(
+                                                x = (panOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                                y = (panOffset.y + pan.y).coerceIn(-maxY, maxY),
+                                            )
+                                        }
+                                    }
+                                },
+                        ) {
+                            AsyncImage(
+                                model = target.uriString,
+                                contentDescription = target.title,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
+                                    },
+                                contentScale = ContentScale.Fit,
+                            )
+                            if (zoomScale > 1.05f) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp),
+                                ) {
+                                    Text(
+                                        text = "${String.format(java.util.Locale.US, "%.1f", zoomScale)}×",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                     pdfBitmap != null -> {
                         androidx.compose.foundation.Image(

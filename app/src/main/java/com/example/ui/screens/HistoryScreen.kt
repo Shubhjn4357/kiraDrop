@@ -3,8 +3,14 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +40,11 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -95,6 +105,8 @@ fun HistoryScreen(
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(HistoryFilter.ALL) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val timeFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -145,6 +157,21 @@ fun HistoryScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 6.dp),
                     )
+                    if (records.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                multiSelectMode = !multiSelectMode
+                                if (!multiSelectMode) selectedIds = emptySet()
+                            },
+                            modifier = Modifier.testTag("history_select_mode_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (multiSelectMode) Icons.Rounded.Close else Icons.Rounded.Checklist,
+                                contentDescription = if (multiSelectMode) "Exit selection" else "Select multiple items",
+                                tint = if (multiSelectMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenStats, modifier = Modifier.testTag("history_stats_button")) {
                         Icon(Icons.Rounded.BarChart, contentDescription = "Transfer analytics")
                     }
@@ -242,19 +269,42 @@ fun HistoryScreen(
                     }
                     val expiresAt = selfDestructTargets[rec.id] ?: 0L
                     val minsLeft = if (expiresAt > 0L) ((expiresAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) else 0L
+                    val isSelected = rec.id in selectedIds
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { viewModel.openHistoryPreview(rec, thumbBounds) },
+                            .combinedClickable(
+                                onClick = {
+                                    if (multiSelectMode) {
+                                        selectedIds = if (isSelected) selectedIds - rec.id else selectedIds + rec.id
+                                    } else {
+                                        viewModel.openHistoryPreview(rec, thumbBounds)
+                                    }
+                                },
+                                onLongClick = {
+                                    multiSelectMode = true
+                                    selectedIds = selectedIds + rec.id
+                                },
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            AnimatedVisibility(visible = multiSelectMode) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        selectedIds = if (checked) selectedIds + rec.id else selectedIds - rec.id
+                                    },
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)
@@ -371,7 +421,71 @@ fun HistoryScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.height(if (multiSelectMode) 88.dp else 16.dp)) }
+        }
+
+        AnimatedVisibility(
+            visible = multiSelectMode,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 10.dp,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${selectedIds.size} selected",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            selectedIds = if (selectedIds.size == filtered.size) emptySet()
+                            else filtered.map { it.id }.toSet()
+                        },
+                        modifier = Modifier.testTag("history_batch_select_all"),
+                    ) {
+                        Icon(Icons.Rounded.SelectAll, contentDescription = "Select all")
+                    }
+                    IconButton(
+                        onClick = {
+                            val firstUri = filtered.firstOrNull { it.id in selectedIds && it.localUri != null }
+                            if (firstUri?.localUri != null) {
+                                FileUtils.shareToOtherApps(context, firstUri.localUri, firstUri.mimeType, firstUri.fileName)
+                            }
+                        },
+                        enabled = selectedIds.isNotEmpty(),
+                        modifier = Modifier.testTag("history_batch_share"),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share selected")
+                    }
+                    IconButton(
+                        onClick = {
+                            viewModel.deleteHistoryItems(selectedIds)
+                            selectedIds = emptySet()
+                            multiSelectMode = false
+                        },
+                        enabled = selectedIds.isNotEmpty(),
+                        modifier = Modifier.testTag("history_batch_delete"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete selected",
+                            tint = if (selectedIds.isNotEmpty()) StatusError else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }

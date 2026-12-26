@@ -351,3 +351,56 @@ body {
   .footer-grid { grid-template-columns: 1fr; gap: 24px; }
   .container { padding: 0 18px; }
 }
+
+/* Shared Breathing Presence Orb */
+.presence-orb {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 var(--accent-glow);
+  animation: presencePulse 2.2s ease-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes presencePulse {
+  0% { box-shadow: 0 0 0 0 rgba(229, 195, 132, 0.55); }
+  70% { box-shadow: 0 0 0 8px rgba(229, 195, 132, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 195, 132, 0); }
+}
+
+/* Adaptive High Contrast */
+@media (prefers-contrast: more) {
+  :root, :root[data-theme="dark"] {
+    --text: #FFFFFF;
+    --muted: #DDD3C2;
+    --accent: #F4D79A;
+    --surface: #29231C;
+    --surface-elev: #362E24;
+  }
+  :root[data-theme="light"] {
+    --text: #120F0A;
+    --muted: #3A3327;
+    --accent: #6A4E16;
+  }
+  .btn-pill.tonal, .feature-tile, .device-card, .tracker-card {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+}
+
+/* Graceful Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+

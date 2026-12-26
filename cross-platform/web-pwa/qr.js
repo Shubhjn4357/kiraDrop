@@ -61,10 +61,14 @@
     { data: 154, ec: 22, blocks: [[2, 38], [2, 39]], align: [6, 24, 42] },
     { data: 182, ec: 22, blocks: [[3, 36], [2, 37]], align: [6, 26, 46] },
     { data: 216, ec: 26, blocks: [[4, 43], [1, 44]], align: [6, 28, 50] },
+    { data: 254, ec: 30, blocks: [[1, 50], [4, 51]], align: [6, 30, 54] },
+    { data: 290, ec: 22, blocks: [[6, 36], [2, 37]], align: [6, 32, 58] },
+    { data: 334, ec: 22, blocks: [[8, 37], [1, 38]], align: [6, 34, 62] },
+    { data: 365, ec: 24, blocks: [[4, 40], [5, 41]], align: [6, 26, 46, 66] },
   ];
 
   // Remainder bits per version (ISO/IEC 18004 Table 1)
-  const REMAINDER_BITS = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
+  const REMAINDER_BITS = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 3];
 
   function pickVersion(byteLen) {
     for (let v = 1; v < VERSION_SPECS.length; v++) {
@@ -344,11 +348,19 @@
   }
 
   function renderSvg(text, options = {}) {
-    const qr = generateMatrix(text);
+    let payload = String(text || "").trim();
+    if (!payload) return null;
+    let qr = generateMatrix(payload);
+    // Graceful trim fallback if a very long URL exceeds max version capacity
+    if (!qr && payload.length > 360) {
+      const qIdx = payload.indexOf("?");
+      qr = generateMatrix(qIdx > 0 ? payload.slice(0, qIdx) : payload.slice(0, 340));
+    }
     if (!qr) return null;
-    const quiet = options.quietZone ?? 4;
+    const quiet = options.quietZone ?? 3;
     const fg = options.fg || "#1C1914";
     const bg = options.bg || "#FFFFFF";
+    const sizePx = options.size || 200;
     const total = qr.size + quiet * 2;
     let d = "";
     for (let r = 0; r < qr.size; r++) {
@@ -360,10 +372,16 @@
     }
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("xmlns", ns);
+    svg.setAttribute("width", String(sizePx));
+    svg.setAttribute("height", String(sizePx));
     svg.setAttribute("viewBox", `0 0 ${total} ${total}`);
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", options.label || "QR code");
     svg.setAttribute("shape-rendering", "crispEdges");
+    svg.style.display = "block";
+    svg.style.width = "100%";
+    svg.style.height = "100%";
 
     const rect = document.createElementNS(ns, "rect");
     rect.setAttribute("width", String(total));

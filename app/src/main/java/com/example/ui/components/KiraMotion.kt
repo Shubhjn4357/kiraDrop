@@ -56,8 +56,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import android.provider.Settings
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -68,13 +70,32 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
+ * Detects whether the user has turned off or minimized system animations (reduced motion).
+ */
+@Composable
+fun rememberSystemReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            val scale = Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+            scale <= 0.05f
+        }.getOrDefault(false)
+    }
+}
+
+/**
  * Tactile spring scale-down feedback on touch without consuming click events.
  */
 fun Modifier.kiraPressScale(
     pressedScale: Float = 0.96f,
     enabled: Boolean = true,
 ): Modifier = composed {
-    if (!enabled) return@composed this
+    val reduced = rememberSystemReducedMotion()
+    if (!enabled || reduced) return@composed this
     var isPressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
@@ -110,7 +131,8 @@ fun Modifier.kiraStaggeredEntrance(
     delayStepMs: Long = 38L,
     offsetYPx: Float = 26f,
 ): Modifier = composed {
-    if (!enabled) return@composed this
+    val reduced = rememberSystemReducedMotion()
+    if (!enabled || reduced) return@composed this
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         val wait = (index.coerceIn(0, 8) * delayStepMs)
@@ -514,7 +536,8 @@ fun AmbientDriftGlow(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
-    if (!enabled) return
+    val reduced = rememberSystemReducedMotion()
+    if (!enabled || reduced) return
     val infinite = rememberInfiniteTransition(label = "ambient_drift")
     val drift by infinite.animateFloat(
         initialValue = 0f,

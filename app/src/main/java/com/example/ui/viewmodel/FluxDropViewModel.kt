@@ -2083,6 +2083,27 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         _queuedItems.update { list -> list.filterNot { it.id == id } }
     }
 
+    fun removeQueuedItems(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        feedback.play(FeedbackCue.TAP)
+        _queuedItems.update { list -> list.filterNot { it.id in ids } }
+    }
+
+    fun moveQueuedItem(id: String, delta: Int) {
+        if (delta == 0) return
+        _queuedItems.update { list ->
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx < 0) return@update list
+            val targetIdx = (idx + delta).coerceIn(0, list.lastIndex)
+            if (targetIdx == idx) return@update list
+            val mutable = list.toMutableList()
+            val item = mutable.removeAt(idx)
+            mutable.add(targetIdx, item)
+            mutable
+        }
+        feedback.play(FeedbackCue.TAP)
+    }
+
     fun clearQueue() {
         feedback.play(FeedbackCue.TAP)
         _queuedItems.value = emptyList()
@@ -2684,6 +2705,14 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     fun untrustPeer(fingerprint: String) = viewModelScope.launch { historyRepo.untrustPeer(fingerprint) }
     fun deleteHistoryItem(id: Long) = viewModelScope.launch { historyRepo.deleteTransfer(id) }
+
+    fun deleteHistoryItems(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        feedback.play(FeedbackCue.TAP)
+        viewModelScope.launch {
+            ids.forEach { id -> historyRepo.deleteTransfer(id) }
+        }
+    }
     fun clearHistory() = viewModelScope.launch { historyRepo.clearHistory(); showBanner("History cleared") }
 
     // Settings updaters

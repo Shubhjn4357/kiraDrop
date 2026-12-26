@@ -24,8 +24,9 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Optional voice walkie-talkie notes in offline mesh chat (requested at runtime) -->
+    <!-- Optional voice walkie-talkie notes & WebRTC calls (requested at runtime) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Optional Wi-Fi Direct group negotiation (no location needed on Android 13+) -->
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"

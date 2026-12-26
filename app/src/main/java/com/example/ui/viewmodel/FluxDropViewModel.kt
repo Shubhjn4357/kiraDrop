@@ -259,6 +259,35 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     val geohashRelayStates: StateFlow<Map<String, com.example.core.geo.RelayConnState>> =
         geohashRelayManager.connectionStates
 
+    val videoCallManager: com.example.core.call.VideoCallManager = com.example.core.call.VideoCallManager(
+        context = application,
+        selfAlias = { settings.value.deviceAlias.ifBlank { "kiraDrop" } },
+        selfFp = { fingerprint.value },
+        sendLanSignal = { targetFp, signalJson ->
+            meshChatEngine.sendCallSignal(targetFp, signalJson)
+        },
+    )
+    val callState: StateFlow<com.example.core.call.CallUiState> = videoCallManager.uiState
+    val localVideoTrack = videoCallManager.localVideoTrack
+    val remoteVideoTrack = videoCallManager.remoteVideoTrack
+
+    val walkieLiveEngine = com.example.core.audio.WalkieTalkieLiveEngine(
+        context = application,
+        selfAlias = { settings.value.deviceAlias.ifBlank { "kiraDrop" } },
+        selfFingerprint = { fingerprint.value },
+        multicastGroup = { settings.value.multicastAddress.ifBlank { FluxProtocol.MULTICAST_GROUP } },
+        peersProvider = { discoveryEngine.peers.value.values.toList() },
+    )
+    val walkieLiveState: StateFlow<com.example.core.audio.WalkieLiveUiState> = walkieLiveEngine.uiState
+    private val _showWalkieScreen = MutableStateFlow(false)
+    val showWalkieScreen: StateFlow<Boolean> = _showWalkieScreen.asStateFlow()
+    private val _walkieTargetChannel = MutableStateFlow("")
+    val walkieTargetChannel: StateFlow<String> = _walkieTargetChannel.asStateFlow()
+    private val _walkieTargetFp = MutableStateFlow("")
+    val walkieTargetFp: StateFlow<String> = _walkieTargetFp.asStateFlow()
+    private val _walkieTargetLabel = MutableStateFlow("ALL")
+    val walkieTargetLabel: StateFlow<String> = _walkieTargetLabel.asStateFlow()
+
     private val _previewTarget = MutableStateFlow<PreviewTarget?>(null)
     val previewTarget: StateFlow<PreviewTarget?> = _previewTarget.asStateFlow()
 
@@ -405,6 +434,9 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 historyRepo.markMeshMessageRead(targetMsgId)
             }
         },
+        onCallSignalReceived = { _, signalJson ->
+            videoCallManager.handleIncomingSignal(signalJson, com.example.core.call.CallTransport.LAN_MESH)
+        },
     )
 
     private val server = FluxDropServer(
@@ -495,12 +527,15 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             }
 
             geohashRelayManager.updateRelayBaseUrl(initial.geohashRelayUrl)
+            videoCallManager.updateRelayBaseUrl(initial.geohashRelayUrl)
             launch(Dispatchers.IO) {
                 delay(1_200L)
                 historyRepo.meshChannels.first()
                     .filter { com.example.core.geo.Geohash.isGeohashChannel(it.name) }
                     .forEach { ch ->
-                        geohashRelayManager.subscribe(com.example.core.geo.Geohash.displayHash(ch.name))
+                        val hash = com.example.core.geo.Geohash.displayHash(ch.name)
+                        geohashRelayManager.subscribe(hash)
+                        videoCallManager.listenOnlineRoom(hash)
                     }
             }
 
@@ -618,6 +653,8 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         wifiDirectManager.release()
         vaultManager.clearTempShareCache()
         bleBeacon.stop()
+        walkieLiveEngine.release()
+        videoCallManager.release()
         geohashRelayManager.disconnectAll()
         meshChatEngine.stop()
         discoveryEngine.stop()
@@ -835,13 +872,77 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             if (!relayUrl.isNullOrBlank()) {
                 val cleanRelay = geohashRelayManager.updateRelayBaseUrl(relayUrl)
+                videoCallManager.updateRelayBaseUrl(cleanRelay)
                 settingsRepo.updateGeohashRelayUrl(cleanRelay)
             }
             historyRepo.createMeshChannel(chName)
             geohashRelayManager.subscribe(hash)
+            videoCallManager.listenOnlineRoom(hash)
             showBanner("Joined online geohash #$hash")
         }
         return chName
+    }
+
+    fun startCall(
+        peerAlias: String,
+        peerFingerprint: String,
+        channelName: String,
+        isVideo: Boolean,
+    ) {
+        val isGeo = com.example.core.geo.Geohash.isGeohashChannel(channelName)
+        if (isGeo) {
+            val hash = com.example.core.geo.Geohash.displayHash(channelName)
+            videoCallManager.startOutgoingCall(
+                peerAlias = "#$hash",
+                peerFingerprint = "",
+                transport = com.example.core.call.CallTransport.ONLINE_RELAY,
+                onlineRoom = hash,
+                isVideo = isVideo,
+            )
+        } else {
+            val lanPeers = discoveryEngine.peers.value.values
+            val targetPeer = if (peerFingerprint.isNotBlank()) {
+                lanPeers.firstOrNull { it.fingerprint == peerFingerprint }
+            } else {
+                lanPeers.firstOrNull()
+            }
+            if (targetPeer == null) {
+                showBanner("Select a nearby peer or join a Geohash channel to call")
+                return
+            }
+            videoCallManager.startOutgoingCall(
+                peerAlias = peerAlias.ifBlank { targetPeer.alias },
+                peerFingerprint = targetPeer.fingerprint,
+                transport = com.example.core.call.CallTransport.LAN_MESH,
+                isVideo = isVideo,
+            )
+        }
+    }
+
+    fun acceptIncomingCall(withVideo: Boolean) = videoCallManager.acceptIncomingCall(withVideo)
+    fun declineIncomingCall() = videoCallManager.declineIncomingCall()
+    fun hangUpCall() = videoCallManager.hangUp()
+    fun toggleCallMute() = videoCallManager.toggleMute()
+    fun toggleCallCamera() = videoCallManager.toggleCamera()
+    fun switchCallCamera() = videoCallManager.switchCamera()
+    fun toggleCallSpeaker() = videoCallManager.toggleSpeaker()
+
+    fun openWalkieScreen(channelName: String = "", targetFingerprint: String = "", targetLabel: String = "ALL") {
+        _walkieTargetChannel.value = channelName
+        _walkieTargetFp.value = targetFingerprint
+        _walkieTargetLabel.value = targetLabel.ifBlank {
+            when {
+                channelName.isNotBlank() -> "#${com.example.core.geo.Geohash.displayHash(channelName)}"
+                else -> "ALL"
+            }
+        }
+        walkieLiveEngine.updateChannelFilter(channelName)
+        _showWalkieScreen.value = true
+    }
+
+    fun closeWalkieScreen() {
+        _showWalkieScreen.value = false
+        walkieLiveEngine.stopListening()
     }
 
     fun reconnectGeohashChannel(channelName: String) {

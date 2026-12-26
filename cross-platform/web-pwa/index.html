@@ -708,6 +708,137 @@
     .geo-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
     .geo-note { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.35; }
 
+    /* 1-to-1 WebRTC Video & Voice Calls */
+    .call-bar {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .call-bar-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .call-bar-row input { flex: 1; min-width: 140px; }
+    .incoming-call-banner {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top, 14px));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(420px, calc(100vw - 24px));
+      background: var(--surface-high);
+      border: 1.5px solid var(--accent);
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .incoming-call-banner[hidden] { display: none; }
+    .call-overlay {
+      position: fixed;
+      inset: 0;
+      background: #12100C;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .call-overlay[hidden] { display: none; }
+    .call-stage { position: relative; flex: 1; min-height: 0; background: #12100C; }
+    .call-remote-video { width: 100%; height: 100%; object-fit: cover; background: #12100C; }
+    .call-local-video {
+      position: absolute;
+      top: max(16px, env(safe-area-inset-top, 16px));
+      right: 16px;
+      width: 112px;
+      height: 152px;
+      border-radius: 16px;
+      object-fit: cover;
+      border: 2px solid var(--accent);
+      background: #1C1914;
+      box-shadow: var(--shadow);
+      z-index: 2;
+    }
+    .call-local-video[hidden] { display: none; }
+    .call-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #EDE7DC;
+      pointer-events: none;
+    }
+    .call-placeholder[hidden] { display: none; }
+    .call-avatar {
+      width: 84px;
+      height: 84px;
+      border-radius: 999px;
+      background: #2D271E;
+      border: 2px solid #E5C384;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #E5C384;
+    }
+    .call-header {
+      position: absolute;
+      top: max(16px, env(safe-area-inset-top, 16px));
+      left: 16px;
+      right: 140px;
+      z-index: 3;
+      background: rgba(24, 21, 17, 0.72);
+      border: 1px solid rgba(229, 195, 132, 0.25);
+      border-radius: 16px;
+      padding: 8px 12px;
+      color: #EDE7DC;
+      backdrop-filter: blur(8px);
+    }
+    .call-header strong { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .call-header small { display: block; font-size: 12px; color: #E5C384; }
+    .call-controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+      background: #181511;
+      border-top: 1px solid rgba(229, 195, 132, 0.16);
+    }
+    .call-ctl-btn {
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid #4A3F2B;
+      background: #2D271E;
+      color: #EDE7DC;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .call-ctl-btn[aria-pressed="true"] {
+      background: #E5C384;
+      color: #3A2D11;
+      border-color: #E5C384;
+    }
+    .call-end-btn {
+      min-height: 48px;
+      padding: 0 22px;
+      border-radius: 999px;
+      border: 0;
+      background: #D93025;
+      color: #FFFFFF;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
     .footer { text-align: center; font-size: 11.5px; color: var(--muted); opacity: 0.85; padding-top: 6px; }
   </style>
 </head>
@@ -977,6 +1108,20 @@
               <button type="button" class="primary-btn small" id="geoSendBtn">Send</button>
             </div>
             <div id="geoStatus" class="status" role="status" aria-live="polite"></div>
+
+            <div class="call-bar">
+              <div class="label-row" style="margin-bottom:0;">
+                <strong style="font-size:13.5px;">1-to-1 Video &amp; Voice Call (WebRTC)</strong>
+                <span style="font-size:11.5px;color:var(--muted);">P2P encrypted</span>
+              </div>
+              <div class="call-bar-row">
+                <input id="callRoomInput" type="text" maxlength="24" placeholder="Call room or active geohash" aria-label="Call room code">
+                <button type="button" class="secondary-btn small" id="callListenBtn">Listen</button>
+                <button type="button" class="secondary-btn small" id="callStartAudioBtn">Voice Call</button>
+                <button type="button" class="primary-btn small" id="callStartVideoBtn">Video Call</button>
+              </div>
+              <div id="callStatusLine" class="status" style="margin-top:0;" role="status" aria-live="polite"></div>
+            </div>
           </div>
         </section>
 
@@ -1172,6 +1317,40 @@
       </div>
       <p class="geo-note">Exact GPS coordinates never leave your browser. Public geohash channels are unencrypted and relayed over HTTPS.</p>
       <button type="button" class="primary-btn" id="geoJoinConfirmBtn">Join Channel</button>
+    </div>
+  </div>
+
+  <!-- INCOMING CALL BANNER -->
+  <div id="incomingCallBanner" class="incoming-call-banner" hidden role="alertdialog" aria-labelledby="incomingCallText">
+    <strong id="incomingCallText" style="font-size:14.5px;">Incoming video call…</strong>
+    <div class="btn-row" style="margin-top:0;">
+      <button type="button" class="primary-btn small" id="incomingAcceptVideoBtn">Accept Video</button>
+      <button type="button" class="secondary-btn small" id="incomingAcceptAudioBtn">Audio Only</button>
+      <button type="button" class="secondary-btn small" id="incomingDeclineBtn" style="color:var(--danger);">Decline</button>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN WEBRTC VIDEO CALL OVERLAY -->
+  <div id="callOverlay" class="call-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="callPeerName">
+    <div class="call-stage">
+      <video id="callRemoteVideo" class="call-remote-video" autoplay playsinline></video>
+      <div id="callRemotePlaceholder" class="call-placeholder">
+        <div class="call-avatar" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+        </div>
+        <span style="font-size:13px;opacity:0.85;">Waiting for remote video…</span>
+      </div>
+      <div class="call-header">
+        <strong id="callPeerName">Peer</strong>
+        <small><span id="callStateLabel">Connecting…</span> · <span id="callTimer">00:00</span></small>
+      </div>
+      <video id="callLocalVideo" class="call-local-video" autoplay muted playsinline></video>
+    </div>
+    <div class="call-controls">
+      <button type="button" class="call-ctl-btn" id="callMuteBtn" aria-pressed="false">Mute</button>
+      <button type="button" class="call-ctl-btn" id="callCamBtn" aria-pressed="false">Cam Off</button>
+      <button type="button" class="call-ctl-btn" id="callFlipBtn">Flip</button>
+      <button type="button" class="call-end-btn" id="callHangupBtn">End Call</button>
     </div>
   </div>
 
@@ -1939,5 +2118,6 @@
   </script>
   <script src="./webrtc-drop.js" defer></script>
   <script src="./geohash-chat.js" defer></script>
+  <script src="./video-call.js" defer></script>
 </body>
 </html>

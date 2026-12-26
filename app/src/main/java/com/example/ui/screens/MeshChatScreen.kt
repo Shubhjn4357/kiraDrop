@@ -77,8 +77,10 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
@@ -101,6 +103,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -224,6 +228,27 @@ fun MeshChatScreen(
     var safetyTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var soundTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var pendingMicAction by remember { mutableStateOf("voice") }
+    var pendingCallIsVideo by remember { mutableStateOf<Boolean?>(null) }
+    val callPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val wantVideo = pendingCallIsVideo ?: true
+        pendingCallIsVideo = null
+        if (micGranted) {
+            val peer = peers.firstOrNull { it.fingerprint == currentTargetFp }
+            val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            viewModel.startCall(
+                peerAlias = peer?.alias.orEmpty(),
+                peerFingerprint = currentTargetFp,
+                channelName = currentChannel,
+                isVideo = wantVideo && camGranted,
+            )
+        } else {
+            viewModel.showBanner("Microphone permission is needed to place a call")
+        }
+    }
     var actionTargetMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
     var editTargetMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
     var infoTargetMsg by remember { mutableStateOf<MeshMessageEntity?>(null) }
@@ -434,6 +459,53 @@ fun MeshChatScreen(
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic) {
+                                viewModel.startCall(
+                                    peerAlias = selectedPeer?.alias.orEmpty(),
+                                    peerFingerprint = targetFingerprint,
+                                    channelName = activeChannel,
+                                    isVideo = false,
+                                )
+                            } else {
+                                pendingCallIsVideo = false
+                                callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                            }
+                        },
+                        modifier = Modifier.testTag("mesh_voice_call_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Call,
+                            contentDescription = "Start voice call",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic && hasCam) {
+                                viewModel.startCall(
+                                    peerAlias = selectedPeer?.alias.orEmpty(),
+                                    peerFingerprint = targetFingerprint,
+                                    channelName = activeChannel,
+                                    isVideo = true,
+                                )
+                            } else {
+                                pendingCallIsVideo = true
+                                callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+                            }
+                        },
+                        modifier = Modifier.testTag("mesh_video_call_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = "Start video call",
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                     IconButton(
@@ -1066,7 +1138,13 @@ fun MeshChatScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable { walkieMode = false }
+                                    .clickable {
+                                        viewModel.openWalkieScreen(
+                                            channelName = activeChannel,
+                                            targetFingerprint = targetFingerprint,
+                                            targetLabel = selectedPeer?.alias ?: activeChannel.ifBlank { "ALL" },
+                                        )
+                                    }
                                     .testTag("mesh_walkie_mode_chip"),
                             ) {
                                 Row(
@@ -1141,108 +1219,8 @@ fun MeshChatScreen(
                 }
             }
 
-            // Walkie-Talkie Hold-to-Talk (PTT) bar
-            AnimatedVisibility(visible = walkieMode) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (pttPressed || isRecordingVoice) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                        .testTag("mesh_walkie_ptt_bar"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.primary,
-                                )
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            val granted = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.RECORD_AUDIO,
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (!granted) {
-                                                pendingMicAction = "ptt_perm_only"
-                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                                return@detectTapGestures
-                                            }
-                                            if (isRecordingVoice) return@detectTapGestures
-                                            pttPressed = true
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            viewModel.startVoiceNoteRecording()
-                                            val released = tryAwaitRelease()
-                                            pttPressed = false
-                                            if (released) {
-                                                viewModel.stopAndSendVoiceNote(
-                                                    currentTargetFp,
-                                                    currentEphemeralTimer,
-                                                    currentChannel,
-                                                )
-                                            } else {
-                                                viewModel.cancelVoiceNoteRecording()
-                                            }
-                                        },
-                                    )
-                                }
-                                .testTag("mesh_ptt_hold_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (pttPressed || isRecordingVoice) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
-                                    contentDescription = "Hold to talk push-to-talk button",
-                                    tint = if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = if (pttPressed || isRecordingVoice) "Transmitting… Release to send" else "Hold to Talk (PTT)",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (pttPressed || isRecordingVoice) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "Auto-play",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Switch(
-                                checked = walkieAutoPlay,
-                                onCheckedChange = { viewModel.updateWalkieAutoPlay(it) },
-                                modifier = Modifier.testTag("mesh_walkie_autoplay_switch"),
-                            )
-                        }
-                    }
-                }
-            }
+            // Walkie-Talkie quick launcher removed in favor of dedicated full-screen live radio experience
+
 
             // Composer bar (adapts cleanly when keyboard is open without blank gap)
             Row(
@@ -1262,7 +1240,7 @@ fun MeshChatScreen(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-                OutlinedTextField(
+                TextField(
                     value = draft,
                     onValueChange = { draft = it },
                     placeholder = {
@@ -1276,15 +1254,20 @@ fun MeshChatScreen(
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         )
                     },
                     singleLine = true,
                     shape = CircleShape,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        errorIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.weight(1f).testTag("mesh_chat_input"),
                 )
@@ -1623,14 +1606,24 @@ fun MeshChatScreen(
                     )
                     MeshToolTile(
                         icon = Icons.Rounded.ContentPaste,
-                        label = stringResource(R.string.mesh_tool_send_clip),
+                        label = "Paste Clip",
                         highlighted = sharedClipboardEnabled,
                         modifier = Modifier.weight(1f).testTag("mesh_sync_clipboard_chip"),
                         onClick = {
                             showToolsSheet = false
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            viewModel.broadcastSharedClipboard(clipText)
+                            val clip = if (cb != null && cb.hasPrimaryClip()) cb.primaryClip else null
+                            val clipText = if (clip != null && clip.itemCount > 0) {
+                                clip.getItemAt(0).coerceToText(context)?.toString()?.trim().orEmpty()
+                            } else {
+                                ""
+                            }
+                            if (clipText.isNotEmpty()) {
+                                draft = if (draft.isBlank()) clipText else "${draft.trimEnd()} $clipText"
+                                viewModel.showBanner("Pasted into message box")
+                            } else {
+                                viewModel.showBanner("Clipboard is empty")
+                            }
                         },
                     )
                 }
@@ -1675,12 +1668,16 @@ fun MeshChatScreen(
                     )
                     MeshToolTile(
                         icon = Icons.Rounded.RecordVoiceOver,
-                        label = if (walkieMode) "Walkie ON" else stringResource(R.string.mesh_tool_walkie),
-                        highlighted = walkieMode,
-                        modifier = Modifier.weight(1f),
+                        label = "Live Walkie",
+                        highlighted = false,
+                        modifier = Modifier.weight(1f).testTag("mesh_open_walkie_button"),
                         onClick = {
-                            walkieMode = !walkieMode
                             showToolsSheet = false
+                            viewModel.openWalkieScreen(
+                                channelName = activeChannel,
+                                targetFingerprint = targetFingerprint,
+                                targetLabel = selectedPeer?.alias ?: activeChannel.ifBlank { "ALL" },
+                            )
                         },
                     )
                 }
@@ -1838,12 +1835,13 @@ fun MeshChatScreen(
                                             }
                                             IconButton(
                                                 onClick = {
-                                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cb?.setPrimaryClip(ClipData.newPlainText("kiraDrop snippet", snippet.text))
-                                                    viewModel.showBanner("Copied snippet")
+                                                    val clean = snippet.text.trim()
+                                                    draft = if (draft.isBlank()) clean else "${draft.trimEnd()} $clean"
+                                                    showClipboardSheet = false
+                                                    viewModel.showBanner("Pasted into message box")
                                                 },
                                             ) {
-                                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Copy snippet", modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste snippet into message box", modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(
                                                 onClick = {

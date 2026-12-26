@@ -46,6 +46,7 @@ class MeshChatEngine(
     private val onMessageReacted: (targetMsgId: String, emoji: String) -> Unit = { _, _ -> },
     private val onTypingReceived: (senderFingerprint: String, senderAlias: String, isTyping: Boolean) -> Unit = { _, _, _ -> },
     private val onReadAckReceived: (targetMsgId: String) -> Unit = {},
+    private val onCallSignalReceived: (senderIp: String, signalJson: String) -> Unit = { _, _ -> },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var multicastSocket: MulticastSocket? = null
@@ -255,6 +256,16 @@ class MeshChatEngine(
         )
     }
 
+    fun sendCallSignal(targetFingerprint: String, signalJson: String) {
+        sendControlPacket(
+            kind = "CALL",
+            targetMsgId = "",
+            targetFingerprint = targetFingerprint,
+            extraText = signalJson,
+            ttl = 1,
+        )
+    }
+
     private fun sendControlPacket(
         kind: String,
         targetMsgId: String,
@@ -332,6 +343,10 @@ class MeshChatEngine(
                 }
                 "TYPING" -> onTypingReceived(originFp, senderAlias, obj.optBoolean("flag", false))
                 "READ_ACK" -> if (targetMsgId.isNotBlank()) onReadAckReceived(targetMsgId)
+                "CALL" -> {
+                    val sigJson = obj.optString("text", "")
+                    if (sigJson.startsWith("{")) onCallSignalReceived(senderIp, sigJson)
+                }
                 else -> {
                 val encObj = obj.optJSONObject("enc")
                 val senderPubKey = obj.optString("senderPubKey", "")

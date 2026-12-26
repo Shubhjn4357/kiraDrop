@@ -34,6 +34,7 @@ object FluxProtocol {
 
     // Offline LAN mesh chat multicast port (separate from LocalSend v2 discovery port)
     const val MESH_CHAT_PORT = 53318
+    const val WALKIE_LIVE_PORT = 53319
     const val MESH_MAX_TTL = 3
 
     // mDNS / DNS-SD service types

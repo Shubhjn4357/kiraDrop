@@ -372,6 +372,14 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     val updateState by fluxViewModel.updateState.collectAsStateWithLifecycle()
     val showUpdatePopup by fluxViewModel.showUpdatePopup.collectAsStateWithLifecycle()
     val geohashRelayStates by fluxViewModel.geohashRelayStates.collectAsStateWithLifecycle()
+    val callState by fluxViewModel.callState.collectAsStateWithLifecycle()
+    val localVideoTrack by fluxViewModel.localVideoTrack.collectAsStateWithLifecycle()
+    val remoteVideoTrack by fluxViewModel.remoteVideoTrack.collectAsStateWithLifecycle()
+    val walkieLiveState by fluxViewModel.walkieLiveState.collectAsStateWithLifecycle()
+    val showWalkieScreen by fluxViewModel.showWalkieScreen.collectAsStateWithLifecycle()
+    val walkieTargetChannel by fluxViewModel.walkieTargetChannel.collectAsStateWithLifecycle()
+    val walkieTargetFp by fluxViewModel.walkieTargetFp.collectAsStateWithLifecycle()
+    val walkieTargetLabel by fluxViewModel.walkieTargetLabel.collectAsStateWithLifecycle()
     val previewTarget by fluxViewModel.previewTarget.collectAsStateWithLifecycle()
     val pinPrompt by fluxViewModel.pinPrompt.collectAsStateWithLifecycle()
     val failedTransfers by fluxViewModel.failedTransfers.collectAsStateWithLifecycle()
@@ -853,6 +861,70 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
             onOpenReleasePage = { url -> fluxViewModel.openUpdateUrl(url) },
             onSkipVersion = { ver -> fluxViewModel.skipUpdateVersion(ver) },
             onRetry = { fluxViewModel.checkForAppUpdates(manual = true) },
+        )
+    }
+
+    val callContext = androidx.compose.ui.platform.LocalContext.current
+    var pendingAcceptVideo by remember { mutableStateOf<Boolean?>(null) }
+    val acceptCallPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val wantVideo = pendingAcceptVideo ?: false
+        pendingAcceptVideo = null
+        val micOk = results[android.Manifest.permission.RECORD_AUDIO] == true ||
+            androidx.core.content.ContextCompat.checkSelfPermission(callContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (micOk) {
+            val camOk = androidx.core.content.ContextCompat.checkSelfPermission(callContext, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            fluxViewModel.acceptIncomingCall(withVideo = wantVideo && camOk)
+        } else {
+            fluxViewModel.showBanner("Microphone permission required to answer call")
+        }
+    }
+
+    com.example.ui.components.VideoCallOverlay(
+        state = callState,
+        eglBaseProvider = { fluxViewModel.videoCallManager.getOrCreateEglBase() },
+        localTrack = localVideoTrack,
+        remoteTrack = remoteVideoTrack,
+        onAcceptVideo = {
+            val micOk = androidx.core.content.ContextCompat.checkSelfPermission(callContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val camOk = androidx.core.content.ContextCompat.checkSelfPermission(callContext, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (micOk && camOk) {
+                fluxViewModel.acceptIncomingCall(withVideo = true)
+            } else {
+                pendingAcceptVideo = true
+                acceptCallPermLauncher.launch(arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA))
+            }
+        },
+        onAcceptAudio = {
+            val micOk = androidx.core.content.ContextCompat.checkSelfPermission(callContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (micOk) {
+                fluxViewModel.acceptIncomingCall(withVideo = false)
+            } else {
+                pendingAcceptVideo = false
+                acceptCallPermLauncher.launch(arrayOf(android.Manifest.permission.RECORD_AUDIO))
+            }
+        },
+        onDecline = { fluxViewModel.declineIncomingCall() },
+        onHangUp = { fluxViewModel.hangUpCall() },
+        onToggleMute = { fluxViewModel.toggleCallMute() },
+        onToggleCamera = { fluxViewModel.toggleCallCamera() },
+        onSwitchCamera = { fluxViewModel.switchCallCamera() },
+        onToggleSpeaker = { fluxViewModel.toggleCallSpeaker() },
+    )
+
+    if (showWalkieScreen) {
+        com.example.ui.screens.WalkieTalkieScreen(
+            state = walkieLiveState,
+            channelLabel = walkieTargetLabel,
+            peerCount = peers.size,
+            onStartListening = { fluxViewModel.walkieLiveEngine.startListening(walkieTargetChannel) },
+            onStopListening = { fluxViewModel.walkieLiveEngine.stopListening() },
+            onStartTalking = { fluxViewModel.walkieLiveEngine.startTalking(walkieTargetChannel, walkieTargetFp) },
+            onStopTalking = { fluxViewModel.walkieLiveEngine.stopTalking() },
+            onToggleSpeaker = { fluxViewModel.walkieLiveEngine.toggleSpeaker() },
+            onToggleMute = { fluxViewModel.walkieLiveEngine.toggleMute() },
+            onBack = { fluxViewModel.closeWalkieScreen() },
         )
     }
 }

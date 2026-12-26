@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,9 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -193,24 +199,29 @@ private fun QrCameraPreviewContent(
         label = "scan_line",
     )
 
+    var providerRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
     DisposableEffect(Unit) {
         onDispose {
             runCatching { cameraRef?.cameraControl?.enableTorch(false) }
+            runCatching { providerRef?.unbindAll() }
             analysisExecutor.shutdown()
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 val previewView = PreviewView(ctx).apply {
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
                 }
                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                 providerFuture.addListener({
                     runCatching {
                         val provider = providerFuture.get()
+                        providerRef = provider
                         val preview = Preview.Builder().build().also {
                             it.surfaceProvider = previewView.surfaceProvider
                         }
@@ -250,30 +261,34 @@ private fun QrCameraPreviewContent(
             },
         )
 
-        // Viewfinder reticle + animated scan beam
+        // Viewfinder scrim with ClipOp.Difference (never punches holes through the camera/dialog!)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val boxSize = minOf(size.width, size.height) * 0.68f
             val left = (size.width - boxSize) / 2f
             val top = (size.height - boxSize) / 2f
+            val radius = 24.dp.toPx()
 
-            drawRect(color = Color.Black.copy(alpha = 0.48f))
-            drawRoundRect(
-                color = Color.Transparent,
-                topLeft = Offset(left, top),
-                size = ComposeSize(boxSize, boxSize),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-                blendMode = androidx.compose.ui.graphics.BlendMode.Clear,
-            )
+            val cutoutPath = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        rect = Rect(left, top, left + boxSize, top + boxSize),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                )
+            }
+            clipPath(cutoutPath, clipOp = ClipOp.Difference) {
+                drawRect(color = Color.Black.copy(alpha = 0.54f))
+            }
             drawRoundRect(
                 color = primaryColor,
                 topLeft = Offset(left, top),
                 size = ComposeSize(boxSize, boxSize),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                cornerRadius = CornerRadius(radius, radius),
                 style = Stroke(width = 3.dp.toPx()),
             )
             val beamY = top + 16.dp.toPx() + scanLineY * (boxSize - 32.dp.toPx())
             drawLine(
-                color = primaryColor.copy(alpha = 0.9f),
+                color = primaryColor.copy(alpha = 0.92f),
                 start = Offset(left + 16.dp.toPx(), beamY),
                 end = Offset(left + boxSize - 16.dp.toPx(), beamY),
                 strokeWidth = 2.5.dp.toPx(),
@@ -285,7 +300,8 @@ private fun QrCameraPreviewContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -333,7 +349,8 @@ private fun QrCameraPreviewContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 36.dp),
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(

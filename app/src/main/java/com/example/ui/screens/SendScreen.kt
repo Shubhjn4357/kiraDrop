@@ -95,6 +95,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -439,6 +441,9 @@ fun SendScreen(
                     }
                 }
                 items(queuedItems, key = { it.id }) { item ->
+                    var thumbBounds by remember(item.id) {
+                        mutableStateOf<com.example.ui.viewmodel.PreviewSourceBounds?>(null)
+                    }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -446,7 +451,7 @@ fun SendScreen(
                             .fillMaxWidth()
                             .animateItem()
                             .kiraPressScale(0.98f, enabled = settings.animationsEnabled)
-                            .clickable { viewModel.openPreview(item) },
+                            .clickable { viewModel.openPreview(item, thumbBounds) },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -456,6 +461,15 @@ fun SendScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        thumbBounds = com.example.ui.viewmodel.PreviewSourceBounds(
+                                            left = pos.x,
+                                            top = pos.y,
+                                            width = coords.size.width.toFloat(),
+                                            height = coords.size.height.toFloat(),
+                                        )
+                                    }
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center,

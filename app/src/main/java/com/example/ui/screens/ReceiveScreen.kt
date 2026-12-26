@@ -80,8 +80,10 @@ import com.example.core.model.TransferStatus
 import com.example.core.model.formatBytes
 import com.example.core.model.formatSpeed
 import com.example.core.security.TlsIdentityManager
+import com.example.ui.components.AmbientDriftGlow
 import com.example.ui.components.AnimatedTickerText
 import com.example.ui.components.FluxDropEmblem
+import com.example.ui.components.LiquidTransferOrb
 import com.example.ui.components.PulseHaloDot
 import com.example.ui.components.SpeedSparkline
 import com.example.ui.components.TransferCompleteCelebration
@@ -133,6 +135,10 @@ fun ReceiveScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        AmbientDriftGlow(
+            active = pendingRequests.isNotEmpty() || activeTransfers.any { it.status == TransferStatus.IN_PROGRESS },
+            enabled = settings.animationsEnabled,
+        )
         // Minimal top-right action bar matching reference screenshot
         Row(
             modifier = Modifier
@@ -388,7 +394,12 @@ fun ReceiveScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
+                                    LiquidTransferOrb(
+                                        progress = t.progress,
+                                        size = 48.dp,
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(t.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

@@ -91,6 +91,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+data class PreviewSourceBounds(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+)
+
 data class PreviewTarget(
     val title: String,
     val mimeType: String,
@@ -98,6 +105,7 @@ data class PreviewTarget(
     val uriString: String? = null,
     val textContent: String? = null,
     val sha256: String? = null,
+    val sourceBounds: PreviewSourceBounds? = null,
 )
 
 data class PinPromptState(
@@ -2631,24 +2639,24 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         server.respondToRequest(sessionId, accepted)
     }
 
-    fun openPreview(item: QueuedItem) {
+    fun openPreview(item: QueuedItem, sourceBounds: PreviewSourceBounds? = null) {
         feedback.play(FeedbackCue.TAP)
         viewModelScope.launch {
             val text = if (item.kind == QueuedItemKind.TEXT) item.textPayload
             else if (item.mimeType.startsWith("text/") && item.uriString != null) {
                 withContext(Dispatchers.IO) { FileUtils.readTextPreview(getApplication(), item.uriString) }
             } else null
-            _previewTarget.value = PreviewTarget(item.name, item.mimeType, item.sizeBytes, item.uriString, text, item.sha256)
+            _previewTarget.value = PreviewTarget(item.name, item.mimeType, item.sizeBytes, item.uriString, text, item.sha256, sourceBounds)
         }
     }
 
-    fun openHistoryPreview(record: TransferRecordEntity) {
+    fun openHistoryPreview(record: TransferRecordEntity, sourceBounds: PreviewSourceBounds? = null) {
         feedback.play(FeedbackCue.TAP)
         viewModelScope.launch {
             val text = record.textPreview ?: if (record.mimeType.startsWith("text/") && record.localUri != null) {
                 withContext(Dispatchers.IO) { FileUtils.readTextPreview(getApplication(), record.localUri) }
             } else null
-            _previewTarget.value = PreviewTarget(record.fileName, record.mimeType, record.sizeBytes, record.localUri, text, record.sha256)
+            _previewTarget.value = PreviewTarget(record.fileName, record.mimeType, record.sizeBytes, record.localUri, text, record.sha256, sourceBounds)
         }
     }
 

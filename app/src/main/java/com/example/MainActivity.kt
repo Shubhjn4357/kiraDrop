@@ -67,12 +67,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -486,6 +491,29 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
             val useRail = maxWidth >= 600.dp
             val useDualPane = maxWidth >= 840.dp
             val showFloatingDock = !useRail && showBottomChrome && !imeVisible
+            var dockVisible by remember { mutableStateOf(true) }
+            var scrollAccum by remember { mutableFloatStateOf(0f) }
+
+            LaunchedEffect(currentRoute, showFloatingDock) {
+                dockVisible = true
+                scrollAccum = 0f
+            }
+
+            val dockScrollConnection = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        val dy = available.y
+                        if (dy < -2f) {
+                            scrollAccum = (scrollAccum + dy).coerceAtLeast(-96f)
+                            if (scrollAccum <= -38f) dockVisible = false
+                        } else if (dy > 2f) {
+                            scrollAccum = (scrollAccum + dy).coerceAtMost(96f)
+                            if (scrollAccum >= 22f) dockVisible = true
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
@@ -529,7 +557,12 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                         }
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .nestedScroll(dockScrollConnection),
+                    ) {
                         val tabOrder = remember {
                             FluxDestination.all.mapIndexed { i, d -> d.route to i }.toMap()
                         }
@@ -857,7 +890,11 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                             else -> 0
                         }
                     },
-                    onSelect = { route -> navigateTab(route) },
+                    onSelect = { route ->
+                        dockVisible = true
+                        navigateTab(route)
+                    },
+                    visible = dockVisible,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

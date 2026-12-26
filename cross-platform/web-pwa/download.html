@@ -3,187 +3,58 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#1C1914">
-  <meta name="description" content="Download kiraDrop directly for Android, Android TV, Windows, macOS, Linux, or launch the offline-first Web PWA. Live GitHub Actions build tracker.">
+  <meta name="theme-color" content="#181511">
+  <meta name="description" content="Download kiraDrop directly for Android, Android TV, Windows, macOS, and Linux. Live GitHub Actions build tracker.">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <title>kiraDrop — Download for All Devices</title>
+  <link rel="stylesheet" href="./theme.css">
+  <title>kiraDrop — Download Apps</title>
   <style>
-    :root {
-      --bg: #1C1914;
-      --surface: #231F18;
-      --surface-high: #2D271E;
-      --surface-lowest: #16130F;
-      --control: #4A3F2B;
-      --outline-variant: #3A3224;
-      --text: #EDE7DC;
-      --muted: #ABA294;
-      --accent: #E5C384;
-      --on-accent: #3A2D11;
-      --accent-container: #4A3F2B;
-      --on-accent-container: #F6E2BA;
-      --ok: #81C995;
-      --warn: #F2B866;
-      --danger: #F28B82;
-      --radius-lg: 22px;
-      --radius-md: 16px;
-      --radius-sm: 12px;
-      --shadow: 0 18px 40px rgba(0, 0, 0, 0.34);
-    }
-
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-    html { scroll-behavior: smooth; }
-
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background:
-        radial-gradient(circle at 88% 8%, rgba(229, 195, 132, 0.11), transparent 36%),
-        radial-gradient(circle at 12% 82%, rgba(229, 195, 132, 0.08), transparent 40%),
-        var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-
-    .container {
-      width: 100%;
-      max-width: 1080px;
-      margin: 0 auto;
-      padding: 0 20px;
-    }
-
-    /* Top Nav */
-    .nav {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(14px);
-      background: rgba(28, 25, 20, 0.84);
-      border-bottom: 1px solid rgba(58, 50, 36, 0.6);
-    }
-    .nav-inner {
-      height: 68px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      text-decoration: none;
-      color: var(--text);
-      font-weight: 700;
-      font-size: 18px;
-    }
-    .brand img {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .nav-link {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 600;
-      padding: 8px 12px;
-      border-radius: 999px;
-      transition: background 0.16s ease, color 0.16s ease;
-    }
-    .nav-link:hover {
-      background: var(--surface-high);
-      color: var(--text);
-    }
-    .pill-btn {
-      border: 0;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      min-height: 44px;
-      padding: 0 20px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 14px;
-      text-decoration: none;
-      transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-    }
-    .pill-btn:active { transform: scale(0.98); }
-    .pill-btn.primary {
-      background: var(--accent);
-      color: var(--on-accent);
-      box-shadow: 0 8px 22px rgba(229, 195, 132, 0.22);
-    }
-    .pill-btn.primary:hover { background: #efd198; transform: translateY(-1px); }
-    .pill-btn.tonal {
-      background: var(--surface-high);
-      color: var(--text);
-    }
-    .pill-btn.tonal:hover { background: var(--control); transform: translateY(-1px); }
-    .pill-btn.disabled, .pill-btn:disabled {
-      opacity: 0.48;
-      cursor: not-allowed;
-      transform: none;
-      box-shadow: none;
-    }
-
-    /* Hero */
-    .hero {
-      padding: 58px 0 42px;
+    .dl-hero {
+      padding: 64px 0 42px;
       text-align: center;
-      animation: fadeUp 0.5s ease both;
     }
-    .eyebrow {
+    .dl-eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 14px;
+      padding: 7px 14px;
       border-radius: 999px;
-      background: var(--surface-high);
+      background: var(--accent-soft);
       color: var(--accent);
       font-size: 12.5px;
       font-weight: 700;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
       margin-bottom: 18px;
     }
-    .hero h1 {
+    .dl-hero h1 {
       margin: 0 auto 14px;
-      max-width: 760px;
-      font-size: clamp(32px, 5vw, 54px);
+      max-width: 720px;
+      font-size: clamp(32px, 5vw, 52px);
       line-height: 1.08;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
     }
-    .hero h1 span { color: var(--accent); }
-    .hero p {
+    .dl-hero h1 span { color: var(--accent); }
+    .dl-hero p {
       margin: 0 auto 28px;
-      max-width: 600px;
+      max-width: 580px;
       color: var(--muted);
       font-size: 16.5px;
     }
-    .hero-actions {
+    .dl-hero-actions {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
       gap: 12px;
     }
     .hero-hint {
-      margin-top: 12px;
+      margin-top: 14px;
       font-size: 13px;
       color: var(--muted);
     }
 
-    /* Feature strip */
     .section {
-      padding: 36px 0;
+      padding: 44px 0;
     }
     .section-head {
       display: flex;
@@ -191,77 +62,55 @@
       align-items: flex-end;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 20px;
+      margin-bottom: 24px;
     }
     .section-head h2 {
       margin: 0;
-      font-size: 24px;
-      letter-spacing: -0.01em;
+      font-size: 28px;
+      letter-spacing: -0.02em;
     }
     .section-head p {
       margin: 4px 0 0;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 14.5px;
     }
 
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-    }
-    .feature-card {
-      background: var(--surface);
-      border-radius: var(--radius-md);
-      padding: 18px;
-    }
-    .feature-card h3 {
-      margin: 0 0 6px;
-      font-size: 15.5px;
-      color: var(--accent);
-    }
-    .feature-card p {
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--muted);
-    }
-
-    /* Device Download Grid */
     .device-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 16px;
+      gap: 18px;
     }
     .device-card {
       position: relative;
       background: var(--surface);
-      border-radius: var(--radius-lg);
-      padding: 22px;
+      border-radius: var(--radius-xl);
+      padding: 24px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      box-shadow: var(--shadow);
-      transition: transform 0.18s ease, background 0.18s ease;
+      gap: 14px;
+      transition: transform 0.28s var(--ease-spring), background 0.24s ease, box-shadow 0.28s ease;
     }
     .device-card:hover {
-      transform: translateY(-3px);
-      background: #28231b;
+      transform: translateY(-5px);
+      background: var(--surface-elev);
+      box-shadow: var(--shadow-soft);
     }
     .device-card.recommended {
-      background: linear-gradient(160deg, rgba(229, 195, 132, 0.14), var(--surface));
-      outline: 2px solid rgba(229, 195, 132, 0.55);
+      background: linear-gradient(155deg, rgba(229, 195, 132, 0.16), var(--surface));
+      box-shadow: 0 0 0 1.5px rgba(229, 195, 132, 0.48), var(--shadow-card);
     }
     .rec-badge {
       display: none;
       position: absolute;
-      top: 14px;
-      right: 14px;
+      top: 16px;
+      right: 16px;
       padding: 4px 10px;
       border-radius: 999px;
       background: var(--accent);
       color: var(--on-accent);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 800;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
     }
     .device-card.recommended .rec-badge { display: inline-block; }
@@ -269,28 +118,22 @@
     .device-top {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
     }
     .device-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 14px;
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
       background: var(--surface-high);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: var(--accent);
-      font-size: 20px;
+      font-size: 22px;
       flex-shrink: 0;
     }
-    .device-title {
-      font-size: 18px;
-      font-weight: 700;
-    }
-    .device-sub {
-      font-size: 12.5px;
-      color: var(--muted);
-    }
+    .device-title { font-size: 19px; font-weight: 700; }
+    .device-sub { font-size: 13px; color: var(--muted); }
+
     .meta-row {
       display: flex;
       flex-wrap: wrap;
@@ -298,7 +141,7 @@
       font-size: 12px;
     }
     .meta-chip {
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
       background: var(--surface-high);
       color: var(--text);
@@ -316,21 +159,22 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    .card-actions .pill-btn.primary { flex: 1; }
+    .card-actions .btn-pill.primary { flex: 1; }
 
     /* Live GitHub Actions Trackers */
     .tracker-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
     }
     .tracker-card {
       background: var(--surface);
-      border-radius: var(--radius-lg);
-      padding: 20px;
+      border-radius: var(--radius-xl);
+      padding: 24px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
+      transition: background 0.22s ease;
     }
     .tracker-head {
       display: flex;
@@ -343,10 +187,7 @@
       align-items: center;
       gap: 10px;
     }
-    .tracker-title {
-      font-size: 16.5px;
-      font-weight: 700;
-    }
+    .tracker-title { font-size: 17px; font-weight: 700; }
     .tracker-sub {
       font-size: 12px;
       color: var(--muted);
@@ -370,7 +211,7 @@
       letter-spacing: 0.04em;
     }
     .status-chip.ok { background: rgba(129, 201, 149, 0.16); color: var(--ok); }
-    .status-chip.running { background: rgba(229, 195, 132, 0.18); color: var(--accent); }
+    .status-chip.running { background: var(--accent-soft); color: var(--accent); }
     .status-chip.warn { background: rgba(242, 184, 102, 0.18); color: var(--warn); }
     .tracker-meta {
       display: flex;
@@ -382,315 +223,303 @@
     .tracker-commit {
       font-size: 13px;
       color: var(--text);
-      background: var(--surface-lowest);
-      padding: 9px 12px;
-      border-radius: 10px;
+      background: var(--bg-deep);
+      padding: 10px 14px;
+      border-radius: 12px;
     }
-    .artifact-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .artifact-list { display: flex; flex-direction: column; gap: 8px; }
     .artifact-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: var(--surface-high);
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: var(--surface-elev);
       font-size: 12.5px;
     }
-    .artifact-name-wrap {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .artifact-name {
-      font-weight: 600;
-      color: var(--text);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    .artifact-name-wrap { display: flex; flex-direction: column; min-width: 0; }
+    .artifact-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .artifact-size { font-size: 11px; color: var(--muted); }
-    .artifact-pill {
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      background: rgba(129, 201, 149, 0.16);
-      color: var(--ok);
-    }
+    .artifact-pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(129, 201, 149, 0.16); color: var(--ok); }
     .artifact-pill.expired { background: rgba(242, 139, 130, 0.16); color: var(--danger); }
     .tracker-empty { font-size: 13px; color: var(--muted); margin: 4px 0; }
 
-    footer {
-      margin-top: 32px;
-      padding: 28px 0 42px;
-      border-top: 1px solid rgba(58, 50, 36, 0.6);
-      color: var(--muted);
-      font-size: 13px;
-      text-align: center;
+    /* Soft skeleton shimmer placeholders while syncing GitHub Actions */
+    .skel-bar {
+      display: inline-block;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--surface-elev) 25%, rgba(229, 195, 132, 0.16) 50%, var(--surface-elev) 75%);
+      background-size: 200% 100%;
+      animation: skelShimmer 1.35s ease-in-out infinite;
+    }
+    .skel-row { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+    .device-card.is-loading .meta-chip,
+    .device-card.is-loading .file-line {
+      color: transparent !important;
+      user-select: none;
+      background: linear-gradient(90deg, var(--surface-elev) 25%, rgba(229, 195, 132, 0.15) 50%, var(--surface-elev) 75%);
+      background-size: 200% 100%;
+      animation: skelShimmer 1.35s ease-in-out infinite;
+      border-radius: 999px;
+      min-width: 68px;
+    }
+    .device-card.is-loading .file-line {
+      display: inline-block;
+      width: 68%;
+      height: 14px;
     }
 
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(14px); }
-      to { opacity: 1; transform: translateY(0); }
+    @keyframes skelShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
     }
+
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.45; transform: scale(0.92); }
     }
-
-    @media (max-width: 640px) {
-      .nav-link.hide-sm { display: none; }
-      .hero { padding-top: 38px; }
-    }
   </style>
 </head>
 <body>
-  <nav class="nav">
-    <div class="container nav-inner">
-      <a href="./download.html" class="brand">
-        <img src="./icon.svg" alt="kiraDrop logo">
-        <span>kiraDrop</span>
-      </a>
-      <div class="nav-links">
-        <a href="#features" class="nav-link hide-sm">Features</a>
-        <a href="#devices" class="nav-link">Devices</a>
-        <a href="./transfer" class="nav-link hide-sm">Transfer</a>
-        <a href="./chat" class="pill-btn tonal" style="min-height:38px;padding:0 14px;">Open Chat</a>
-      </div>
-    </div>
-  </nav>
-
-  <main class="container">
-    <section class="hero">
-      <div class="eyebrow">Direct Releases · No Cloud · Zero Tracking</div>
-      <h1>Fast offline sharing, <span>mesh chat &amp; live radio</span> on every device.</h1>
-      <p>
-        Send files over local Wi-Fi, chat in E2E encrypted rooms or online geohash channels, talk live on Walkie-Talkie, and make peer-to-peer video calls — download the latest verified build directly below.
-      </p>
-      <div class="hero-actions">
-        <button type="button" id="heroPrimaryDownload" class="pill-btn primary">Checking latest build…</button>
-        <a href="./chat" class="pill-btn tonal">Open Web Chat</a>
-        <a href="./transfer" class="pill-btn tonal">Transfer Files</a>
-      </div>
-      <div id="heroDetectedHint" class="hero-hint">Auto-detecting your device and fetching latest builds…</div>
-    </section>
-
-    <section id="features" class="section">
-      <div class="feature-grid">
-        <div class="feature-card">
-          <h3>Instant File Drops</h3>
-          <p>Zero-account LAN Wi-Fi, QR code pairing, and browser WebRTC P2P transfers at full speed.</p>
-        </div>
-        <div class="feature-card">
-          <h3>E2E Mesh &amp; Geohash Chat</h3>
-          <p>Discord-style channels, encrypted direct messages, polls, threads, and optional online area rooms.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Live Walkie-Talkie</h3>
-          <p>Push-to-talk real-time voice streaming over your local network with instant playback.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Encrypted Video Calls</h3>
-          <p>Direct 1-to-1 WebRTC voice and video calls right inside chat on Android and Web.</p>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="page-layer">
+    <!-- Integrated Borderless Header -->
+    <header class="site-header" id="siteHeader">
+      <div class="container header-inner">
+        <a href="./" class="brand-mark">
+          <img src="./icon.svg" alt="kiraDrop logo">
+          <span>kiraDrop</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="./" class="nav-item">Home</a>
+          <a href="#devices" class="nav-item active">Download</a>
+          <a href="#builds" class="nav-item">Build Status</a>
+          <a href="./app.html?tab=mesh" class="nav-item">Chat</a>
+        </nav>
+        <div class="header-actions">
+          <button type="button" class="icon-toggle" id="themeToggle" aria-label="Toggle theme">◐</button>
+          <a href="./app.html?tab=mesh" class="btn-pill tonal compact">Open Dashboard</a>
         </div>
       </div>
-    </section>
+    </header>
 
-    <section id="devices" class="section">
-      <div class="section-head">
-        <div>
-          <h2>Download by Device</h2>
-          <p>Always pulls the latest direct download file from published releases — no need to browse GitHub.</p>
+    <main class="container">
+      <section class="dl-hero reveal in">
+        <div class="dl-eyebrow">Direct Releases · @Shubhjn4357</div>
+        <h1>Download kiraDrop for <span>every native device.</span></h1>
+        <p>Always pulls the latest verified APK and desktop bundles directly — no need to dig through GitHub releases.</p>
+        <div class="dl-hero-actions">
+          <button type="button" id="heroPrimaryDownload" class="btn-pill primary">Checking latest build…</button>
+          <a href="./app.html?tab=mesh" class="btn-pill tonal">Open Chat Dashboard</a>
+        </div>
+        <div id="heroDetectedHint" class="hero-hint">Auto-detecting your device and syncing latest releases…</div>
+      </section>
+
+      <section id="devices" class="section">
+        <div class="section-head reveal">
+          <div>
+            <h2>Download by Device</h2>
+            <p>Native builds for Android, Android TV, Windows, macOS, and Linux.</p>
+          </div>
+        </div>
+
+        <div class="device-grid">
+          <article id="cardAndroid" class="device-card reveal">
+            <span class="rec-badge">Recommended</span>
+            <div class="device-top">
+              <div class="device-icon">📱</div>
+              <div>
+                <div class="device-title">Android</div>
+                <div class="device-sub">Phones &amp; Tablets · arm64-v8a</div>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span class="meta-chip" data-role="version">Loading…</span>
+              <span class="meta-chip" data-role="size">—</span>
+              <span class="meta-chip" data-role="time">—</span>
+            </div>
+            <div class="file-line" data-role="file">arm64-v8a Release APK</div>
+            <div class="card-actions">
+              <button type="button" class="btn-pill primary" data-role="download">Direct Download APK</button>
+              <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
+            </div>
+          </article>
+
+          <article id="cardAndroidTv" class="device-card reveal reveal-delay-1">
+            <span class="rec-badge">Recommended</span>
+            <div class="device-top">
+              <div class="device-icon">📺</div>
+              <div>
+                <div class="device-title">Android TV</div>
+                <div class="device-sub">Smart TVs &amp; Google TV · D-Pad Ready</div>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span class="meta-chip" data-role="version">Loading…</span>
+              <span class="meta-chip" data-role="size">—</span>
+              <span class="meta-chip" data-role="time">—</span>
+            </div>
+            <div class="file-line" data-role="file">Android TV APK (arm64-v8a)</div>
+            <div class="card-actions">
+              <button type="button" class="btn-pill primary" data-role="download">Direct Download TV APK</button>
+              <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
+            </div>
+          </article>
+
+          <article id="cardWindows" class="device-card reveal reveal-delay-2">
+            <span class="rec-badge">Recommended</span>
+            <div class="device-top">
+              <div class="device-icon">🪟</div>
+              <div>
+                <div class="device-title">Windows</div>
+                <div class="device-sub">Windows 10 / 11 · x64 Desktop Bundle</div>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span class="meta-chip" data-role="version">Loading…</span>
+              <span class="meta-chip" data-role="size">—</span>
+              <span class="meta-chip" data-role="time">—</span>
+            </div>
+            <div class="file-line" data-role="file">Windows x64 ZIP / JAR</div>
+            <div class="card-actions">
+              <button type="button" class="btn-pill primary" data-role="download">Direct Download Windows</button>
+              <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
+            </div>
+          </article>
+
+          <article id="cardMacos" class="device-card reveal reveal-delay-3">
+            <span class="rec-badge">Recommended</span>
+            <div class="device-top">
+              <div class="device-icon">🍎</div>
+              <div>
+                <div class="device-title">macOS</div>
+                <div class="device-sub">Apple Silicon (arm64) · App Bundle</div>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span class="meta-chip" data-role="version">Loading…</span>
+              <span class="meta-chip" data-role="size">—</span>
+              <span class="meta-chip" data-role="time">—</span>
+            </div>
+            <div class="file-line" data-role="file">macOS arm64 TAR.GZ / JAR</div>
+            <div class="card-actions">
+              <button type="button" class="btn-pill primary" data-role="download">Direct Download macOS</button>
+              <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
+            </div>
+          </article>
+
+          <article id="cardLinux" class="device-card reveal reveal-delay-4">
+            <span class="rec-badge">Recommended</span>
+            <div class="device-top">
+              <div class="device-icon">🐧</div>
+              <div>
+                <div class="device-title">Linux</div>
+                <div class="device-sub">x64 · Portable App Archive</div>
+              </div>
+            </div>
+            <div class="meta-row">
+              <span class="meta-chip" data-role="version">Loading…</span>
+              <span class="meta-chip" data-role="size">—</span>
+              <span class="meta-chip" data-role="time">—</span>
+            </div>
+            <div class="file-line" data-role="file">Linux x64 TAR.GZ / JAR</div>
+            <div class="card-actions">
+              <button type="button" class="btn-pill primary" data-role="download">Direct Download Linux</button>
+              <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="builds" class="section">
+        <div class="section-head reveal">
+          <div>
+            <h2>Live GitHub Actions Build Tracker</h2>
+            <p id="liveSyncStatus">Connecting to GitHub Actions…</p>
+          </div>
+          <button type="button" id="refreshBuildsBtn" class="btn-pill tonal compact">Refresh Status</button>
+        </div>
+
+        <div class="tracker-grid reveal">
+          <div id="trackerAndroid" class="tracker-card">
+            <div class="tracker-title">Android Build Action</div>
+            <div class="skel-row" aria-label="Loading Android build status">
+              <span class="skel-bar" style="width:52%"></span>
+              <span class="skel-bar" style="width:86%;height:34px;border-radius:12px"></span>
+              <span class="skel-bar" style="width:74%;height:34px;border-radius:12px"></span>
+            </div>
+          </div>
+          <div id="trackerOther" class="tracker-card">
+            <div class="tracker-title">Desktop Platforms Build Action</div>
+            <div class="skel-row" aria-label="Loading Desktop build status">
+              <span class="skel-bar" style="width:48%"></span>
+              <span class="skel-bar" style="width:90%;height:34px;border-radius:12px"></span>
+              <span class="skel-bar" style="width:68%;height:34px;border-radius:12px"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Integrated Seamless Footer -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="./" class="brand-mark">
+              <img src="./icon.svg" alt="kiraDrop logo">
+              <span>kiraDrop</span>
+            </a>
+            <p>Offline-first local Wi-Fi file sharing, encrypted mesh messaging, live Walkie-Talkie, and peer-to-peer calls.</p>
+          </div>
+          <div class="footer-col">
+            <h4>Workspace</h4>
+            <a href="./">Home</a>
+            <a href="./app.html?tab=mesh">Chat &amp; Dashboard</a>
+            <a href="./app.html?tab=receive">Send &amp; Receive</a>
+            <a href="./download.html">Downloads</a>
+          </div>
+          <div class="footer-col">
+            <h4>Project</h4>
+            <a href="https://github.com/Shubhjn4357/kiradrop" target="_blank" rel="noopener noreferrer">@Shubhjn4357 · GitHub</a>
+            <a href="#builds">Live Build Tracker</a>
+            <a href="https://github.com/Shubhjn4357/kiradrop/releases" target="_blank" rel="noopener noreferrer">Release Notes</a>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>© kiraDrop · Built by <a href="https://github.com/Shubhjn4357" target="_blank" rel="noopener noreferrer">@Shubhjn4357</a></span>
+          <span>No Cloud · No Ads · Zero Tracking</span>
         </div>
       </div>
+    </footer>
+  </div>
 
-      <div class="device-grid">
-        <!-- Android Phone & Tablet -->
-        <article id="cardAndroid" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">📱</div>
-            <div>
-              <div class="device-title">Android</div>
-              <div class="device-sub">Phones &amp; Tablets · arm64-v8a</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">arm64-v8a Release APK</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Direct Download APK</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-
-        <!-- Android TV -->
-        <article id="cardAndroidTv" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">📺</div>
-            <div>
-              <div class="device-title">Android TV</div>
-              <div class="device-sub">Smart TVs &amp; Google TV · D-Pad Ready</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">Android TV APK (arm64-v8a)</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Direct Download TV APK</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-
-        <!-- Windows -->
-        <article id="cardWindows" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">🪟</div>
-            <div>
-              <div class="device-title">Windows</div>
-              <div class="device-sub">Windows 10 / 11 · x64 Desktop Bundle</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">Windows x64 ZIP / JAR</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Direct Download Windows</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-
-        <!-- macOS -->
-        <article id="cardMacos" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">🍎</div>
-            <div>
-              <div class="device-title">macOS</div>
-              <div class="device-sub">Apple Silicon (arm64) · App Bundle</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">macOS arm64 TAR.GZ / JAR</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Direct Download macOS</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-
-        <!-- Linux -->
-        <article id="cardLinux" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">🐧</div>
-            <div>
-              <div class="device-title">Linux</div>
-              <div class="device-sub">x64 · Portable App Image Archive</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">Linux x64 TAR.GZ / JAR</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Direct Download Linux</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-
-        <!-- Web PWA -->
-        <article id="cardWebPwa" class="device-card">
-          <span class="rec-badge">Recommended</span>
-          <div class="device-top">
-            <div class="device-icon">🌐</div>
-            <div>
-              <div class="device-title">Web PWA</div>
-              <div class="device-sub">Any Browser · iOS, ChromeOS &amp; Desktop</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip">Always Live</span>
-            <span class="meta-chip">Zero Install</span>
-          </div>
-          <div class="file-line">Runs offline right inside your browser</div>
-          <div class="card-actions">
-            <a href="./" class="pill-btn primary">Launch Web App</a>
-          </div>
-        </article>
-
-        <!-- Self-host Web PWA Bundle -->
-        <article id="cardWebBundle" class="device-card">
-          <div class="device-top">
-            <div class="device-icon">📦</div>
-            <div>
-              <div class="device-title">Web Bundle (Offline)</div>
-              <div class="device-sub">Self-hostable static PWA archive</div>
-            </div>
-          </div>
-          <div class="meta-row">
-            <span class="meta-chip" data-role="version">Loading…</span>
-            <span class="meta-chip" data-role="size">—</span>
-            <span class="meta-chip" data-role="time">—</span>
-          </div>
-          <div class="file-line" data-role="file">kiradrop-web-pwa.tar.gz</div>
-          <div class="card-actions">
-            <button type="button" class="pill-btn primary" data-role="download">Download Offline Web ZIP</button>
-            <button type="button" class="pill-btn tonal" data-role="sha" hidden>SHA-256</button>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section id="builds" class="section">
-      <div class="section-head">
-        <div>
-          <h2>Live GitHub Actions Build Tracker</h2>
-          <p id="liveSyncStatus">Connecting to GitHub Actions…</p>
-        </div>
-        <button type="button" id="refreshBuildsBtn" class="pill-btn tonal">Refresh Status</button>
-      </div>
-
-      <div class="tracker-grid">
-        <div id="trackerAndroid" class="tracker-card">
-          <div class="tracker-title">Android Build Action</div>
-          <div class="tracker-empty">Loading latest build…</div>
-        </div>
-        <div id="trackerOther" class="tracker-card">
-          <div class="tracker-title">Other Platforms Build Action</div>
-          <div class="tracker-empty">Loading latest build…</div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <div class="container">
-      kiraDrop · Open, offline-first local sharing &amp; mesh chat · Direct downloads powered by GitHub Releases &amp; Actions.
-    </div>
-  </footer>
-
+  <script>
+    (function () {
+      const THEME_KEY = "kiradrop_web_theme";
+      const themeBtn = document.getElementById("themeToggle");
+      function setTheme(t) {
+        const clean = t === "light" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", clean);
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", clean === "light" ? "#FCF8F0" : "#181511");
+        if (themeBtn) themeBtn.textContent = clean === "light" ? "☾" : "◐";
+        try { localStorage.setItem(THEME_KEY, clean); } catch (_) {}
+      }
+      setTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (_) { return null; } })() || "dark");
+      themeBtn?.addEventListener("click", () => {
+        setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+      });
+      const header = document.getElementById("siteHeader");
+      window.addEventListener("scroll", () => { header?.classList.toggle("scrolled", window.scrollY > 18); }, { passive: true });
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+      }, { threshold: 0.12 });
+      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+    })();
+  </script>
   <script src="./downloads.js"></script>
 </body>
 </html>

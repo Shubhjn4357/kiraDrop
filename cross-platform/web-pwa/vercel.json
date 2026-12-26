@@ -3,10 +3,10 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/chat", "destination": "/index.html" },
-    { "source": "/chat/", "destination": "/index.html" },
-    { "source": "/transfer", "destination": "/index.html" },
-    { "source": "/transfer/", "destination": "/index.html" },
+    { "source": "/chat", "destination": "/app.html" },
+    { "source": "/chat/", "destination": "/app.html" },
+    { "source": "/transfer", "destination": "/app.html" },
+    { "source": "/transfer/", "destination": "/app.html" },
     { "source": "/download", "destination": "/download.html" },
     { "source": "/download/", "destination": "/download.html" }
   ],

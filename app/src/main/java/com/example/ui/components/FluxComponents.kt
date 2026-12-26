@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,9 +72,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -466,13 +470,75 @@ fun FilePreviewDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val progress = remember(target.title, target.uriString) { androidx.compose.animation.core.Animatable(0f) }
+    var dialogBounds by remember(target.title, target.uriString) {
+        mutableStateOf<com.example.ui.viewmodel.PreviewSourceBounds?>(null)
+    }
+    var dismissing by remember(target.title, target.uriString) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(target.title, target.uriString) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.80f,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+
+    val handleDismiss: () -> Unit = {
+        if (!dismissing) {
+            dismissing = true
+            scope.launch {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 190),
+                )
+                onDismiss()
+            }
+        }
+    }
+
+    val t = progress.value.coerceIn(0f, 1.08f)
+    val src = target.sourceBounds
+    val dst = dialogBounds
+    val startScale = if (src != null && dst != null && dst.width > 1f) {
+        (src.width / dst.width).coerceIn(0.18f, 0.72f)
+    } else 0.84f
+    val startOffsetX = if (src != null && dst != null) {
+        (src.left + src.width / 2f) - (dst.left + dst.width / 2f)
+    } else 0f
+    val startOffsetY = if (src != null && dst != null) {
+        (src.top + src.height / 2f) - (dst.top + dst.height / 2f)
+    } else 32f
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .onGloballyPositioned { coords ->
+                    if (dialogBounds == null && coords.size.width > 0) {
+                        val pos = coords.positionInRoot()
+                        dialogBounds = com.example.ui.viewmodel.PreviewSourceBounds(
+                            left = pos.x,
+                            top = pos.y,
+                            width = coords.size.width.toFloat(),
+                            height = coords.size.height.toFloat(),
+                        )
+                    }
+                }
+                .graphicsLayer {
+                    val s = startScale + (1f - startScale) * t
+                    scaleX = s
+                    scaleY = s
+                    translationX = startOffsetX * (1f - t)
+                    translationY = startOffsetY * (1f - t)
+                    alpha = (progress.value * 1.45f).coerceIn(0f, 1f)
+                }
                 .clip(RoundedCornerShape(24.dp)),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
@@ -490,7 +556,7 @@ fun FilePreviewDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("preview_close_button")) {
+                    IconButton(onClick = handleDismiss, modifier = Modifier.testTag("preview_close_button")) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
                     }
                 }

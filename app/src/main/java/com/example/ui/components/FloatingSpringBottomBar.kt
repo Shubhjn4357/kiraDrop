@@ -57,12 +57,30 @@ fun FloatingSpringBottomBar(
     badgeCountFor: (FluxDestination) -> Int,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
 ) {
     val selectedIndex = destinations.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val dockOffsetY by animateDpAsState(
+        targetValue = if (visible) 0.dp else 96.dp,
+        animationSpec = spring(
+            dampingRatio = 0.80f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "floating_dock_offset_y",
+    )
+    val dockAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(180),
+        label = "floating_dock_alpha",
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationY = dockOffsetY.toPx()
+                alpha = dockAlpha
+            }
             .background(Color.Transparent)
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp),

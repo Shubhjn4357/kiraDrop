@@ -423,3 +423,136 @@ suspend fun Animatable<Float, *>.playErrorShake() {
         animateTo(target, tween(durationMillis = 48, easing = LinearEasing))
     }
 }
+
+/**
+ * Circular liquid transfer meter with dual sloshing sine waves and glowing rim.
+ */
+@Composable
+fun LiquidTransferOrb(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    size: Dp = 54.dp,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val smoothProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "liquid_orb_progress",
+    )
+    val infinite = rememberInfiniteTransition(label = "liquid_orb_wave")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "liquid_phase",
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(trackColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val baseY = h * (1f - smoothProgress)
+            val amp = if (smoothProgress in 0.02f..0.98f) h * 0.065f else 0f
+
+            val backPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, h)
+                var x = 0f
+                while (x <= w + 4f) {
+                    val y = baseY + sin((x / w) * Math.PI * 2.0 + phase + 1.4).toFloat() * amp
+                    lineTo(x, y)
+                    x += 4f
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(path = backPath, color = accentColor.copy(alpha = 0.38f))
+
+            val frontPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, h)
+                var x = 0f
+                while (x <= w + 4f) {
+                    val y = baseY + sin((x / w) * Math.PI * 2.0 + phase).toFloat() * (amp * 0.85f)
+                    lineTo(x, y)
+                    x += 4f
+                }
+                lineTo(w, h)
+                close()
+            }
+            drawPath(path = frontPath, color = accentColor.copy(alpha = 0.78f))
+
+            drawCircle(
+                color = accentColor.copy(alpha = 0.45f),
+                radius = minOf(w, h) / 2f - 1.5f,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+            )
+        }
+        Text(
+            text = "${(smoothProgress * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (smoothProgress > 0.52f) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * Slow-drifting espresso/amber radial glow canvas that subtly responds to active state.
+ */
+@Composable
+fun AmbientDriftGlow(
+    active: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    if (!enabled) return
+    val infinite = rememberInfiniteTransition(label = "ambient_drift")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ambient_drift_t",
+    )
+    val intensity by animateFloatAsState(
+        targetValue = if (active) 0.16f else 0.065f,
+        animationSpec = tween(durationMillis = 600),
+        label = "ambient_intensity",
+    )
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val c1 = Offset(w * (0.22f + 0.56f * drift), h * (0.18f + 0.10f * drift))
+        val c2 = Offset(w * (0.82f - 0.52f * drift), h * (0.78f - 0.14f * drift))
+        val r = size.minDimension * if (active) 0.92f else 0.72f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = intensity), Color.Transparent),
+                center = c1,
+                radius = r,
+            ),
+            center = c1,
+            radius = r,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = intensity * 0.72f), Color.Transparent),
+                center = c2,
+                radius = r * 0.85f,
+            ),
+            center = c2,
+            radius = r * 0.85f,
+        )
+    }
+}

@@ -106,6 +106,7 @@ import com.example.core.model.ThemePreference
 import com.example.core.network.LocalNetworkAccess
 import com.example.ui.components.FluxDropEmblem
 import com.example.ui.components.ReferenceCapsuleSwitch
+import com.example.ui.components.kiraPressScale
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.OceanPrimaryDark
@@ -305,29 +306,43 @@ fun OnboardingScreen(
                 state = pagerState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) { index ->
-                when (index) {
-                    0 -> WelcomeOnboardingStep(animate = settings.animationsEnabled)
-                    1 -> ThemeStudioOnboardingStep(
-                        settings = settings,
-                        onSelectTheme = { pref ->
-                            viewModel.playCue(FeedbackCue.TAP)
-                            viewModel.updateTheme(pref)
+                val pageOffset = ((pagerState.currentPage - index) + pagerState.currentPageOffsetFraction)
+                val absOffset = kotlin.math.abs(pageOffset).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = pageOffset * 48f
+                            alpha = 1f - absOffset * 0.45f
+                            val scale = 1f - absOffset * 0.06f
+                            scaleX = scale
+                            scaleY = scale
                         },
-                        onSelectAccent = { pal ->
-                            viewModel.playCue(FeedbackCue.TAP)
-                            viewModel.updateAccent(pal)
-                        },
-                    )
-                    2 -> SilentConnectOnboardingStep(
-                        animate = settings.animationsEnabled,
-                        onLocalNetworkGranted = { viewModel.onLocalNetworkPermissionResult(it) },
-                    )
-                    else -> DeviceSetupOnboardingStep(
-                        settings = settings,
-                        aliasDraft = aliasDraft,
-                        onAliasChange = { aliasDraft = it },
-                        viewModel = viewModel,
-                    )
+                ) {
+                    when (index) {
+                        0 -> WelcomeOnboardingStep(animate = settings.animationsEnabled)
+                        1 -> ThemeStudioOnboardingStep(
+                            settings = settings,
+                            onSelectTheme = { pref ->
+                                viewModel.playCue(FeedbackCue.TAP)
+                                viewModel.updateTheme(pref)
+                            },
+                            onSelectAccent = { pal ->
+                                viewModel.playCue(FeedbackCue.TAP)
+                                viewModel.updateAccent(pal)
+                            },
+                        )
+                        2 -> SilentConnectOnboardingStep(
+                            animate = settings.animationsEnabled,
+                            onLocalNetworkGranted = { viewModel.onLocalNetworkPermissionResult(it) },
+                        )
+                        else -> DeviceSetupOnboardingStep(
+                            settings = settings,
+                            aliasDraft = aliasDraft,
+                            onAliasChange = { aliasDraft = it },
+                            viewModel = viewModel,
+                        )
+                    }
                 }
             }
 
@@ -393,7 +408,7 @@ fun OnboardingScreen(
                     },
                     shape = CircleShape,
                     contentPadding = PaddingValues(vertical = 15.dp),
-                    modifier = Modifier.weight(1f).testTag("onboarding_next_button"),
+                    modifier = Modifier.weight(1f).kiraPressScale(0.96f).testTag("onboarding_next_button"),
                 ) {
                     AnimatedContent(
                         targetState = isLast,

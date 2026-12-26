@@ -1,0 +1,2471 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1C1914">
+  <meta name="description" content="kiraDrop Web — responsive offline-first local Wi-Fi companion with auto QR, link sharing, and P2P drop.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./theme.css">
+  <title>kiraDrop — Chat &amp; Transfer Dashboard</title>
+  <style>
+    /* Exact Android kiraDrop Material 3 Espresso & Amber-Gold palette */
+    :root, [data-theme="dark"] {
+      --bg: #1C1914;
+      --surface: #231F18;
+      --surface-high: #2D271E;
+      --control-muted: #362E20;
+      --control: #4A3F2B;
+      --outline: #5C503C;
+      --outline-variant: #3A3224;
+      --text: #EDE7DC;
+      --muted: #ABA294;
+      --accent: #E5C384;
+      --on-accent: #3A2D11;
+      --accent-container: #4A3F2B;
+      --on-accent-container: #F6E2BA;
+      --ok: #81C995;
+      --danger: #F28B82;
+      --nav-bg: #181511;
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    [data-theme="light"] {
+      --bg: #FCF8F0;
+      --surface: #F4EFE4;
+      --surface-high: #EBE4D6;
+      --control-muted: #E7DEC9;
+      --control: #E2D7C3;
+      --outline: #C5B79E;
+      --outline-variant: #D9CDB8;
+      --text: #201C16;
+      --muted: #5C5346;
+      --accent: #7B5A18;
+      --on-accent: #FFFFFF;
+      --accent-container: #F3DFAF;
+      --on-accent-container: #281B00;
+      --ok: #1B7A46;
+      --danger: #B3261E;
+      --nav-bg: #F4EFE4;
+      --shadow: 0 8px 24px rgba(32, 28, 22, 0.08);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .panel:not([hidden]) {
+      animation: panelFadeSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes panelFadeSlide {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Adaptive shell: Bottom Bar (<840px) vs Left Navigation Rail (>=840px) */
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+      flex-direction: column;
+    }
+
+    .nav-rail {
+      display: none;
+    }
+
+    .main-area {
+      flex: 1;
+      min-width: 0;
+      padding: 16px 16px calc(88px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .content-wrap {
+      width: 100%;
+      max-width: 640px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--nav-bg);
+      border-top: 1px solid var(--outline-variant);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+      z-index: 30;
+    }
+
+    .nav-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 4px 2px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      min-height: 48px;
+    }
+
+    .nav-btn .nav-pill {
+      width: 56px;
+      height: 30px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+
+    .nav-btn svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+    .nav-btn[aria-selected="true"] {
+      color: var(--text);
+    }
+
+    .nav-btn[aria-selected="true"] .nav-pill {
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+    }
+
+    @media (min-width: 840px) {
+      .app-shell { flex-direction: row; }
+      .bottom-nav { display: none; }
+      .nav-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: 88px;
+        padding: 20px 8px;
+        background: var(--nav-bg);
+        border-right: 1px solid var(--outline-variant);
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        flex-shrink: 0;
+      }
+      .rail-logo {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        margin-bottom: 12px;
+        border: 1px solid var(--outline-variant);
+      }
+      .main-area {
+        padding: 28px 32px 48px;
+      }
+      .content-wrap {
+        max-width: 960px;
+      }
+      .two-col {
+        display: grid !important;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 16px;
+        align-items: start;
+      }
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 2px 2px 4px;
+    }
+
+    .brand-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .brand-left img { width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--outline-variant); }
+    @media (min-width: 840px) { .brand-left img { display: none; } }
+    .brand-left h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-left p { margin: 1px 0 0; font-size: 12.5px; color: var(--muted); }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--outline-variant);
+      padding: 6px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .status-pill.online { color: var(--ok); border-color: rgba(129, 201, 149, 0.35); }
+    .status-pill.online .dot { background: var(--ok); }
+    .status-pill.scanning .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .panel { display: flex; flex-direction: column; gap: 14px; }
+    .panel[hidden] { display: none !important; }
+    .two-col { display: flex; flex-direction: column; gap: 14px; }
+    .stack { display: flex; flex-direction: column; gap: 14px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0 0 12px;
+    }
+
+    .card-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin: -6px 0 12px;
+    }
+
+    .receive-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      padding: 24px 18px;
+    }
+
+    .hero-emblem {
+      width: 82px;
+      height: 82px;
+      border-radius: 26px;
+      background: var(--accent-container);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--outline);
+    }
+    .hero-emblem img { width: 52px; height: 52px; border-radius: 14px; }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      min-height: 32px;
+    }
+    .seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    label { font-size: 13px; font-weight: 600; color: var(--muted); }
+
+    .input-group { display: flex; gap: 8px; }
+    input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      border-radius: 14px;
+      color: var(--text);
+      padding: 12px 14px;
+      font-size: 14.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    .port-input { flex: 0 0 82px !important; text-align: center; }
+
+    .action-row { display: flex; gap: 8px; margin-top: 10px; }
+
+    .primary-btn {
+      flex: 1;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--on-accent);
+      font-weight: 700;
+      font-size: 14.5px;
+      padding: 13px 18px;
+      min-height: 48px;
+      cursor: pointer;
+    }
+    .primary-btn:hover { opacity: 0.92; }
+    .primary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .secondary-btn {
+      border: 1px solid var(--outline-variant);
+      background: var(--surface-high);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 10px 15px;
+      min-height: 42px;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .secondary-btn:hover { border-color: var(--accent); }
+    .secondary-btn.small { font-size: 12px; padding: 6px 12px; min-height: 34px; }
+
+    /* Android 2x3 quick action grid look */
+    .tile-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .tile-btn {
+      background: var(--surface-high);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      color: var(--text);
+      padding: 16px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 82px;
+    }
+    .tile-btn:hover { border-color: var(--accent); background: var(--control-muted); }
+    .tile-btn svg { width: 24px; height: 24px; stroke: var(--accent); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+    .qr-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+    .qr-box {
+      width: 192px;
+      height: 192px;
+      background: #FFFFFF;
+      border-radius: 18px;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+    }
+    .qr-box svg { width: 100%; height: 100%; display: block; }
+
+    .link-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      border-radius: 14px;
+      padding: 8px 10px;
+    }
+    .link-text {
+      flex: 1;
+      min-width: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--accent);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+    }
+
+    .auto-banner {
+      margin-top: 12px;
+      background: rgba(129, 201, 149, 0.14);
+      border: 1px solid rgba(129, 201, 149, 0.35);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--ok);
+    }
+    .auto-banner[hidden] { display: none; }
+
+    .status { margin-top: 10px; min-height: 17px; font-size: 12.5px; color: var(--muted); }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 0;
+      border-bottom: 1px solid var(--outline-variant);
+      font-size: 14px;
+    }
+    .setting-row:first-of-type { padding-top: 2px; }
+    .setting-row:last-of-type { border-bottom: 0; padding-bottom: 2px; }
+    .setting-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; cursor: pointer; background: var(--bg); border: 1px solid var(--outline); border-radius: 999px; transition: 0.18s; }
+    .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: var(--muted); border-radius: 50%; transition: 0.18s; }
+    .switch input:checked + .slider { background: var(--accent-container); border-color: var(--accent); }
+    .switch input:checked + .slider::before { transform: translateX(20px); background: var(--accent); }
+
+    .recent-list { display: flex; flex-direction: column; gap: 8px; }
+    .recent-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface-high);
+      border: 1px solid var(--outline-variant);
+      border-radius: 14px;
+      padding: 11px 13px;
+    }
+    .recent-meta { min-width: 0; flex: 1; cursor: pointer; }
+    .recent-addr {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .online-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
+    .recent-time { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .icon-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 36px; height: 36px; border-radius: 10px; font-size: 18px; }
+    .icon-btn:hover { background: var(--control-muted); color: var(--text); }
+
+    .empty-state { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.45; }
+
+    details { border-top: 1px solid var(--outline-variant); margin-top: 14px; padding-top: 12px; }
+    details summary { font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+    details[open] summary { margin-bottom: 10px; color: var(--accent); }
+    textarea { width: 100%; min-height: 60px; resize: vertical; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; color: var(--text); padding: 9px 11px; font-size: 11.5px; font-family: ui-monospace, Menlo, monospace; outline: none; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .btn-row .secondary-btn { flex: 1; }
+    progress { width: 100%; height: 8px; margin-top: 10px; accent-color: var(--accent); }
+
+    @keyframes sheetSlideUp {
+      from { transform: translateY(32px); opacity: 0.65; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 10, 8, 0.72);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+      z-index: 60;
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border-top: 1px solid var(--outline-variant);
+      border-radius: 28px 28px 0 0;
+      padding: 14px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 88vh;
+      overflow-y: auto;
+      animation: sheetSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .modal::before {
+      content: "";
+      display: block;
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--muted);
+      opacity: 0.42;
+      margin: 0 auto 4px;
+    }
+    .scanner-view { width: 100%; aspect-ratio: 1 / 1; background: #0d0b08; border-radius: 16px; overflow: hidden; position: relative; border: 1px solid var(--outline-variant); }
+    .scanner-view video { width: 100%; height: 100%; object-fit: cover; }
+    .scanner-frame { position: absolute; inset: 18%; border: 2px solid var(--accent); border-radius: 16px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
+
+    .update-notes { max-height: 150px; overflow: auto; background: var(--bg); border: 1px solid var(--outline-variant); border-radius: 12px; padding: 10px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; margin: 0; }
+
+    /* Custom Upload Composer (replaces native file input) */
+    .dropzone {
+      border: 1.5px dashed var(--outline);
+      border-radius: 16px;
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--bg);
+      color: var(--muted);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: var(--control-muted);
+      color: var(--text);
+    }
+    .dropzone strong { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+    .dropzone small { font-size: 12px; }
+    .tile-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 54px;
+      padding: 8px 4px;
+      border-radius: 14px;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface-high);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tile:hover { border-color: var(--accent); background: var(--control-muted); }
+    .tile svg { width: 18px; height: 18px; stroke: var(--accent); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .note-box {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .note-box[hidden] { display: none; }
+    .note-box textarea {
+      width: 100%;
+      min-height: 68px;
+      resize: vertical;
+      border-radius: 10px;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .q-wrap { margin-top: 12px; }
+    .q-wrap[hidden] { display: none; }
+    .q-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .q-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+    .q-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+    }
+    .q-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: var(--control-muted);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .q-meta { flex: 1; min-width: 0; }
+    .q-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-size { font-size: 11.5px; color: var(--muted); }
+    .q-del {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .q-del:hover { background: var(--control-muted); color: var(--danger); }
+
+    /* Online Geohash Channels */
+    .geo-card { margin-top: 16px; }
+    .geo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .geo-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 6px 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--outline-variant);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .geo-chip[data-active="true"] {
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+      border-color: var(--accent);
+    }
+    .geo-del {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      opacity: 0.7;
+      font-size: 15px;
+      line-height: 1;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .geo-del:hover { opacity: 1; background: rgba(128, 128, 128, 0.2); }
+    .online-dot, .wait-dot, .off-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .online-dot { background: var(--ok); }
+    .wait-dot { background: var(--accent); }
+    .off-dot { background: var(--muted); }
+    .geo-feed {
+      min-height: 150px;
+      max-height: 260px;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--bg);
+      border: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .geo-msg {
+      align-self: flex-start;
+      max-width: 82%;
+      padding: 8px 12px;
+      border-radius: 14px 14px 14px 4px;
+      background: var(--surface-high);
+      font-size: 13.5px;
+      word-break: break-word;
+    }
+    .geo-msg.out {
+      align-self: flex-end;
+      border-radius: 14px 14px 4px 14px;
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+    }
+    .geo-msg-meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+    .geo-composer { display: flex; gap: 8px; margin-top: 10px; }
+    .geo-composer input { flex: 1; min-width: 0; }
+    .geo-prec-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .geo-prec-btn {
+      padding: 8px 4px;
+      border-radius: 10px;
+      border: 1px solid var(--outline-variant);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .geo-prec-btn[aria-pressed="true"] {
+      background: var(--accent-container);
+      color: var(--on-accent-container);
+      border-color: var(--accent);
+    }
+    .geo-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .geo-note { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.35; }
+
+    /* 1-to-1 WebRTC Video & Voice Calls */
+    .call-bar {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--outline-variant);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .call-bar-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .call-bar-row input { flex: 1; min-width: 140px; }
+    .incoming-call-banner {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top, 14px));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(420px, calc(100vw - 24px));
+      background: var(--surface-high);
+      border: 1.5px solid var(--accent);
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .incoming-call-banner[hidden] { display: none; }
+    .call-overlay {
+      position: fixed;
+      inset: 0;
+      background: #12100C;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .call-overlay[hidden] { display: none; }
+    .call-stage { position: relative; flex: 1; min-height: 0; background: #12100C; }
+    .call-remote-video { width: 100%; height: 100%; object-fit: cover; background: #12100C; }
+    .call-local-video {
+      position: absolute;
+      top: max(16px, env(safe-area-inset-top, 16px));
+      right: 16px;
+      width: 112px;
+      height: 152px;
+      border-radius: 16px;
+      object-fit: cover;
+      border: 2px solid var(--accent);
+      background: #1C1914;
+      box-shadow: var(--shadow);
+      z-index: 2;
+    }
+    .call-local-video[hidden] { display: none; }
+    .call-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: #EDE7DC;
+      pointer-events: none;
+    }
+    .call-placeholder[hidden] { display: none; }
+    .call-avatar {
+      width: 84px;
+      height: 84px;
+      border-radius: 999px;
+      background: #2D271E;
+      border: 2px solid #E5C384;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #E5C384;
+    }
+    .call-header {
+      position: absolute;
+      top: max(16px, env(safe-area-inset-top, 16px));
+      left: 16px;
+      right: 140px;
+      z-index: 3;
+      background: rgba(24, 21, 17, 0.72);
+      border: 1px solid rgba(229, 195, 132, 0.25);
+      border-radius: 16px;
+      padding: 8px 12px;
+      color: #EDE7DC;
+      backdrop-filter: blur(8px);
+    }
+    .call-header strong { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .call-header small { display: block; font-size: 12px; color: #E5C384; }
+    .call-controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+      background: #181511;
+      border-top: 1px solid rgba(229, 195, 132, 0.16);
+    }
+    .call-ctl-btn {
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid #4A3F2B;
+      background: #2D271E;
+      color: #EDE7DC;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .call-ctl-btn[aria-pressed="true"] {
+      background: #E5C384;
+      color: #3A2D11;
+      border-color: #E5C384;
+    }
+    .call-end-btn {
+      min-height: 48px;
+      padding: 0 22px;
+      border-radius: 999px;
+      border: 0;
+      background: #D93025;
+      color: #FFFFFF;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .footer { text-align: center; font-size: 11.5px; color: var(--muted); opacity: 0.85; padding-top: 6px; }
+
+    /* Unified Mini Transfer Progress Strip (visible across Mesh / Settings during active transfers) */
+    .mini-transfer-bar {
+      position: fixed;
+      left: 50%;
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      width: min(520px, calc(100vw - 28px));
+      background: var(--glass-bg, rgba(30, 26, 21, 0.90));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 18px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 60;
+      cursor: pointer;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+    .mini-transfer-bar[hidden] { display: none; }
+    .mini-transfer-bar:hover { transform: translateX(-50%) translateY(-2px); }
+    .mini-tx-icon {
+      width: 34px; height: 34px; border-radius: 11px;
+      background: var(--accent-container); color: var(--on-accent-container);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .mini-tx-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .mini-tx-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 700; }
+    .mini-tx-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mini-tx-pct { color: var(--accent); flex-shrink: 0; }
+    .mini-tx-track { height: 5px; border-radius: 999px; background: var(--surface-elev); overflow: hidden; }
+    .mini-tx-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.18s linear; }
+    @media (min-width: 840px) {
+      .mini-transfer-bar { bottom: 20px; left: calc(50% + 44px); }
+    }
+
+    /* Command Palette (Ctrl/Cmd + K) */
+    .cmdk-trigger {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px; border: 0;
+      background: var(--surface-elev); color: var(--muted);
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    }
+    .cmdk-trigger:hover { color: var(--text); transform: translateY(-1px); }
+    .cmdk-kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; padding: 1px 6px; border-radius: 6px;
+      background: var(--bg); color: var(--accent);
+    }
+    .cmdk-backdrop {
+      position: fixed; inset: 0; z-index: 90;
+      background: rgba(12, 10, 8, 0.58);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex; align-items: flex-start; justify-content: center;
+      padding: min(14vh, 110px) 16px 24px;
+      animation: cmdkFade 0.16s ease-out;
+    }
+    .cmdk-backdrop[hidden] { display: none; }
+    .cmdk-panel {
+      width: min(520px, 100%);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+      overflow: hidden;
+      animation: cmdkPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cmdk-input-wrap {
+      display: flex; align-items: center; gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(229, 195, 132, 0.12);
+    }
+    .cmdk-input {
+      flex: 1; border: 0; background: transparent; color: var(--text);
+      font-size: 15px; font-weight: 500; outline: none; font-family: inherit;
+    }
+    .cmdk-list { max-height: 320px; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+    .cmdk-item {
+      width: 100%; border: 0; background: transparent; color: var(--text);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 14px; cursor: pointer; text-align: left;
+      font-size: 13.5px; font-weight: 600; font-family: inherit;
+      transition: background 0.12s ease;
+    }
+    .cmdk-item:hover, .cmdk-item.active { background: var(--accent-container); color: var(--on-accent-container); }
+    .cmdk-item small { font-size: 11px; opacity: 0.72; font-weight: 600; }
+    .cmdk-empty { padding: 20px; text-align: center; font-size: 13px; color: var(--muted); }
+    .cmdk-hint {
+      display: flex; justify-content: space-between; padding: 8px 14px;
+      font-size: 11px; color: var(--muted); background: var(--surface-elev);
+    }
+    @keyframes cmdkFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes cmdkPop { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop/Tablet Left Navigation Rail (matches Android NavigationRail) -->
+    <nav class="nav-rail" aria-label="Main navigation">
+      <img src="./icon.svg" alt="kiraDrop" class="rail-logo">
+      <button type="button" class="nav-btn" data-tab="receive" aria-selected="true">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span>
+        <span>Receive</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="send" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></span>
+        <span>Send</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="mesh" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg></span>
+        <span>Mesh</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <main class="main-area">
+      <div class="content-wrap">
+        <header class="topbar" style="border:0;background:transparent;padding-top:4px;">
+          <a href="./" class="brand-left" style="text-decoration:none;color:inherit;">
+            <img src="./icon.svg" alt="kiraDrop logo">
+            <div>
+              <h1>kiraDrop</h1>
+              <p>Chat, Send &amp; Receive Dashboard</p>
+            </div>
+          </a>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+            <button type="button" id="cmdkOpenBtn" class="cmdk-trigger" aria-label="Open command palette" title="Quick jump (Ctrl+K / Cmd+K)">
+              <span>Quick Jump</span>
+              <span class="cmdk-kbd">⌘K</span>
+            </button>
+            <a href="./" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--surface-elev);color:var(--text);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
+              Home
+            </a>
+            <a href="./download.html" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
+              Download
+            </a>
+            <div id="netBadge" class="status-pill" aria-live="polite">
+              <span class="dot"></span>
+              <span id="netBadgeText">Ready</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- TAB 1: RECEIVE (Auto-QR + Share Link + Live Connection) -->
+        <section id="panelReceive" class="panel">
+          <div class="two-col">
+            <div class="stack">
+              <div class="card receive-hero">
+                <div class="hero-emblem"><img src="./icon.svg" alt=""></div>
+                <div>
+                  <div style="font-size:20px;font-weight:700;">Ready to Connect</div>
+                  <div style="font-size:13px;color:var(--muted);margin-top:4px;">
+                    Scan a QR code from kiraDrop Android, share the auto-link below, or connect directly on the same Wi-Fi.
+                  </div>
+                </div>
+                <div class="action-row" style="width:100%;max-width:340px;">
+                  <button type="button" class="primary-btn" id="heroScanBtn">Scan QR</button>
+                  <button type="button" class="secondary-btn" id="heroCheckBtn">Check Wi-Fi</button>
+                </div>
+              </div>
+
+              <div class="card" aria-label="Saved devices">
+                <div class="card-title">
+                  <span>Saved Devices</span>
+                  <button type="button" class="secondary-btn small" id="clearHistoryBtn" hidden>Clear</button>
+                </div>
+                <div id="recentList" class="recent-list">
+                  <p class="empty-state">No devices saved yet. Open the Send tab to enter an IP or tap Scan QR above.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card qr-card" id="receiveQrCard">
+              <div class="label-row" style="width:100%;margin-bottom:0;">
+                <span style="font-size:14px;font-weight:700;">Instant QR &amp; Link</span>
+                <div class="segmented" role="group" aria-label="QR link mode">
+                  <button type="button" class="seg-btn" id="qrModeWeb" aria-pressed="true">Web Link</button>
+                  <button type="button" class="seg-btn" id="qrModeDirect" aria-pressed="false">Direct</button>
+                </div>
+              </div>
+              <div id="portalQrBox" class="qr-box"></div>
+              <div class="link-bar">
+                <span id="portalShareLink" class="link-text"></span>
+                <button type="button" class="secondary-btn small" id="copyPortalLinkBtn">Copy</button>
+                <button type="button" class="secondary-btn small" id="sharePortalLinkBtn" hidden>Share</button>
+              </div>
+              <p class="empty-state" id="qrHintText" style="text-align:center;">
+                Enter your phone's IP on the Send tab (or scan its QR) to auto-generate a direct connection link.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: SEND (Android-style 2x3 Grid + Manual/QR Connect) -->
+        <section id="panelSend" class="panel" hidden>
+          <div class="two-col">
+            <div class="stack">
+              <div class="card">
+                <div class="card-title"><span>Quick Actions</span></div>
+                <div class="tile-grid">
+                  <button type="button" class="tile-btn" id="tileScanQr">
+                    <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4"/><rect x="13" y="7" width="4" height="4"/><rect x="7" y="13" width="4" height="4"/><path d="M13 13h4v4h-4z"/></svg>
+                    <span>Scan QR</span>
+                  </button>
+                  <button type="button" class="tile-btn" id="tilePickFiles">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
+                    <span>P2P File</span>
+                  </button>
+                  <button type="button" class="tile-btn" id="tilePasteLink">
+                    <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+                    <span>Paste Link</span>
+                  </button>
+                  <button type="button" class="tile-btn" id="tileOpenMesh">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg>
+                    <span>QR Room</span>
+                  </button>
+                  <button type="button" class="tile-btn" id="tileWifiCheck">
+                    <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>
+                    <span>Check Wi-Fi</span>
+                  </button>
+                  <button type="button" class="tile-btn" id="tileShareLink">
+                    <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <span>Copy Link</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>Connect to Phone Portal</span></div>
+              <form id="connectForm" novalidate>
+                <div class="label-row">
+                  <label for="hostInput">IP, URL, or pairing link</label>
+                  <div class="segmented" role="group" aria-label="Protocol">
+                    <button type="button" class="seg-btn" id="protoHttp" aria-pressed="true">HTTP</button>
+                    <button type="button" class="seg-btn" id="protoHttps" aria-pressed="false">HTTPS</button>
+                  </div>
+                </div>
+                <div class="input-group">
+                  <input id="hostInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.42 or paste link">
+                  <input id="portInput" class="port-input" type="text" inputmode="numeric" autocomplete="off" value="53317" aria-label="Port">
+                </div>
+                <div class="action-row">
+                  <button type="submit" class="primary-btn" id="connectBtn">Open Device</button>
+                  <button type="button" class="secondary-btn" id="scanQrBtn">Scan QR</button>
+                </div>
+              </form>
+              <div id="autoBanner" class="auto-banner" hidden>
+                <span id="autoBannerText">Connecting…</span>
+                <button type="button" class="secondary-btn small" id="cancelAutoBtn">Cancel</button>
+              </div>
+              <div id="statusMsg" class="status" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: MESH / BROWSER P2P (Auto QR Room + Direct Transfer) -->
+        <section id="panelMesh" class="panel" hidden>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-title">
+                <span>Browser P2P Room</span>
+                <button type="button" class="secondary-btn small" id="rtcNewRoomBtn">New code</button>
+              </div>
+              <div class="input-group">
+                <input id="rtcRoomInput" type="text" maxlength="12" placeholder="Room code" aria-label="Room code">
+                <button type="button" class="secondary-btn" id="rtcRoomHostBtn">Host</button>
+                <button type="button" class="secondary-btn" id="rtcRoomJoinBtn">Join</button>
+              </div>
+
+              <div class="qr-card" style="margin-top:16px;">
+                <div id="rtcQrBox" class="qr-box"></div>
+                <div class="link-bar">
+                  <span id="rtcShareLink" class="link-text"></span>
+                  <button type="button" class="secondary-btn small" id="rtcCopyLinkBtn">Copy</button>
+                </div>
+              </div>
+
+              <div id="rtcStatus" class="status" role="status" aria-live="polite">
+                Scan the QR code from another browser on the same Wi-Fi to connect automatically.
+              </div>
+              <progress id="rtcProgress" max="100" value="0" hidden></progress>
+
+              <details>
+                <summary>Advanced: Manual Offer / Answer (no relay)</summary>
+                <div class="btn-row" style="margin-top:0;margin-bottom:8px;">
+                  <button type="button" class="secondary-btn small" id="rtcCreateOfferBtn">1. Create Offer</button>
+                  <button type="button" class="secondary-btn small" id="rtcCopyCodeBtn">Copy mine</button>
+                </div>
+                <textarea id="rtcLocalCode" readonly placeholder="Your Offer or Answer code appears here…"></textarea>
+                <label for="rtcRemoteCode" style="display:block;margin:10px 0 6px;">Paste peer's code</label>
+                <textarea id="rtcRemoteCode" placeholder="Paste remote code here…"></textarea>
+                <div class="btn-row">
+                  <button type="button" class="secondary-btn small" id="rtcAcceptOfferBtn">2. Accept Offer</button>
+                  <button type="button" class="secondary-btn small" id="rtcApplyAnswerBtn">3. Apply Answer</button>
+                </div>
+              </details>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div class="card-title"><span>Send Files Directly</span></div>
+                <p class="card-sub">Transfers flow straight browser-to-browser via WebRTC DataChannels.</p>
+                <div id="rtcDropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop files or tap to select">
+                  <strong>Drop files here or tap to browse</strong>
+                  <small>Supports Ctrl/Cmd+V paste, media, folders &amp; text notes</small>
+                </div>
+                <input id="rtcFileInput" type="file" multiple hidden>
+                <input id="rtcMediaInput" type="file" accept="image/*,video/*,audio/*" multiple hidden>
+                <input id="rtcFolderInput" type="file" webkitdirectory multiple hidden>
+                <div class="tile-row">
+                  <button type="button" class="tile" id="rtcTileFiles">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    <span>Files</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileMedia">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                    <span>Media</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileFolder">
+                    <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    <span>Folder</span>
+                  </button>
+                  <button type="button" class="tile" id="rtcTileText">
+                    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                    <span>Text</span>
+                  </button>
+                </div>
+                <div id="rtcNoteBox" class="note-box" hidden>
+                  <textarea id="rtcNoteText" placeholder="Type a note or link to send as a text file…"></textarea>
+                  <div class="btn-row" style="margin-top:0;">
+                    <button type="button" class="primary-btn small" id="rtcNoteAddBtn">Add Note</button>
+                    <button type="button" class="secondary-btn small" id="rtcNoteCancelBtn">Cancel</button>
+                  </div>
+                </div>
+                <div id="rtcQueueWrap" class="q-wrap" hidden>
+                  <div class="q-head">
+                    <span id="rtcQueueSummary">0 items</span>
+                    <button type="button" class="secondary-btn small" id="rtcClearQueueBtn">Clear all</button>
+                  </div>
+                  <div id="rtcQueueList" class="q-list"></div>
+                </div>
+                <div class="btn-row" style="margin-top:12px;">
+                  <button type="button" class="primary-btn" id="rtcSendBtn" disabled style="flex:1;">Send Queue</button>
+                  <button type="button" class="secondary-btn" id="rtcCancelSendBtn" hidden>Cancel</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-title"><span>Received Files</span></div>
+                <div id="rtcReceivedList" class="recent-list">
+                  <p class="empty-state">Files received over P2P appear here for instant save.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Online Geohash Channels integrated cleanly in Mesh / Chat -->
+          <div class="card geo-card">
+            <div class="card-title">
+              <span>Online Geohash Channels</span>
+              <button type="button" class="secondary-btn small" id="geoOpenModalBtn">+ Geohash</button>
+            </div>
+            <p class="card-sub">Connect with people in your area over public HTTPS relays (shared with Android &amp; Desktop).</p>
+            <div id="geoChips" class="geo-chips"></div>
+            <div id="geoFeed" class="geo-feed" role="log" aria-live="polite"></div>
+            <div class="geo-composer">
+              <input id="geoMsgInput" type="text" maxlength="2000" placeholder="Message active geohash channel…" aria-label="Geohash message">
+              <button type="button" class="primary-btn small" id="geoSendBtn">Send</button>
+            </div>
+            <div id="geoStatus" class="status" role="status" aria-live="polite"></div>
+
+            <div class="call-bar">
+              <div class="label-row" style="margin-bottom:0;">
+                <strong style="font-size:13.5px;">1-to-1 Video &amp; Voice Call (WebRTC)</strong>
+                <span style="font-size:11.5px;color:var(--muted);">P2P encrypted</span>
+              </div>
+              <div class="call-bar-row">
+                <input id="callRoomInput" type="text" maxlength="24" placeholder="Call room or active geohash" aria-label="Call room code">
+                <button type="button" class="secondary-btn small" id="callListenBtn">Listen</button>
+                <button type="button" class="secondary-btn small" id="callStartAudioBtn">Voice Call</button>
+                <button type="button" class="primary-btn small" id="callStartVideoBtn">Video Call</button>
+              </div>
+              <div id="callStatusLine" class="status" style="margin-top:0;" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: SETTINGS -->
+        <section id="panelSettings" class="panel" hidden>
+          <div class="card" style="max-width:640px;">
+            <div class="card-title"><span>General</span></div>
+            <div class="setting-row">
+              <div>
+                <strong>Theme</strong>
+                <small>Matches Android kiraDrop Espresso Dark / Ivory Light</small>
+              </div>
+              <div class="segmented" role="group" aria-label="Theme">
+                <button type="button" class="seg-btn" id="themeDarkBtn" aria-pressed="true">Dark</button>
+                <button type="button" class="seg-btn" id="themeLightBtn" aria-pressed="false">Light</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Auto-connect on same Wi-Fi</strong>
+                <small>Automatically open reachable HTTPS devices or QR links</small>
+              </div>
+              <label class="switch" aria-label="Auto-connect on same Wi-Fi">
+                <input type="checkbox" id="autoConnectToggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row" id="installRow" hidden>
+              <div>
+                <strong>Install App (PWA)</strong>
+                <small>Add kiraDrop Web to your home screen or desktop</small>
+              </div>
+              <button type="button" class="secondary-btn small" id="installBtn">Install</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Check local network</strong>
+                <small>Probe saved devices for live availability</small>
+              </div>
+              <button type="button" class="secondary-btn small" id="checkNetworkBtn">Check</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Clear saved devices</strong>
+                <small>Remove remembered local IP addresses from this browser</small>
+              </div>
+              <button type="button" class="secondary-btn small" id="settingsClearBtn">Clear</button>
+            </div>
+          </div>
+
+          <div class="card" style="max-width:640px;">
+            <div class="card-title"><span>Updates</span></div>
+            <div class="setting-row">
+              <div>
+                <strong>Auto-check updates</strong>
+                <small>Checks GitHub Releases &amp; PWA updates automatically</small>
+              </div>
+              <label class="switch" aria-label="Auto-check updates">
+                <input type="checkbox" id="autoCheckUpdatesToggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Auto-update (PWA)</strong>
+                <small>Refresh cached web app automatically when a new build arrives</small>
+              </div>
+              <label class="switch" aria-label="Auto-update PWA">
+                <input type="checkbox" id="autoUpdateToggle" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Source repository</strong>
+                <small>@Shubhjn4357 · <a id="updateRepoLink" href="https://github.com/Shubhjn4357/kiradrop" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">Shubhjn4357/kiradrop</a></small>
+              </div>
+              <a class="secondary-btn small" href="./download" style="text-decoration:none;">Downloads</a>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Software update</strong>
+                <small id="updateStatusLine">Current version v2.0.0</small>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button type="button" class="primary-btn small" id="directUpdateBtn" hidden style="min-height:36px;padding:0 14px;">Update</button>
+                <button type="button" class="secondary-btn small" id="checkUpdateBtn">Check now</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="max-width:640px;">
+            <div class="card-title"><span>About kiraDrop</span></div>
+            <p class="empty-state">
+              Free, open-source, ad-free, and 100% local peer-to-peer. Compatible with LocalSend v2. Files never pass through Vercel or any cloud server.
+            </p>
+          </div>
+        </section>
+
+        <p class="footer">kiraDrop · LocalSend v2 Compatible · By @Shubhjn4357</p>
+      </div>
+    </main>
+
+    <!-- Mobile Bottom Navigation Bar (matches Android NavigationBar) -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button type="button" class="nav-btn" data-tab="receive" aria-selected="true">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></span>
+        <span>Receive</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="send" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></span>
+        <span>Send</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="mesh" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg></span>
+        <span>Mesh</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings" aria-selected="false">
+        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- QR SCANNER MODAL -->
+  <div id="scannerModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="scannerTitle">
+    <div class="modal">
+      <div class="label-row" style="margin-bottom:0;">
+        <strong id="scannerTitle" style="font-size:15px;">Scan kiraDrop QR</strong>
+        <button type="button" class="secondary-btn small" id="closeScannerBtn">Close</button>
+      </div>
+      <div class="scanner-view">
+        <video id="scannerVideo" autoplay playsinline muted></video>
+        <div class="scanner-frame"></div>
+      </div>
+      <div id="scannerStatus" class="status" style="margin-top:0;">Point your camera at a kiraDrop QR code.</div>
+      <label class="secondary-btn" style="width:100%;cursor:pointer;">
+        Scan from image
+        <input id="scannerFileInput" type="file" accept="image/*" hidden>
+      </label>
+    </div>
+  </div>
+
+  <!-- UPDATE AVAILABLE MODAL -->
+  <div id="updateModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal">
+      <div class="label-row" style="margin-bottom:0;">
+        <strong id="updateModalTitle" style="font-size:16px;">Update Available</strong>
+        <button type="button" class="secondary-btn small" id="closeUpdateModalBtn">Later</button>
+      </div>
+      <div id="updateModalSub" class="empty-state"></div>
+      <pre id="updateModalNotes" class="update-notes" hidden></pre>
+      <div id="updateModalStatus" class="status" style="margin-top:0;"></div>
+      <button type="button" class="primary-btn" id="updateReloadBtn" hidden>Reload to update web app</button>
+      <a class="primary-btn" id="updateDownloadBtn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" hidden>Download Release</a>
+      <div class="btn-row">
+        <a class="secondary-btn" id="updateReleaseLink" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Release Page</a>
+        <button type="button" class="secondary-btn" id="updateSkipBtn">Skip Version</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JOIN GEOHASH CHANNEL MODAL -->
+  <div id="geoModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="geoModalTitle">
+    <div class="modal">
+      <div class="label-row" style="margin-bottom:0;">
+        <strong id="geoModalTitle" style="font-size:16px;">Join Online Geohash Channel</strong>
+        <button type="button" class="secondary-btn small" id="geoCloseModalBtn">Close</button>
+      </div>
+      <div class="geo-field">
+        <span>Area precision</span>
+        <div class="geo-prec-row" role="group" aria-label="Geohash precision">
+          <button type="button" class="geo-prec-btn" data-geo-prec="4" aria-pressed="false">4 · City</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="5" aria-pressed="true">5 · Area</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="6" aria-pressed="false">6 · Local</button>
+          <button type="button" class="geo-prec-btn" data-geo-prec="7" aria-pressed="false">7 · Block</button>
+        </div>
+      </div>
+      <div class="geo-field">
+        <label for="geoHashInput">Geohash code (3–8 chars)</label>
+        <div class="input-group">
+          <input id="geoHashInput" type="text" maxlength="8" placeholder="e.g. tdr1y" autocomplete="off">
+          <button type="button" class="secondary-btn small" id="geoUseLocBtn">Use Area</button>
+        </div>
+      </div>
+      <div class="geo-field">
+        <label for="geoAliasInput">Display name</label>
+        <input id="geoAliasInput" type="text" maxlength="32" placeholder="Web User">
+      </div>
+      <div class="geo-field">
+        <label for="geoRelayInput">HTTPS relay URL</label>
+        <input id="geoRelayInput" type="url" value="https://ntfy.sh" placeholder="https://ntfy.sh">
+      </div>
+      <p class="geo-note">Exact GPS coordinates never leave your browser. Public geohash channels are unencrypted and relayed over HTTPS.</p>
+      <button type="button" class="primary-btn" id="geoJoinConfirmBtn">Join Channel</button>
+    </div>
+  </div>
+
+  <!-- INCOMING CALL BANNER -->
+  <div id="incomingCallBanner" class="incoming-call-banner" hidden role="alertdialog" aria-labelledby="incomingCallText">
+    <strong id="incomingCallText" style="font-size:14.5px;">Incoming video call…</strong>
+    <div class="btn-row" style="margin-top:0;">
+      <button type="button" class="primary-btn small" id="incomingAcceptVideoBtn">Accept Video</button>
+      <button type="button" class="secondary-btn small" id="incomingAcceptAudioBtn">Audio Only</button>
+      <button type="button" class="secondary-btn small" id="incomingDeclineBtn" style="color:var(--danger);">Decline</button>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN WEBRTC VIDEO CALL OVERLAY -->
+  <div id="callOverlay" class="call-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="callPeerName">
+    <div class="call-stage">
+      <video id="callRemoteVideo" class="call-remote-video" autoplay playsinline></video>
+      <div id="callRemotePlaceholder" class="call-placeholder">
+        <div class="call-avatar" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+        </div>
+        <span style="font-size:13px;opacity:0.85;">Waiting for remote video…</span>
+      </div>
+      <div class="call-header">
+        <strong id="callPeerName">Peer</strong>
+        <small><span id="callStateLabel">Connecting…</span> · <span id="callTimer">00:00</span></small>
+      </div>
+      <video id="callLocalVideo" class="call-local-video" autoplay muted playsinline></video>
+    </div>
+    <div class="call-controls">
+      <button type="button" class="call-ctl-btn" id="callMuteBtn" aria-pressed="false">Mute</button>
+      <button type="button" class="call-ctl-btn" id="callCamBtn" aria-pressed="false">Cam Off</button>
+      <button type="button" class="call-ctl-btn" id="callFlipBtn">Flip</button>
+      <button type="button" class="call-end-btn" id="callHangupBtn">End Call</button>
+    </div>
+  </div>
+
+  <!-- UNIFIED MINI TRANSFER PROGRESS STRIP -->
+  <div id="miniTransferBar" class="mini-transfer-bar" hidden role="button" tabindex="0" aria-label="Jump to active file transfer">
+    <div class="mini-tx-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    </div>
+    <div class="mini-tx-body">
+      <div class="mini-tx-row">
+        <span id="miniTxLabel" class="mini-tx-label">Transferring file…</span>
+        <span id="miniTxPct" class="mini-tx-pct">0%</span>
+      </div>
+      <div class="mini-tx-track"><div id="miniTxFill" class="mini-tx-fill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE (CTRL/CMD + K) -->
+  <div id="cmdkBackdrop" class="cmdk-backdrop" hidden role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="cmdk-panel">
+      <div class="cmdk-input-wrap">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent);flex-shrink:0;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="cmdkInput" class="cmdk-input" type="text" placeholder="Jump to tab, action, or page…" autocomplete="off">
+      </div>
+      <div id="cmdkList" class="cmdk-list"></div>
+      <div class="cmdk-hint">
+        <span>↑↓ Navigate · Enter Select</span>
+        <span>Esc Close</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="./qr.js"></script>
+  <script>
+    (() => {
+      const STORAGE_KEY = "kiradrop_recent_hosts_v1";
+      const AUTO_PREF_KEY = "kiradrop_auto_connect_v1";
+      const THEME_KEY = "kiradrop_theme_v1";
+      const DEFAULT_PORT = "53317";
+      const MAX_RECENT = 6;
+
+      const panels = {
+        receive: document.getElementById("panelReceive"),
+        send: document.getElementById("panelSend"),
+        mesh: document.getElementById("panelMesh"),
+        settings: document.getElementById("panelSettings"),
+      };
+      const navButtons = Array.from(document.querySelectorAll("[data-tab]"));
+
+      const form = document.getElementById("connectForm");
+      const hostInput = document.getElementById("hostInput");
+      const portInput = document.getElementById("portInput");
+      const protoHttp = document.getElementById("protoHttp");
+      const protoHttps = document.getElementById("protoHttps");
+      const statusMsg = document.getElementById("statusMsg");
+      const netBadge = document.getElementById("netBadge");
+      const netBadgeText = document.getElementById("netBadgeText");
+      const recentList = document.getElementById("recentList");
+      const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+      const settingsClearBtn = document.getElementById("settingsClearBtn");
+      const checkNetworkBtn = document.getElementById("checkNetworkBtn");
+      const autoConnectToggle = document.getElementById("autoConnectToggle");
+      const autoBanner = document.getElementById("autoBanner");
+      const autoBannerText = document.getElementById("autoBannerText");
+      const cancelAutoBtn = document.getElementById("cancelAutoBtn");
+      const portalQrBox = document.getElementById("portalQrBox");
+      const portalShareLink = document.getElementById("portalShareLink");
+      const qrModeWeb = document.getElementById("qrModeWeb");
+      const qrModeDirect = document.getElementById("qrModeDirect");
+      const qrHintText = document.getElementById("qrHintText");
+      const copyPortalLinkBtn = document.getElementById("copyPortalLinkBtn");
+      const sharePortalLinkBtn = document.getElementById("sharePortalLinkBtn");
+      const installRow = document.getElementById("installRow");
+      const installBtn = document.getElementById("installBtn");
+      const themeDarkBtn = document.getElementById("themeDarkBtn");
+      const themeLightBtn = document.getElementById("themeLightBtn");
+
+      const scannerModal = document.getElementById("scannerModal");
+      const closeScannerBtn = document.getElementById("closeScannerBtn");
+      const scannerVideo = document.getElementById("scannerVideo");
+      const scannerStatus = document.getElementById("scannerStatus");
+      const scannerFileInput = document.getElementById("scannerFileInput");
+
+      let selectedProtocol = "http";
+      let qrMode = "web";
+      let deferredInstallPrompt = null;
+      let autoTimer = null;
+      let autoInterval = null;
+      let onlineMap = new Map();
+      let scannerStream = null;
+      let scannerRaf = null;
+      let scannerActive = false;
+
+      if (typeof navigator.share === "function") sharePortalLinkBtn.hidden = false;
+
+      const ROUTE_BASE_PATH = (() => {
+        const p = (window.location.pathname || "/").replace(/\/+$/, "");
+        if (p.endsWith("/chat")) return p.slice(0, -5);
+        if (p.endsWith("/transfer")) return p.slice(0, -9);
+        if (p.endsWith("/app.html")) return p.slice(0, -9);
+        if (p.endsWith("/index.html")) return p.slice(0, -11);
+        return p;
+      })();
+
+      function syncUrlForTab(name) {
+        if (window.location.protocol === "file:" || !window.history || !window.history.replaceState) return;
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          sp.delete("route");
+          sp.delete("tab");
+          let nextPath = (ROUTE_BASE_PATH || "") + "/chat";
+          if (name === "receive" || name === "send") nextPath = (ROUTE_BASE_PATH || "") + "/transfer";
+          else if (name === "settings") { nextPath = (ROUTE_BASE_PATH || "") + "/chat"; sp.set("tab", "settings"); }
+          const qs = sp.toString();
+          const target = nextPath + (qs ? "?" + qs : "") + (window.location.hash || "");
+          window.history.replaceState(null, "", target);
+        } catch (_) {}
+      }
+
+      function selectTab(name, updateUrl = true) {
+        const valid = panels[name] ? name : "mesh";
+        Object.entries(panels).forEach(([key, el]) => { el.hidden = key !== valid; });
+        navButtons.forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.tab === valid)));
+        if (updateUrl) syncUrlForTab(valid);
+      }
+      navButtons.forEach((btn) => btn.addEventListener("click", () => selectTab(btn.dataset.tab, true)));
+
+      function applyTheme(mode) {
+        const clean = mode === "light" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", clean);
+        themeDarkBtn.setAttribute("aria-pressed", String(clean === "dark"));
+        themeLightBtn.setAttribute("aria-pressed", String(clean === "light"));
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", clean === "light" ? "#FCF8F0" : "#1C1914");
+        try { localStorage.setItem(THEME_KEY, clean); } catch (_) {}
+      }
+      const savedTheme = (() => { try { return localStorage.getItem(THEME_KEY); } catch (_) { return null; } })();
+      applyTheme(savedTheme || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+      themeDarkBtn.addEventListener("click", () => applyTheme("dark"));
+      themeLightBtn.addEventListener("click", () => applyTheme("light"));
+
+      try {
+        const storedAuto = localStorage.getItem(AUTO_PREF_KEY);
+        autoConnectToggle.checked = storedAuto === null ? true : storedAuto === "1";
+      } catch (_) {}
+      autoConnectToggle.addEventListener("change", () => {
+        try { localStorage.setItem(AUTO_PREF_KEY, autoConnectToggle.checked ? "1" : "0"); } catch (_) {}
+        if (!autoConnectToggle.checked) cancelAutoConnect();
+      });
+
+      function setNetBadge(text, state) {
+        netBadgeText.textContent = text;
+        netBadge.className = "status-pill" + (state ? " " + state : "");
+      }
+      function setProtocol(proto) {
+        selectedProtocol = proto === "https" ? "https" : "http";
+        protoHttp.setAttribute("aria-pressed", String(selectedProtocol === "http"));
+        protoHttps.setAttribute("aria-pressed", String(selectedProtocol === "https"));
+      }
+      function setStatus(text, kind) {
+        statusMsg.textContent = text || "";
+        statusMsg.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function extractFromAnyInput(raw, fallbackPort, fallbackProto) {
+        let input = (raw || "").trim();
+        let port = (fallbackPort || "").trim();
+        let protocol = fallbackProto || "http";
+        let room = "";
+        let alias = "";
+        let mode = "";
+        if (!input) return null;
+
+        if (/^kiradrop:\/\//i.test(input)) {
+          try {
+            const p = new URLSearchParams(input.includes("?") ? input.slice(input.indexOf("?") + 1) : "");
+            const urlVal = p.get("url");
+            if (urlVal) { input = urlVal; alias = p.get("alias") || ""; }
+          } catch (_) {}
+        }
+        if (/^https?:\/\//i.test(input) && input.includes("host=")) {
+          try {
+            const u = new URL(input);
+            const h = u.searchParams.get("host");
+            if (h) {
+              input = h;
+              port = u.searchParams.get("port") || port || DEFAULT_PORT;
+              protocol = (u.searchParams.get("tls") === "1" || u.searchParams.get("tls") === "true") ? "https" : "http";
+              room = u.searchParams.get("room") || "";
+              mode = u.searchParams.get("mode") || "";
+            }
+          } catch (_) {}
+        }
+        if (/^https?:\/\//i.test(input)) {
+          try {
+            const parsed = new URL(input);
+            protocol = parsed.protocol === "https:" ? "https" : "http";
+            input = parsed.hostname;
+            if (parsed.port) port = parsed.port;
+            if (parsed.searchParams.get("room")) room = parsed.searchParams.get("room");
+          } catch (_) { return null; }
+        } else {
+          input = input.replace(/\/.*$/, "");
+          const portMatch = input.match(/^([a-zA-Z0-9._-]+):(\d{1,5})$/);
+          if (portMatch) { input = portMatch[1]; port = portMatch[2]; }
+        }
+        if (!/^[a-zA-Z0-9.-]+$/.test(input) || input.startsWith(".") || input.endsWith(".")) return null;
+        const portNum = Number(port || DEFAULT_PORT);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+        return { protocol, host: input, port: String(portNum), alias, room, mode, url: `${protocol}://${input}:${portNum}/` };
+      }
+
+      function buildWebShareUrl(target) {
+        const base = window.location.origin + window.location.pathname;
+        const p = new URLSearchParams();
+        p.set("host", target.host);
+        p.set("port", target.port);
+        if (target.protocol === "https") p.set("tls", "1");
+        p.set("auto", "1");
+        return `${base}?${p.toString()}`;
+      }
+
+      function loadRecent() {
+        try {
+          const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          return Array.isArray(list) ? list : [];
+        } catch (_) { return []; }
+      }
+      function saveRecent(target) {
+        const items = loadRecent().filter((e) => !(e.host === target.host && e.port === target.port && e.protocol === target.protocol));
+        items.unshift({ protocol: target.protocol, host: target.host, port: target.port, alias: target.alias || "", lastUsed: Date.now() });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_RECENT))); } catch (_) {}
+      }
+      function removeRecent(idx) {
+        const items = loadRecent();
+        items.splice(idx, 1);
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch (_) {}
+        renderRecent();
+      }
+      function clearHistory() {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        onlineMap.clear();
+        renderRecent();
+        setNetBadge("Ready");
+        setStatus("Cleared saved devices.");
+      }
+
+      function cancelAutoConnect() {
+        if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+        if (autoInterval) { clearInterval(autoInterval); autoInterval = null; }
+        autoBanner.hidden = true;
+      }
+      function scheduleAutoConnect(target, label) {
+        cancelAutoConnect();
+        selectTab("send");
+        if (!autoConnectToggle.checked) { setStatus(`Ready: ${label || target.url}`, "ok"); return; }
+        let secs = 2;
+        autoBanner.hidden = false;
+        autoBannerText.textContent = `Connecting to ${label || target.host} in ${secs}s…`;
+        autoInterval = setInterval(() => {
+          secs -= 1;
+          if (secs > 0) autoBannerText.textContent = `Connecting to ${label || target.host} in ${secs}s…`;
+        }, 1000);
+        autoTimer = setTimeout(() => { cancelAutoConnect(); launchTarget(target); }, 2000);
+      }
+      function launchTarget(target) {
+        saveRecent(target);
+        renderRecent();
+        setStatus(`Opening ${target.url}…`, "ok");
+        window.location.href = target.url;
+      }
+
+      function renderPortalQr() {
+        const target = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
+        const fallbackUrl = window.location.origin + window.location.pathname;
+        const payload = target ? (qrMode === "web" ? buildWebShareUrl(target) : target.url) : fallbackUrl;
+        portalShareLink.textContent = payload;
+        qrHintText.textContent = target
+          ? (qrMode === "web"
+              ? "Scan on any phone or laptop to open kiraDrop Web and auto-connect."
+              : "Scan to open this device's local portal directly on the same Wi-Fi.")
+          : "Scan to open kiraDrop Web on another device. Enter an IP on Send to bind a phone.";
+        portalQrBox.replaceChildren();
+        if (window.KiraQR) {
+          const svg = window.KiraQR.renderSvg(payload, { label: `QR code for ${payload}` });
+          if (svg) portalQrBox.appendChild(svg);
+        }
+      }
+
+      async function probeTarget(target) {
+        if (window.location.protocol === "https:" && target.protocol === "http") return { reachable: false, blocked: true };
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1600);
+        try {
+          const resp = await fetch(`${target.url}api/localsend/v2/info`, { method: "GET", mode: "cors", signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) return { reachable: false };
+          const data = await resp.json().catch(() => ({}));
+          return { reachable: true, alias: data.alias || target.host };
+        } catch (_) { clearTimeout(timer); return { reachable: false }; }
+      }
+
+      async function checkSameNetwork(autoOpen) {
+        const recent = loadRecent();
+        const typed = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
+        const candidates = [];
+        if (typed) candidates.push(typed);
+        recent.forEach((r) => {
+          const p = extractFromAnyInput(`${r.protocol}://${r.host}:${r.port}`, r.port, r.protocol);
+          if (p && !candidates.some((c) => c.url === p.url)) candidates.push(p);
+        });
+        if (candidates.length === 0) { setNetBadge("Ready"); return; }
+        if (window.location.protocol === "https:" && candidates.every((c) => c.protocol === "http")) {
+          setNetBadge("Tap Open");
+          return;
+        }
+        setNetBadge("Checking…", "scanning");
+        let firstOnline = null;
+        await Promise.all(candidates.slice(0, 4).map(async (t) => {
+          const res = await probeTarget(t);
+          if (res.reachable) {
+            onlineMap.set(t.url, res.alias);
+            if (!firstOnline) firstOnline = { target: { ...t, alias: res.alias }, alias: res.alias };
+          } else {
+            onlineMap.delete(t.url);
+          }
+        }));
+        renderRecent();
+        if (firstOnline) {
+          setNetBadge("Online", "online");
+          if (autoOpen && autoConnectToggle.checked) scheduleAutoConnect(firstOnline.target, firstOnline.alias);
+          else setStatus(`Found ${firstOnline.alias} on your Wi-Fi!`, "ok");
+        } else {
+          setNetBadge("Ready");
+        }
+      }
+
+      function formatTime(ts) {
+        if (!ts) return "Saved";
+        const mins = Math.floor((Date.now() - ts) / 60000);
+        if (mins < 1) return "Just now";
+        if (mins < 60) return `${mins}m ago`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `${hrs}h ago`;
+        return new Date(ts).toLocaleDateString();
+      }
+
+      function renderRecent() {
+        const items = loadRecent();
+        recentList.replaceChildren();
+        clearHistoryBtn.hidden = items.length === 0;
+        if (items.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "empty-state";
+          empty.textContent = "No devices saved yet. Open Send to enter an IP or tap Scan QR.";
+          recentList.appendChild(empty);
+          return;
+        }
+        items.forEach((item, idx) => {
+          const v = extractFromAnyInput(`${item.protocol}://${item.host}:${item.port}`, item.port, item.protocol);
+          if (!v) return;
+          const online = onlineMap.has(v.url);
+          const alias = onlineMap.get(v.url) || item.alias || "";
+
+          const row = document.createElement("div");
+          row.className = "recent-item";
+          const meta = document.createElement("div");
+          meta.className = "recent-meta";
+          meta.setAttribute("role", "button");
+          meta.setAttribute("tabindex", "0");
+          const addr = document.createElement("div");
+          addr.className = "recent-addr";
+          if (online) { const d = document.createElement("span"); d.className = "online-dot"; addr.appendChild(d); }
+          const t = document.createElement("span");
+          t.textContent = alias ? `${alias} · ${v.host}` : `${v.protocol}://${v.host}:${v.port}`;
+          addr.appendChild(t);
+          const time = document.createElement("div");
+          time.className = "recent-time";
+          time.textContent = (online ? "Online now · " : "") + `${v.protocol.toUpperCase()} :${v.port} · ${formatTime(item.lastUsed)}`;
+          meta.appendChild(addr); meta.appendChild(time);
+          meta.addEventListener("click", () => launchTarget(v));
+          meta.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); launchTarget(v); } });
+
+          const rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "icon-btn";
+          rm.setAttribute("aria-label", `Remove ${v.host}`);
+          rm.textContent = "×";
+          rm.addEventListener("click", () => removeRecent(idx));
+          row.appendChild(meta); row.appendChild(rm);
+          recentList.appendChild(row);
+        });
+      }
+
+      function applyParsed(parsed, autoConnect) {
+        setProtocol(parsed.protocol);
+        hostInput.value = parsed.host;
+        portInput.value = parsed.port;
+        renderPortalQr();
+        window.dispatchEvent(new CustomEvent("kiradrop:host-changed"));
+        if (parsed.mode === "p2p" || parsed.room) {
+          selectTab("mesh");
+          window.dispatchEvent(new CustomEvent("kiradrop:p2p-join", { detail: { room: parsed.room } }));
+          return;
+        }
+        if (autoConnect) scheduleAutoConnect(parsed, parsed.alias || parsed.host);
+        else { selectTab("send"); setStatus(`Ready to open ${parsed.url}`, "ok"); }
+      }
+
+      // Live camera + image QR scanner
+      function stopScanner() {
+        scannerActive = false;
+        if (scannerRaf) { cancelAnimationFrame(scannerRaf); scannerRaf = null; }
+        if (scannerStream) { scannerStream.getTracks().forEach((t) => t.stop()); scannerStream = null; }
+        scannerVideo.srcObject = null;
+        scannerModal.hidden = true;
+      }
+      function handleDecoded(raw) {
+        const parsed = extractFromAnyInput(raw, portInput.value, selectedProtocol);
+        if (!parsed) {
+          scannerStatus.textContent = "Not a kiraDrop IP or pairing link.";
+          scannerStatus.className = "status error";
+          return false;
+        }
+        stopScanner();
+        applyParsed(parsed, true);
+        return true;
+      }
+      async function openScanner() {
+        scannerModal.hidden = false;
+        scannerStatus.className = "status";
+        if (!("BarcodeDetector" in window)) {
+          scannerStatus.textContent = "Live camera QR scanning requires Chrome/Edge. Paste the link on Send instead.";
+          return;
+        }
+        try {
+          scannerStatus.textContent = "Starting camera…";
+          scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+          scannerVideo.srcObject = scannerStream;
+          scannerActive = true;
+          const detector = new BarcodeDetector({ formats: ["qr_code"] });
+          scannerStatus.textContent = "Point camera at a kiraDrop QR code.";
+          const tick = async () => {
+            if (!scannerActive) return;
+            try {
+              const codes = await detector.detect(scannerVideo);
+              if (codes.length > 0 && codes[0].rawValue && handleDecoded(codes[0].rawValue)) return;
+            } catch (_) {}
+            scannerRaf = requestAnimationFrame(tick);
+          };
+          scannerRaf = requestAnimationFrame(tick);
+        } catch (_) {
+          scannerStatus.textContent = "Camera unavailable. Use Scan from image or enter the IP manually.";
+          scannerStatus.className = "status error";
+        }
+      }
+      scannerFileInput.addEventListener("change", async () => {
+        const file = scannerFileInput.files && scannerFileInput.files[0];
+        if (!file) return;
+        if (!("BarcodeDetector" in window)) { scannerStatus.textContent = "QR image decoding unavailable in this browser."; return; }
+        try {
+          const bmp = await createImageBitmap(file);
+          const codes = await new BarcodeDetector({ formats: ["qr_code"] }).detect(bmp);
+          if (codes.length > 0 && codes[0].rawValue) handleDecoded(codes[0].rawValue);
+          else { scannerStatus.textContent = "No QR code found in image."; scannerStatus.className = "status error"; }
+        } catch (_) { scannerStatus.textContent = "Could not read image."; }
+        scannerFileInput.value = "";
+      });
+
+      // Wire buttons
+      document.getElementById("heroScanBtn").addEventListener("click", openScanner);
+      document.getElementById("scanQrBtn").addEventListener("click", openScanner);
+      document.getElementById("tileScanQr").addEventListener("click", openScanner);
+      closeScannerBtn.addEventListener("click", stopScanner);
+      scannerModal.addEventListener("click", (e) => { if (e.target === scannerModal) stopScanner(); });
+
+      document.getElementById("heroCheckBtn").addEventListener("click", () => checkSameNetwork(false));
+      document.getElementById("tileWifiCheck").addEventListener("click", () => checkSameNetwork(false));
+      checkNetworkBtn.addEventListener("click", () => checkSameNetwork(false));
+
+      document.getElementById("tilePickFiles").addEventListener("click", () => {
+        selectTab("mesh");
+        document.getElementById("rtcFileInput").click();
+      });
+      document.getElementById("tileOpenMesh").addEventListener("click", () => selectTab("mesh"));
+      document.getElementById("tilePasteLink").addEventListener("click", async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          const parsed = extractFromAnyInput(text, portInput.value, selectedProtocol);
+          if (parsed) applyParsed(parsed, false);
+          else setStatus("Clipboard doesn't contain a valid kiraDrop IP or link.", "error");
+        } catch (_) { hostInput.focus(); setStatus("Paste your link into the box above."); }
+      });
+      document.getElementById("tileShareLink").addEventListener("click", async () => {
+        const text = portalShareLink.textContent;
+        if (!text) return;
+        try { await navigator.clipboard.writeText(text); setStatus("Link copied!", "ok"); } catch (_) {}
+      });
+
+      protoHttp.addEventListener("click", () => { setProtocol("http"); renderPortalQr(); window.dispatchEvent(new CustomEvent("kiradrop:host-changed")); });
+      protoHttps.addEventListener("click", () => { setProtocol("https"); renderPortalQr(); window.dispatchEvent(new CustomEvent("kiradrop:host-changed")); });
+
+      qrModeWeb.addEventListener("click", () => {
+        qrMode = "web";
+        qrModeWeb.setAttribute("aria-pressed", "true");
+        qrModeDirect.setAttribute("aria-pressed", "false");
+        renderPortalQr();
+      });
+      qrModeDirect.addEventListener("click", () => {
+        qrMode = "direct";
+        qrModeWeb.setAttribute("aria-pressed", "false");
+        qrModeDirect.setAttribute("aria-pressed", "true");
+        renderPortalQr();
+      });
+
+      hostInput.addEventListener("input", () => {
+        cancelAutoConnect();
+        const val = hostInput.value.trim();
+        if (/^(kiradrop|https?):\/\//i.test(val)) {
+          const p = extractFromAnyInput(val, portInput.value, selectedProtocol);
+          if (p) { setProtocol(p.protocol); hostInput.value = p.host; portInput.value = p.port; setStatus(`Detected ${p.url}`, "ok"); }
+        }
+        renderPortalQr();
+        window.dispatchEvent(new CustomEvent("kiradrop:host-changed"));
+      });
+      portInput.addEventListener("input", () => { renderPortalQr(); window.dispatchEvent(new CustomEvent("kiradrop:host-changed")); });
+
+      copyPortalLinkBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(portalShareLink.textContent);
+          copyPortalLinkBtn.textContent = "Copied!";
+          setTimeout(() => { copyPortalLinkBtn.textContent = "Copy"; }, 1400);
+        } catch (_) {}
+      });
+      sharePortalLinkBtn.addEventListener("click", async () => {
+        try { await navigator.share({ title: "kiraDrop", text: "Connect to my kiraDrop device", url: portalShareLink.textContent }); } catch (_) {}
+      });
+
+      cancelAutoBtn.addEventListener("click", () => { cancelAutoConnect(); setStatus("Auto-connect cancelled."); });
+      clearHistoryBtn.addEventListener("click", clearHistory);
+      settingsClearBtn.addEventListener("click", clearHistory);
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        cancelAutoConnect();
+        const target = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
+        if (!target) { setStatus("Enter a valid local IP (e.g. 192.168.1.42) or paste a link.", "error"); hostInput.focus(); return; }
+        launchTarget(target);
+      });
+
+      // Boot from URL path/parameters or saved devices
+      const params = new URLSearchParams(window.location.search);
+      const queryHost = params.get("host");
+      const queryPort = params.get("port");
+      const queryTls = params.get("tls");
+      const queryAuto = params.get("auto");
+      const queryMode = params.get("mode");
+      const queryRoom = params.get("room");
+      const queryRoute = (params.get("route") || "").toLowerCase();
+      const queryTab = (params.get("tab") || "").toLowerCase();
+      const cleanPath = (window.location.pathname || "").replace(/\/+$/, "").toLowerCase();
+
+      const wantsChat = queryRoute === "chat" || queryTab === "mesh" || cleanPath.endsWith("/chat") || queryMode === "p2p" || !!queryRoom;
+      const wantsTransfer = queryRoute === "transfer" || queryTab === "receive" || cleanPath.endsWith("/transfer");
+
+      if (queryTls === "1" || queryTls === "true") setProtocol("https");
+      if (queryHost) {
+        const parsed = extractFromAnyInput(queryHost, queryPort || DEFAULT_PORT, selectedProtocol);
+        if (parsed) {
+          setProtocol(parsed.protocol);
+          hostInput.value = parsed.host;
+          portInput.value = parsed.port;
+          if (wantsChat) selectTab("mesh", true);
+          else if (queryAuto === "1" || queryAuto === "true") scheduleAutoConnect(parsed, parsed.host);
+          else { selectTab("send", true); setStatus(`Ready to open ${parsed.url}`, "ok"); }
+        }
+      } else {
+        const recent = loadRecent();
+        if (recent.length > 0) {
+          setProtocol(recent[0].protocol);
+          hostInput.value = recent[0].host;
+          portInput.value = recent[0].port || DEFAULT_PORT;
+        }
+        if (queryTab === "send") selectTab("send", true);
+        else if (wantsChat) selectTab("mesh", true);
+        else if (wantsTransfer) selectTab("receive", true);
+        else if (queryTab === "settings") selectTab("settings", true);
+        else selectTab("mesh", false);
+      }
+
+      renderPortalQr();
+      renderRecent();
+      if (!queryAuto && !wantsChat) checkSameNetwork(true);
+
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        installRow.hidden = false;
+      });
+      installBtn.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        installRow.hidden = true;
+      });
+
+      // --- Auto-update & GitHub Releases checker ---
+      const APP_VERSION = "2.0.0";
+      const DEFAULT_REPO = "Shubhjn4357/kiradrop";
+      const UPD_PREFS_KEY = "kiradrop_update_prefs_v1";
+      const UPD_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+      const autoCheckToggle = document.getElementById("autoCheckUpdatesToggle");
+      const autoUpdateToggle = document.getElementById("autoUpdateToggle");
+      const updateRepoLink = document.getElementById("updateRepoLink");
+      const directUpdateBtn = document.getElementById("directUpdateBtn");
+      const checkUpdateBtn = document.getElementById("checkUpdateBtn");
+      const updateStatusLine = document.getElementById("updateStatusLine");
+      const updateModal = document.getElementById("updateModal");
+      const updateModalTitle = document.getElementById("updateModalTitle");
+      const updateModalSub = document.getElementById("updateModalSub");
+      const updateModalNotes = document.getElementById("updateModalNotes");
+      const updateModalStatus = document.getElementById("updateModalStatus");
+      const updateReloadBtn = document.getElementById("updateReloadBtn");
+      const updateDownloadBtn = document.getElementById("updateDownloadBtn");
+      const updateReleaseLink = document.getElementById("updateReleaseLink");
+      const updateSkipBtn = document.getElementById("updateSkipBtn");
+      const closeUpdateModalBtn = document.getElementById("closeUpdateModalBtn");
+
+      let pendingSwWorker = null;
+      let swRegistration = null;
+      let latestReleaseVersion = "";
+      let lastUpdatePopupOpts = null;
+
+      function normalizeRepo(raw) {
+        const clean = String(raw || "").trim()
+          .replace(/^https?:\/\/github\.com\//i, "")
+          .replace(/\/+$/, "")
+          .replace(/\.git$/i, "");
+        return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(clean) ? clean : DEFAULT_REPO;
+      }
+      function loadUpdatePrefs() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(UPD_PREFS_KEY) || "{}");
+          return {
+            autoCheck: parsed.autoCheck !== false,
+            autoUpdate: parsed.autoUpdate !== false,
+            repo: normalizeRepo(parsed.repo || DEFAULT_REPO),
+            skippedVersion: String(parsed.skippedVersion || ""),
+            lastCheckMs: Number(parsed.lastCheckMs || 0)
+          };
+        } catch (_) {
+          return { autoCheck: true, autoUpdate: true, repo: DEFAULT_REPO, skippedVersion: "", lastCheckMs: 0 };
+        }
+      }
+      function saveUpdatePrefs(next) {
+        const merged = Object.assign(loadUpdatePrefs(), next);
+        merged.repo = normalizeRepo(merged.repo);
+        try { localStorage.setItem(UPD_PREFS_KEY, JSON.stringify(merged)); } catch (_) {}
+        autoCheckToggle.checked = merged.autoCheck;
+        autoUpdateToggle.checked = merged.autoUpdate;
+        if (updateRepoLink) {
+          updateRepoLink.textContent = merged.repo;
+          updateRepoLink.href = `https://github.com/${merged.repo}`;
+        }
+        return merged;
+      }
+      function parseSemver(v) {
+        return String(v || "").trim().replace(/^v/i, "").split(/[-+]/)[0].split(".").map((n) => parseInt(n.replace(/\D/g, ""), 10) || 0);
+      }
+      function isRemoteNewer(cur, rem) {
+        const a = parseSemver(cur), b = parseSemver(rem), len = Math.max(a.length, b.length);
+        for (let i = 0; i < len; i++) {
+          const av = a[i] || 0, bv = b[i] || 0;
+          if (bv !== av) return bv > av;
+        }
+        return false;
+      }
+      function safeHttps(u) {
+        const s = String(u || "").trim();
+        return /^https:\/\//i.test(s) ? s : "";
+      }
+      function pickReleaseAsset(assets) {
+        const list = Array.isArray(assets) ? assets.filter((a) => a && a.name && !/\.sha256$/i.test(a.name)) : [];
+        const ua = (navigator.userAgent || "").toLowerCase();
+        const hints = ua.includes("android") ? [".apk"]
+          : ua.includes("win") ? ["windows", ".zip", ".exe"]
+          : ua.includes("mac") ? ["macos", "darwin", ".dmg"]
+          : ua.includes("linux") ? ["linux", ".tar.gz", ".appimage"]
+          : ["web-pwa", ".tar.gz"];
+        for (const h of hints) {
+          const hit = list.find((a) => a.name.toLowerCase().includes(h));
+          if (hit) return hit;
+        }
+        return list.find((a) => a.name.toLowerCase().includes("web-pwa")) || list[0] || null;
+      }
+      function openUpdatePopup(opts) {
+        updateModalTitle.textContent = opts.title || "Update Available";
+        updateModalSub.textContent = opts.sub || "";
+        if (opts.notes) { updateModalNotes.textContent = opts.notes; updateModalNotes.hidden = false; } else { updateModalNotes.hidden = true; }
+        updateModalStatus.textContent = opts.status || "";
+        updateReloadBtn.hidden = !opts.showReload;
+        const dlUrl = safeHttps(opts.downloadUrl);
+        if (dlUrl) {
+          updateDownloadBtn.href = dlUrl;
+          updateDownloadBtn.textContent = opts.downloadLabel || "Download Update";
+          updateDownloadBtn.hidden = false;
+        } else {
+          updateDownloadBtn.hidden = true;
+        }
+        const relUrl = safeHttps(opts.releaseUrl);
+        if (relUrl) { updateReleaseLink.href = relUrl; updateReleaseLink.hidden = false; } else { updateReleaseLink.hidden = true; }
+        updateSkipBtn.hidden = !opts.showSkip;
+        updateModal.hidden = false;
+      }
+      async function checkForUpdates(manual) {
+        const prefs = loadUpdatePrefs();
+        if (!manual && !prefs.autoCheck) return;
+        if (!manual && prefs.lastCheckMs && Date.now() - prefs.lastCheckMs < UPD_CHECK_INTERVAL_MS) return;
+        if (manual) { checkUpdateBtn.disabled = true; updateStatusLine.textContent = "Checking GitHub Releases…"; }
+        if (swRegistration) { try { await swRegistration.update(); } catch (_) {} }
+        try {
+          let res = await fetch(`https://api.github.com/repos/${prefs.repo}/releases/latest`, {
+            headers: { Accept: "application/vnd.github+json" }
+          });
+          let data = null;
+          if (res.status === 404) {
+            const listRes = await fetch(`https://api.github.com/repos/${prefs.repo}/releases?per_page=1`, {
+              headers: { Accept: "application/vnd.github+json" }
+            });
+            if (listRes.ok) {
+              const arr = await listRes.json();
+              if (Array.isArray(arr) && arr.length > 0) data = arr[0];
+            }
+          }
+          if (!data) {
+            if (!res.ok) throw new Error(res.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${res.status}.`);
+            data = await res.json();
+          }
+          const tag = String(data.tag_name || "").trim();
+          const latest = tag.replace(/^v/i, "");
+          if (!latest) throw new Error("Release is missing a version tag.");
+          latestReleaseVersion = latest;
+          saveUpdatePrefs({ lastCheckMs: Date.now() });
+          const newer = isRemoteNewer(APP_VERSION, latest);
+          const asset = pickReleaseAsset(data.assets);
+          const assetUrl = asset ? safeHttps(asset.browser_download_url) : "";
+          const releaseUrl = safeHttps(data.html_url) || `https://github.com/${prefs.repo}/releases/latest`;
+          const notes = String(data.body || "").trim().slice(0, 1800);
+          if (newer) {
+            updateStatusLine.textContent = `Update v${latest} available!`;
+            const popupOpts = {
+              title: `Update Available · v${latest}`,
+              sub: `Installed v${APP_VERSION} → Latest v${latest}${asset ? " · " + asset.name : ""}`,
+              notes,
+              status: pendingSwWorker ? "A newer web app build is also ready to reload." : "",
+              showReload: !!pendingSwWorker,
+              downloadUrl: assetUrl,
+              downloadLabel: asset ? `Download ${asset.name}` : "Download Update",
+              releaseUrl,
+              showSkip: true
+            };
+            lastUpdatePopupOpts = popupOpts;
+            if (directUpdateBtn) directUpdateBtn.hidden = false;
+            if (manual || prefs.skippedVersion !== latest) {
+              openUpdatePopup(popupOpts);
+            }
+          } else {
+            if (directUpdateBtn) directUpdateBtn.hidden = true;
+            updateStatusLine.textContent = `Up to date · v${APP_VERSION}`;
+            if (manual) {
+              openUpdatePopup({
+                title: `Up to date (v${APP_VERSION})`,
+                sub: `Latest GitHub release is v${latest}.`,
+                notes: "",
+                status: pendingSwWorker ? "A newer web app cache is ready to reload." : "",
+                showReload: !!pendingSwWorker,
+                downloadUrl: "",
+                releaseUrl,
+                showSkip: false
+              });
+            }
+          }
+        } catch (err) {
+          if (manual) updateStatusLine.textContent = err && err.message ? err.message : "Offline or unable to reach GitHub.";
+        } finally {
+          checkUpdateBtn.disabled = false;
+        }
+      }
+
+      const initialUpdatePrefs = saveUpdatePrefs({});
+      autoCheckToggle.addEventListener("change", () => saveUpdatePrefs({ autoCheck: autoCheckToggle.checked }));
+      autoUpdateToggle.addEventListener("change", () => saveUpdatePrefs({ autoUpdate: autoUpdateToggle.checked }));
+      if (directUpdateBtn) {
+        directUpdateBtn.addEventListener("click", () => {
+          if (lastUpdatePopupOpts) openUpdatePopup(lastUpdatePopupOpts);
+          else checkForUpdates(true);
+        });
+      }
+      checkUpdateBtn.addEventListener("click", () => checkForUpdates(true));
+      closeUpdateModalBtn.addEventListener("click", () => { updateModal.hidden = true; });
+      updateModal.addEventListener("click", (e) => { if (e.target === updateModal) updateModal.hidden = true; });
+      updateSkipBtn.addEventListener("click", () => {
+        if (latestReleaseVersion) saveUpdatePrefs({ skippedVersion: latestReleaseVersion });
+        updateModal.hidden = true;
+      });
+      updateReloadBtn.addEventListener("click", () => {
+        if (pendingSwWorker) pendingSwWorker.postMessage({ type: "SKIP_WAITING" });
+        else window.location.reload();
+      });
+
+      if ("serviceWorker" in navigator) {
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (!refreshing) { refreshing = true; window.location.reload(); }
+        });
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").then((reg) => {
+            swRegistration = reg;
+            const handleWaiting = (worker) => {
+              if (!worker) return;
+              pendingSwWorker = worker;
+              const prefs = loadUpdatePrefs();
+              if (prefs.autoUpdate) {
+                worker.postMessage({ type: "SKIP_WAITING" });
+              } else {
+                openUpdatePopup({
+                  title: "Web App Update Ready",
+                  sub: "A newer version of kiraDrop Web has finished downloading.",
+                  status: "Tap below to refresh cleanly.",
+                  showReload: true,
+                  releaseUrl: `https://github.com/${prefs.repo}/releases/latest`,
+                  showSkip: false
+                });
+              }
+            };
+            if (reg.waiting) handleWaiting(reg.waiting);
+            reg.addEventListener("updatefound", () => {
+              const nw = reg.installing;
+              if (!nw) return;
+              nw.addEventListener("statechange", () => {
+                if (nw.state === "installed" && navigator.serviceWorker.controller) handleWaiting(nw);
+              });
+            });
+          }).catch(() => {});
+        });
+      }
+      if (initialUpdatePrefs.autoCheck) {
+        setTimeout(() => checkForUpdates(false), 3500);
+      }
+
+      // Unified mini transfer progress strip across Mesh / Settings
+      const miniTxBar = document.getElementById("miniTransferBar");
+      const miniTxLabel = document.getElementById("miniTxLabel");
+      const miniTxPct = document.getElementById("miniTxPct");
+      const miniTxFill = document.getElementById("miniTxFill");
+      const rtcProgressEl = document.getElementById("rtcProgress");
+      const rtcStatusEl = document.getElementById("rtcStatus");
+      function updateMiniTxBar() {
+        if (!miniTxBar || !rtcProgressEl) return;
+        const max = Math.max(1, Number(rtcProgressEl.max) || 100);
+        const val = Math.max(0, Number(rtcProgressEl.value) || 0);
+        const pct = Math.min(100, Math.round((val / max) * 100));
+        const running = !rtcProgressEl.hidden && pct > 0 && pct < 100;
+        const onSendTab = panels.send && !panels.send.hidden;
+        if (running && !onSendTab) {
+          miniTxBar.hidden = false;
+          if (miniTxPct) miniTxPct.textContent = pct + "%";
+          if (miniTxFill) miniTxFill.style.width = pct + "%";
+          if (miniTxLabel) {
+            const msg = (rtcStatusEl?.textContent || "").trim();
+            miniTxLabel.textContent = msg ? msg.slice(0, 48) : "Transfer in progress…";
+          }
+        } else {
+          miniTxBar.hidden = true;
+        }
+      }
+      const origSelectTab = selectTab;
+      selectTab = function(name, updateUrl = true) {
+        origSelectTab(name, updateUrl);
+        updateMiniTxBar();
+      };
+      if (rtcProgressEl && window.MutationObserver) {
+        const obs = new MutationObserver(updateMiniTxBar);
+        obs.observe(rtcProgressEl, { attributes: true, attributeFilter: ["hidden", "value", "max"] });
+      }
+      if (miniTxBar) {
+        const jumpToSend = () => selectTab("send", true);
+        miniTxBar.addEventListener("click", jumpToSend);
+        miniTxBar.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jumpToSend(); } });
+      }
+
+      // Command Palette (Ctrl/Cmd + K)
+      const cmdkBackdrop = document.getElementById("cmdkBackdrop");
+      const cmdkInput = document.getElementById("cmdkInput");
+      const cmdkList = document.getElementById("cmdkList");
+      const cmdkOpenBtn = document.getElementById("cmdkOpenBtn");
+      const cmdkItems = [
+        { label: "Open Mesh Chat", group: "Tab", keys: "chat mesh rooms channels", run: () => selectTab("mesh", true) },
+        { label: "Open Receive & QR Pairing", group: "Tab", keys: "receive qr pair scan link", run: () => selectTab("receive", true) },
+        { label: "Open Send Files", group: "Tab", keys: "send file transfer upload webrtc", run: () => selectTab("send", true) },
+        { label: "Open Settings", group: "Tab", keys: "settings theme update repo", run: () => selectTab("settings", true) },
+        { label: "Scan Pairing QR Code", group: "Action", keys: "scan camera qr connect", run: () => { selectTab("receive", true); document.getElementById("heroScanBtn")?.click(); } },
+        { label: "Toggle Light / Dark Theme", group: "Action", keys: "theme dark light espresso mode", run: () => {
+          const cur = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+          applyTheme(cur);
+        }},
+        { label: "Go to Landing Page", group: "Page", keys: "home landing hero", run: () => { window.location.href = "./"; } },
+        { label: "Download Native Apps", group: "Page", keys: "download apk windows mac linux tv", run: () => { window.location.href = "./download.html"; } },
+      ];
+      let cmdkFiltered = cmdkItems.slice();
+      let cmdkActive = 0;
+      function renderCmdk() {
+        if (!cmdkList) return;
+        cmdkList.replaceChildren();
+        if (cmdkFiltered.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "cmdk-empty";
+          empty.textContent = "No matching commands.";
+          cmdkList.appendChild(empty);
+          return;
+        }
+        cmdkFiltered.forEach((item, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cmdk-item" + (idx === cmdkActive ? " active" : "");
+          const labelSpan = document.createElement("span");
+          labelSpan.textContent = item.label;
+          const groupSpan = document.createElement("small");
+          groupSpan.textContent = item.group;
+          btn.appendChild(labelSpan);
+          btn.appendChild(groupSpan);
+          btn.addEventListener("mouseenter", () => { cmdkActive = idx; renderCmdk(); });
+          btn.addEventListener("click", () => { closeCmdk(); item.run(); });
+          cmdkList.appendChild(btn);
+        });
+      }
+      function openCmdk() {
+        if (!cmdkBackdrop || !cmdkInput) return;
+        cmdkBackdrop.hidden = false;
+        cmdkInput.value = "";
+        cmdkFiltered = cmdkItems.slice();
+        cmdkActive = 0;
+        renderCmdk();
+        setTimeout(() => cmdkInput.focus(), 10);
+      }
+      function closeCmdk() {
+        if (cmdkBackdrop) cmdkBackdrop.hidden = true;
+      }
+      if (cmdkOpenBtn) cmdkOpenBtn.addEventListener("click", openCmdk);
+      if (cmdkBackdrop) {
+        cmdkBackdrop.addEventListener("click", (e) => { if (e.target === cmdkBackdrop) closeCmdk(); });
+      }
+      if (cmdkInput) {
+        cmdkInput.addEventListener("input", () => {
+          const q = cmdkInput.value.trim().toLowerCase();
+          cmdkFiltered = q
+            ? cmdkItems.filter((it) => (it.label + " " + it.group + " " + it.keys).toLowerCase().includes(q))
+            : cmdkItems.slice();
+          cmdkActive = 0;
+          renderCmdk();
+        });
+        cmdkInput.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); cmdkActive = (cmdkActive + 1) % Math.max(1, cmdkFiltered.length); renderCmdk(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); cmdkActive = (cmdkActive - 1 + Math.max(1, cmdkFiltered.length)) % Math.max(1, cmdkFiltered.length); renderCmdk(); }
+          else if (e.key === "Enter" && cmdkFiltered[cmdkActive]) { e.preventDefault(); const it = cmdkFiltered[cmdkActive]; closeCmdk(); it.run(); }
+          else if (e.key === "Escape") { e.preventDefault(); closeCmdk(); }
+        });
+      }
+      window.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          if (cmdkBackdrop?.hidden) openCmdk(); else closeCmdk();
+        } else if (e.key === "Escape" && cmdkBackdrop && !cmdkBackdrop.hidden) {
+          closeCmdk();
+        }
+      });
+    })();
+  </script>
+  <script src="./webrtc-drop.js" defer></script>
+  <script src="./geohash-chat.js" defer></script>
+  <script src="./video-call.js" defer></script>
+</body>
+</html>

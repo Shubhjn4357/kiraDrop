@@ -164,6 +164,27 @@
       }
       if (shaEl) shaEl.hidden = true;
     }
+    card.classList.remove("is-loading");
+  }
+
+  function setCardsLoading(loading) {
+    ["cardAndroid", "cardAndroidTv", "cardWindows", "cardMacos", "cardLinux"].forEach((id) => {
+      const c = document.getElementById(id);
+      if (c) c.classList.toggle("is-loading", loading);
+    });
+  }
+
+  function renderTrackerSkeleton(containerId, title) {
+    const root = document.getElementById(containerId);
+    if (!root) return;
+    clearEl(root);
+    root.appendChild(el("div", "tracker-title", title));
+    const skel = el("div", "skel-row");
+    const b1 = el("span", "skel-bar"); b1.style.width = "50%";
+    const b2 = el("span", "skel-bar"); b2.style.width = "88%"; b2.style.height = "34px"; b2.style.borderRadius = "12px";
+    const b3 = el("span", "skel-bar"); b3.style.width = "72%"; b3.style.height = "34px"; b3.style.borderRadius = "12px";
+    skel.appendChild(b1); skel.appendChild(b2); skel.appendChild(b3);
+    root.appendChild(skel);
   }
 
   function renderWorkflowTracker(containerId, title, workflowFile, runsData, artifacts) {
@@ -209,8 +230,11 @@
     }
 
     const artList = el("div", "artifact-list");
-    if (artifacts && artifacts.length > 0) {
-      artifacts.slice(0, 6).forEach((art) => {
+    const visibleArtifacts = Array.isArray(artifacts)
+      ? artifacts.filter((a) => !(a.name || "").toLowerCase().includes("web"))
+      : [];
+    if (visibleArtifacts.length > 0) {
+      visibleArtifacts.slice(0, 6).forEach((art) => {
         const row = el("div", "artifact-row");
         const nameWrap = el("div", "artifact-name-wrap");
         nameWrap.appendChild(el("span", "artifact-name", art.name || "artifact"));
@@ -220,7 +244,7 @@
         artList.appendChild(row);
       });
     } else {
-      artList.appendChild(el("div", "tracker-empty", "No build artifacts listed on the latest run."));
+      artList.appendChild(el("div", "tracker-empty", "No native build artifacts listed on the latest run."));
     }
     root.appendChild(artList);
   }
@@ -233,7 +257,6 @@
       windows: "cardWindows",
       macos: "cardMacos",
       linux: "cardLinux",
-      web: "cardWebPwa",
     };
 
     Object.values(cardMap).forEach((cid) => {
@@ -241,7 +264,8 @@
       if (c) c.classList.remove("recommended");
     });
 
-    const targetCard = document.getElementById(cardMap[detected] || "cardAndroid");
+    const effectiveOs = cardMap[detected] ? detected : "android";
+    const targetCard = document.getElementById(cardMap[effectiveOs]);
     if (targetCard) targetCard.classList.add("recommended");
 
     const labelMap = {
@@ -249,17 +273,13 @@
       windows: "Download for Windows (.zip)",
       macos: "Download for macOS (.tar.gz)",
       linux: "Download for Linux (.tar.gz)",
-      web: "Launch kiraDrop Web App",
     };
 
-    const pick = picks[detected];
+    const pick = picks[effectiveOs];
     if (heroBtn) {
-      if (detected === "web") {
-        heroBtn.textContent = labelMap.web;
-        heroBtn.onclick = () => { window.location.href = "./"; };
-      } else if (pick && pick.asset) {
+      if (pick && pick.asset) {
         const url = safeHttps(pick.asset.browser_download_url);
-        heroBtn.textContent = `${labelMap[detected]} · ${pick.tag}`;
+        heroBtn.textContent = `${labelMap[effectiveOs]} · ${pick.tag}`;
         heroBtn.onclick = () => triggerDirectDownload(url);
       } else {
         heroBtn.textContent = "Browse Device Downloads";
@@ -270,8 +290,8 @@
     }
     if (heroHint) {
       heroHint.textContent = pick && pick.asset
-        ? `Detected ${detected.toUpperCase()} · Direct download (${formatBytes(pick.asset.size)}) · No GitHub visit needed`
-        : `Choose your device below or launch the Web PWA immediately`;
+        ? `Detected ${effectiveOs.toUpperCase()} · Direct download (${formatBytes(pick.asset.size)}) · No GitHub visit needed`
+        : `Choose your native device below to download the latest build`;
     }
   }
 
@@ -280,6 +300,9 @@
     const refreshBtn = document.getElementById("refreshBuildsBtn");
     if (statusBar) statusBar.textContent = "Checking latest releases & GitHub Actions…";
     if (refreshBtn) refreshBtn.disabled = true;
+    setCardsLoading(true);
+    renderTrackerSkeleton("trackerAndroid", "Android Build Action");
+    renderTrackerSkeleton("trackerOther", "Desktop Platforms Build Action");
 
     const [relResult, androidRunsResult, otherRunsResult] = await Promise.allSettled([
       fetchJson(`${API_BASE}/releases?per_page=10`),
@@ -295,7 +318,6 @@
     const windowsPick = findBestAsset(releases, (n) => n.includes("windows") && (n.endsWith(".zip") || n.endsWith(".exe") || n.endsWith(".msi") || n.endsWith(".jar")), true);
     const macosPick = findBestAsset(releases, (n) => (n.includes("macos") || n.includes("darwin") || n.includes("mac")) && (n.endsWith(".tar.gz") || n.endsWith(".dmg") || n.endsWith(".zip") || n.endsWith(".jar")), true);
     const linuxPick = findBestAsset(releases, (n) => n.includes("linux") && (n.endsWith(".tar.gz") || n.endsWith(".appimage") || n.endsWith(".deb") || n.endsWith(".zip") || n.endsWith(".jar")), true);
-    const webBundlePick = findBestAsset(releases, (n) => n.includes("web-pwa") && (n.endsWith(".tar.gz") || n.endsWith(".zip")), true);
 
     renderCategoryCard("cardAndroid", androidPick, {
       buttonLabel: "Direct Download APK",
@@ -322,11 +344,6 @@
       fileLabel: "Linux x64 Bundle",
       emptyLabel: "Linux archive will appear after next release",
     });
-    renderCategoryCard("cardWebBundle", webBundlePick, {
-      buttonLabel: "Download Offline Web ZIP",
-      fileLabel: "Self-hostable Web PWA bundle",
-      emptyLabel: "Self-hostable bundle will appear after next release",
-    });
 
     const detected = detectDevice();
     applyDetectedOs(detected, {
@@ -334,7 +351,6 @@
       windows: windowsPick,
       macos: macosPick,
       linux: linuxPick,
-      web: webBundlePick,
     });
 
     // Separate artifact fetches for latest Android Action run & Other Platforms Action run

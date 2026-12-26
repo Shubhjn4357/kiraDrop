@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -235,6 +237,9 @@ fun HistoryScreen(
             } else {
                 items(filtered, key = { it.id }) { rec ->
                     var shredMenuOpen by remember(rec.id) { mutableStateOf(false) }
+                    var thumbBounds by remember(rec.id) {
+                        mutableStateOf<com.example.ui.viewmodel.PreviewSourceBounds?>(null)
+                    }
                     val expiresAt = selfDestructTargets[rec.id] ?: 0L
                     val minsLeft = if (expiresAt > 0L) ((expiresAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) else 0L
                     Surface(
@@ -243,7 +248,7 @@ fun HistoryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { viewModel.openHistoryPreview(rec) },
+                            .clickable { viewModel.openHistoryPreview(rec, thumbBounds) },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -253,6 +258,15 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        thumbBounds = com.example.ui.viewmodel.PreviewSourceBounds(
+                                            left = pos.x,
+                                            top = pos.y,
+                                            width = coords.size.width.toFloat(),
+                                            height = coords.size.height.toFloat(),
+                                        )
+                                    }
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                 contentAlignment = Alignment.Center,

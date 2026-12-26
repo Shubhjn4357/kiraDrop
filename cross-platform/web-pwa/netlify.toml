@@ -26,22 +26,22 @@
 
 [[redirects]]
   from = "/chat"
-  to = "/index.html"
+  to = "/app.html"
   status = 200
 
 [[redirects]]
   from = "/chat/"
-  to = "/index.html"
+  to = "/app.html"
   status = 200
 
 [[redirects]]
   from = "/transfer"
-  to = "/index.html"
+  to = "/app.html"
   status = 200
 
 [[redirects]]
   from = "/transfer/"
-  to = "/index.html"
+  to = "/app.html"
   status = 200
 
 [[redirects]]

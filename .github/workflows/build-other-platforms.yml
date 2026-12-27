@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends fakeroot dpkg-deb rpm
+          sudo apt-get install -y --no-install-recommends fakeroot dpkg rpm
 
       - name: Build native Linux installers (.deb & .rpm)
         if: runner.os == 'Linux'

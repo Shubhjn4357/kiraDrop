@@ -50,12 +50,23 @@ jobs:
         id: ver
         shell: bash
         run: |
+          if [ -f "version.properties" ]; then
+            FILE_MAJOR=$(awk -F= '/^VERSION_MAJOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_MINOR=$(awk -F= '/^VERSION_MINOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_PATCH=$(awk -F= '/^VERSION_PATCH=/{print $2}' version.properties | tr -d '[:space:]')
+          fi
+          FILE_MAJOR=${FILE_MAJOR:-2}
+          FILE_MINOR=${FILE_MINOR:-0}
+          FILE_PATCH=${FILE_PATCH:-0}
+          RUN_NUM=${GITHUB_RUN_NUMBER:-0}
+          RESOLVED_PATCH=$(( RUN_NUM > FILE_PATCH ? RUN_NUM : FILE_PATCH ))
+
           if [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG="${{ github.event.inputs.release_tag }}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           else
-            TAG="v2.0.${GITHUB_RUN_NUMBER}"
+            TAG="v${FILE_MAJOR}.${FILE_MINOR}.${RESOLVED_PATCH}"
           fi
           RAW_VER="${TAG#v}"
           RAW_VER="${RAW_VER#V}"
@@ -363,18 +374,33 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets
+          if [ -f "version.properties" ]; then
+            FILE_MAJOR=$(awk -F= '/^VERSION_MAJOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_MINOR=$(awk -F= '/^VERSION_MINOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_PATCH=$(awk -F= '/^VERSION_PATCH=/{print $2}' version.properties | tr -d '[:space:]')
+          fi
+          FILE_MAJOR=${FILE_MAJOR:-2}
+          FILE_MINOR=${FILE_MINOR:-0}
+          FILE_PATCH=${FILE_PATCH:-0}
+          RUN_NUM=${GITHUB_RUN_NUMBER:-0}
+          RESOLVED_PATCH=$(( RUN_NUM > FILE_PATCH ? RUN_NUM : FILE_PATCH ))
+
           TAG="${{ github.event.inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
               TAG="${GITHUB_REF#refs/tags/}"
             else
-              TAG="v2.0.${GITHUB_RUN_NUMBER}"
+              TAG="v${FILE_MAJOR}.${FILE_MINOR}.${RESOLVED_PATCH}"
             fi
           fi
-          if gradle -p cross-platform :composeApp:wasmJsBrowserDistribution --no-daemon; then
+          APP_VER="${TAG#v}"
+          APP_VER="${APP_VER#V}"
+          if KIRADROP_VERSION="${APP_VER}" gradle -p cross-platform :composeApp:wasmJsBrowserDistribution --no-daemon; then
             mkdir -p cross-platform/web-pwa/app-wasm
             cp -R cross-platform/composeApp/build/dist/wasmJs/productionExecutable/* cross-platform/web-pwa/app-wasm/
           fi
+          sed -i "s/const APP_VERSION = \"[^\"]*\";/const APP_VERSION = \"${APP_VER}\";/" cross-platform/web-pwa/app.html
+          sed -i "s/Current version v[0-9][0-9.]*/Current version v${APP_VER}/g" cross-platform/web-pwa/app.html
           OUT_NAME="kiradrop-web-pwa-${TAG}.tar.gz"
           tar -czf "release-assets/${OUT_NAME}" -C cross-platform/web-pwa .
           (cd release-assets && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
@@ -392,16 +418,30 @@ jobs:
     if: always() && (needs.build-desktop.result == 'success' || needs.build-web-pwa.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository for version metadata
+        uses: actions/checkout@v4
+
       - name: Determine release tag
         id: ver
         shell: bash
         run: |
+          if [ -f "version.properties" ]; then
+            FILE_MAJOR=$(awk -F= '/^VERSION_MAJOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_MINOR=$(awk -F= '/^VERSION_MINOR=/{print $2}' version.properties | tr -d '[:space:]')
+            FILE_PATCH=$(awk -F= '/^VERSION_PATCH=/{print $2}' version.properties | tr -d '[:space:]')
+          fi
+          FILE_MAJOR=${FILE_MAJOR:-2}
+          FILE_MINOR=${FILE_MINOR:-0}
+          FILE_PATCH=${FILE_PATCH:-0}
+          RUN_NUM=${GITHUB_RUN_NUMBER:-0}
+          RESOLVED_PATCH=$(( RUN_NUM > FILE_PATCH ? RUN_NUM : FILE_PATCH ))
+
           if [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG="${{ github.event.inputs.release_tag }}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           else
-            TAG="v2.0.${GITHUB_RUN_NUMBER}"
+            TAG="v${FILE_MAJOR}.${FILE_MINOR}.${RESOLVED_PATCH}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 

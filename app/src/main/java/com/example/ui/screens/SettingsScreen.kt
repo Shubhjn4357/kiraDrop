@@ -836,11 +836,10 @@ fun SettingsScreen(
                 }
             }
 
-            // Updates group (GitHub Releases auto-check & simple Check / Update buttons)
+            // Updates group (auto-check & direct in-app Check / Download / Install buttons)
             item(key = "updates") {
-                val repoSlug = settings.updateRepoSlug.ifBlank { FluxProtocol.DEFAULT_GITHUB_REPO }
                 val updateStatusText = when (val u = updateState) {
-                    is UpdateUiState.Checking -> "Checking GitHub Releases…"
+                    is UpdateUiState.Checking -> "Checking for updates…"
                     is UpdateUiState.Available -> "Update v${u.info.version} available!"
                     is UpdateUiState.Downloading -> "Downloading v${u.info.version} (${(u.progress * 100).toInt()}%)…"
                     is UpdateUiState.Ready -> "Update v${u.info.version} ready to install"
@@ -861,13 +860,6 @@ fun SettingsScreen(
                             checked = settings.autoUpdateEnabled,
                             onCheckedChange = { viewModel.updateAutoUpdateEnabled(it) },
                             testTag = "settings_auto_update_switch",
-                        )
-                    }
-                    SettingRow(label = "Source repository") {
-                        PillValueButton(
-                            text = "${FluxProtocol.REPO_HANDLE} · ${repoSlug.substringAfter('/')}",
-                            onClick = { viewModel.openUpdateUrl("https://github.com/$repoSlug") },
-                            testTag = "settings_update_repo_button",
                         )
                     }
                     SettingRow(label = updateStatusText) {

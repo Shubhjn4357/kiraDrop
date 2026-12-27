@@ -1500,7 +1500,7 @@
             <div class="setting-row">
               <div>
                 <strong>Auto-check updates</strong>
-                <small>Checks GitHub Releases &amp; PWA updates automatically</small>
+                <small>Checks for app &amp; PWA updates automatically</small>
               </div>
               <label class="switch" aria-label="Auto-check updates">
                 <input type="checkbox" id="autoCheckUpdatesToggle" checked>
@@ -1519,8 +1519,8 @@
             </div>
             <div class="setting-row">
               <div>
-                <strong>Source repository</strong>
-                <small>@Shubhjn4357 · <a id="updateRepoLink" href="https://github.com/Shubhjn4357/kiradrop" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">Shubhjn4357/kiradrop</a></small>
+                <strong>Other platforms</strong>
+                <small>Install kiraDrop on Windows, macOS, Linux, or Android</small>
               </div>
               <a class="secondary-btn small" href="./download" style="text-decoration:none;">Downloads</a>
             </div>
@@ -2512,7 +2512,6 @@
       const UPD_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
       const autoCheckToggle = document.getElementById("autoCheckUpdatesToggle");
       const autoUpdateToggle = document.getElementById("autoUpdateToggle");
-      const updateRepoLink = document.getElementById("updateRepoLink");
       const directUpdateBtn = document.getElementById("directUpdateBtn");
       const checkUpdateBtn = document.getElementById("checkUpdateBtn");
       const updateStatusLine = document.getElementById("updateStatusLine");
@@ -2559,10 +2558,6 @@
         try { localStorage.setItem(UPD_PREFS_KEY, JSON.stringify(merged)); } catch (_) {}
         autoCheckToggle.checked = merged.autoCheck;
         autoUpdateToggle.checked = merged.autoUpdate;
-        if (updateRepoLink) {
-          updateRepoLink.textContent = merged.repo;
-          updateRepoLink.href = `https://github.com/${merged.repo}`;
-        }
         return merged;
       }
       function parseSemver(v) {

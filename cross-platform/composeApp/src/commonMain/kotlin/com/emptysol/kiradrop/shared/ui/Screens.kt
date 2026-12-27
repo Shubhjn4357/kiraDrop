@@ -1105,12 +1105,6 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    Text(
-                        text = "Maintained by @Shubhjn4357 · github.com/${settings.repoSlug}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = FontFamily.Monospace,
-                    )
                 }
             }
         }

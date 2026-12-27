@@ -226,6 +226,7 @@ fun TransferCompleteCelebration(
     triggerKey: Int,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "Transfer Complete",
 ) {
     if (triggerKey == 0) return
     val progress = remember(triggerKey) { Animatable(0f) }
@@ -307,7 +308,7 @@ fun TransferCompleteCelebration(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Transfer Complete",
+                    text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = successColor,
                 )

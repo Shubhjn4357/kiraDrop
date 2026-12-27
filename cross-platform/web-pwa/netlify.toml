@@ -16,46 +16,31 @@
 
 [[redirects]]
   from = "/download.html"
-  to = "/download"
+  to = "/download/"
   status = 301
 
 [[redirects]]
   from = "/donload"
-  to = "/download"
+  to = "/download/"
   status = 301
 
 [[redirects]]
   from = "/donload/"
-  to = "/download"
+  to = "/download/"
   status = 301
 
 [[redirects]]
   from = "/donwload"
-  to = "/download"
+  to = "/download/"
   status = 301
 
 [[redirects]]
   from = "/donwload/"
-  to = "/download"
-  status = 301
-
-[[redirects]]
-  from = "/chat/"
-  to = "/chat"
-  status = 301
-
-[[redirects]]
-  from = "/transfer/"
-  to = "/transfer"
+  to = "/download/"
   status = 301
 
 [[redirects]]
   from = "/download"
-  to = "/download/index.html"
-  status = 200
-
-[[redirects]]
-  from = "/download/"
   to = "/download/index.html"
   status = 200
 
@@ -67,9 +52,4 @@
 [[redirects]]
   from = "/transfer"
   to = "/app.html"
-  status = 200
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
   status = 200

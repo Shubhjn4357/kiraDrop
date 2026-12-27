@@ -7,9 +7,7 @@
     { "source": "/donload", "destination": "/download", "permanent": true },
     { "source": "/donload/", "destination": "/download", "permanent": true },
     { "source": "/donwload", "destination": "/download", "permanent": true },
-    { "source": "/donwload/", "destination": "/download", "permanent": true },
-    { "source": "/chat/", "destination": "/chat", "permanent": true },
-    { "source": "/transfer/", "destination": "/transfer", "permanent": true }
+    { "source": "/donwload/", "destination": "/download", "permanent": true }
   ],
   "rewrites": [
     { "source": "/chat", "destination": "/app.html" },

@@ -910,6 +910,118 @@
       .mini-transfer-bar { bottom: 20px; left: calc(50% + 44px); }
     }
 
+    /* Animated Receive Progress & Complete Card */
+    .rx-toast {
+      position: fixed;
+      right: 18px;
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      width: min(360px, calc(100vw - 28px));
+      background: var(--glass-bg, rgba(30, 26, 21, 0.94));
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(229, 195, 132, 0.22);
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+      z-index: 75;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: rxSlideIn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .rx-toast[hidden] { display: none; }
+    .rx-toast.is-complete { border-color: rgba(129, 201, 149, 0.42); }
+    @media (min-width: 840px) {
+      .rx-toast { bottom: 24px; right: 24px; }
+    }
+    @keyframes rxSlideIn {
+      from { opacity: 0; transform: translateY(18px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .rx-head { display: flex; align-items: center; gap: 14px; }
+    .rx-ring-wrap {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+    }
+    .rx-ring-wrap svg.rx-ring { width: 56px; height: 56px; transform: rotate(-90deg); }
+    .rx-ring-bg { stroke: rgba(255, 255, 255, 0.12); fill: none; stroke-width: 4.5; }
+    .rx-ring-fg {
+      stroke: var(--accent);
+      fill: none;
+      stroke-width: 4.5;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.18s linear, stroke 0.28s ease;
+    }
+    .rx-toast.is-complete .rx-ring-fg { stroke: var(--ok, #81c995); }
+    .rx-ring-pct {
+      position: absolute;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .rx-check-svg {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      color: var(--ok, #81c995);
+      opacity: 0;
+      transform: scale(0.5);
+      transition: opacity 0.25s ease, transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .rx-check-svg path {
+      stroke-dasharray: 28;
+      stroke-dashoffset: 28;
+      transition: stroke-dashoffset 0.38s ease 0.1s;
+    }
+    .rx-toast.is-complete .rx-ring-pct { opacity: 0; }
+    .rx-toast.is-complete .rx-check-svg { opacity: 1; transform: scale(1); }
+    .rx-toast.is-complete .rx-check-svg path { stroke-dashoffset: 0; }
+    .rx-ripple {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--ok, #81c995);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .rx-toast.is-complete .rx-ripple {
+      animation: rxRipple 0.72s ease-out;
+    }
+    @keyframes rxRipple {
+      0% { opacity: 0.7; transform: scale(0.76); }
+      100% { opacity: 0; transform: scale(1.42); }
+    }
+    .rx-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .rx-title { font-size: 14px; font-weight: 800; color: var(--text); }
+    .rx-toast.is-complete .rx-title { color: var(--ok, #81c995); }
+    .rx-file { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rx-sub { font-size: 11.5px; color: var(--muted); }
+    .rx-actions { display: flex; gap: 8px; }
+    .rx-actions a, .rx-actions button {
+      flex: 1;
+      height: 38px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      cursor: pointer;
+      border: 0;
+    }
+    .rx-btn-save { background: var(--ok, #81c995); color: #0e1d12; }
+    .rx-btn-close { background: var(--surface-elev); color: var(--text); }
+    @media (prefers-reduced-motion: reduce) {
+      .rx-toast, .rx-toast.is-complete .rx-ripple { animation: none; }
+      .rx-ring-fg, .rx-check-svg, .rx-check-svg path { transition: none; }
+    }
+
     /* Command Palette (Ctrl/Cmd + K) */
     .cmdk-trigger {
       display: inline-flex; align-items: center; gap: 6px;
@@ -1561,6 +1673,32 @@
     </div>
   </div>
 
+  <!-- ANIMATED RECEIVE PROGRESS & COMPLETE CARD -->
+  <div id="rxToast" class="rx-toast" hidden role="status" aria-live="polite">
+    <div class="rx-head">
+      <div class="rx-ring-wrap" aria-hidden="true">
+        <span class="rx-ripple"></span>
+        <svg class="rx-ring" viewBox="0 0 56 56">
+          <circle class="rx-ring-bg" cx="28" cy="28" r="23"></circle>
+          <circle id="rxRingFg" class="rx-ring-fg" cx="28" cy="28" r="23" stroke-dasharray="144.5" stroke-dashoffset="144.5"></circle>
+        </svg>
+        <span id="rxRingPct" class="rx-ring-pct">0%</span>
+        <svg class="rx-check-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5"></path>
+        </svg>
+      </div>
+      <div class="rx-meta">
+        <div id="rxTitle" class="rx-title">Receiving file…</div>
+        <div id="rxFile" class="rx-file">Waiting for data…</div>
+        <div id="rxSub" class="rx-sub">0%</div>
+      </div>
+    </div>
+    <div id="rxActions" class="rx-actions" hidden>
+      <a id="rxSaveLink" class="rx-btn-save" href="#" download>Save file</a>
+      <button id="rxCloseBtn" type="button" class="rx-btn-close">Done</button>
+    </div>
+  </div>
+
   <!-- COMMAND PALETTE (CTRL/CMD + K) -->
   <div id="cmdkBackdrop" class="cmdk-backdrop" hidden role="dialog" aria-modal="true" aria-label="Command palette">
     <div class="cmdk-panel">
@@ -1653,6 +1791,7 @@
         if (p.endsWith("/chat")) return p.slice(0, -5);
         if (p.endsWith("/transfer")) return p.slice(0, -9);
         if (p.endsWith("/app.html")) return p.slice(0, -9);
+        if (p.endsWith("/app")) return p.slice(0, -4);
         if (p.endsWith("/index.html")) return p.slice(0, -11);
         return p;
       })();
@@ -2370,7 +2509,9 @@
         if (latestReleaseVersion) saveUpdatePrefs({ skippedVersion: latestReleaseVersion });
         updateModal.hidden = true;
       });
+      let userRequestedReload = false;
       updateReloadBtn.addEventListener("click", () => {
+        userRequestedReload = true;
         if (pendingSwWorker) pendingSwWorker.postMessage({ type: "SKIP_WAITING" });
         else window.location.reload();
       });
@@ -2378,7 +2519,17 @@
       if ("serviceWorker" in navigator) {
         let refreshing = false;
         navigator.serviceWorker.addEventListener("controllerchange", () => {
-          if (!refreshing) { refreshing = true; window.location.reload(); }
+          // Only reload when the user explicitly clicked Update/Reload (prevents SW auto-reload loops).
+          if (!userRequestedReload || refreshing) return;
+          refreshing = true;
+          try {
+            const k = "kiradrop_sw_reload_at";
+            const last = Number(sessionStorage.getItem(k) || "0");
+            const now = Date.now();
+            if (now - last < 10000) return;
+            sessionStorage.setItem(k, String(now));
+          } catch (_) {}
+          window.location.reload();
         });
         window.addEventListener("load", () => {
           navigator.serviceWorker.register("./sw.js").then((reg) => {
@@ -2387,18 +2538,14 @@
               if (!worker) return;
               pendingSwWorker = worker;
               const prefs = loadUpdatePrefs();
-              if (prefs.autoUpdate) {
-                worker.postMessage({ type: "SKIP_WAITING" });
-              } else {
-                openUpdatePopup({
-                  title: "Web App Update Ready",
-                  sub: "A newer version of kiraDrop Web has finished downloading.",
-                  status: "Tap below to refresh cleanly.",
-                  showReload: true,
-                  releaseUrl: `https://github.com/${prefs.repo}/releases/latest`,
-                  showSkip: false
-                });
-              }
+              openUpdatePopup({
+                title: "Web App Update Ready",
+                sub: "A newer version of kiraDrop Web has finished downloading.",
+                status: "Tap below to refresh cleanly.",
+                showReload: true,
+                releaseUrl: `https://github.com/${prefs.repo}/releases/latest`,
+                showSkip: false
+              });
             };
             if (reg.waiting) handleWaiting(reg.waiting);
             reg.addEventListener("updatefound", () => {
@@ -2427,7 +2574,7 @@
         const max = Math.max(1, Number(rtcProgressEl.max) || 100);
         const val = Math.max(0, Number(rtcProgressEl.value) || 0);
         const pct = Math.min(100, Math.round((val / max) * 100));
-        const running = !rtcProgressEl.hidden && pct > 0 && pct < 100;
+        const running = !rtcProgressEl.hidden && pct > 0 && pct <= 100;
         const onSendTab = panels.send && !panels.send.hidden;
         if (running && !onSendTab) {
           miniTxBar.hidden = false;
@@ -2435,7 +2582,7 @@
           if (miniTxFill) miniTxFill.style.width = pct + "%";
           if (miniTxLabel) {
             const msg = (rtcStatusEl?.textContent || "").trim();
-            miniTxLabel.textContent = msg ? msg.slice(0, 48) : "Transfer in progress…";
+            miniTxLabel.textContent = msg ? msg.slice(0, 48) : (pct >= 100 ? "Transfer complete!" : "Transfer in progress…");
           }
         } else {
           miniTxBar.hidden = true;
@@ -2454,6 +2601,56 @@
         const jumpToSend = () => selectTab("send", true);
         miniTxBar.addEventListener("click", jumpToSend);
         miniTxBar.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jumpToSend(); } });
+      }
+
+      // Global animated receive progress & completion card
+      const rxToast = document.getElementById("rxToast");
+      const rxRingFg = document.getElementById("rxRingFg");
+      const rxRingPct = document.getElementById("rxRingPct");
+      const rxTitle = document.getElementById("rxTitle");
+      const rxFile = document.getElementById("rxFile");
+      const rxSub = document.getElementById("rxSub");
+      const rxActions = document.getElementById("rxActions");
+      const rxSaveLink = document.getElementById("rxSaveLink");
+      const rxCloseBtn = document.getElementById("rxCloseBtn");
+      const RX_CIRC = 144.5;
+      function fmtBytesShort(b) {
+        const n = Math.max(0, Number(b) || 0);
+        if (n < 1024) return n + " B";
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+        return (n / (1024 * 1024)).toFixed(1) + " MB";
+      }
+      window.__kiraNotifyReceive = function(payload) {
+        if (!rxToast || !payload) return;
+        const pct = Math.max(0, Math.min(100, Math.round(Number(payload.progress) || 0)));
+        const isDone = payload.phase === "complete";
+        rxToast.hidden = false;
+        rxToast.classList.toggle("is-complete", isDone);
+        if (rxRingFg) rxRingFg.style.strokeDashoffset = String(RX_CIRC * (1 - (isDone ? 100 : pct) / 100));
+        if (rxRingPct) rxRingPct.textContent = (isDone ? 100 : pct) + "%";
+        if (rxTitle) rxTitle.textContent = isDone ? "File received!" : "Receiving file…";
+        if (rxFile) rxFile.textContent = payload.name || "Incoming file";
+        if (rxSub) {
+          if (isDone) {
+            rxSub.textContent = `${fmtBytesShort(payload.total || payload.received)} · Saved cleanly`;
+          } else {
+            const total = Number(payload.total) || 0;
+            rxSub.textContent = total > 0
+              ? `${fmtBytesShort(payload.received)} / ${fmtBytesShort(total)} · ${pct}%`
+              : `${fmtBytesShort(payload.received)} received`;
+          }
+        }
+        if (rxActions) rxActions.hidden = !isDone;
+        if (isDone && rxSaveLink && payload.url) {
+          rxSaveLink.href = payload.url;
+          rxSaveLink.download = payload.name || "received_file";
+        }
+      };
+      if (rxCloseBtn && rxToast) {
+        rxCloseBtn.addEventListener("click", () => {
+          rxToast.hidden = true;
+          rxToast.classList.remove("is-complete");
+        });
       }
 
       // Command Palette (Ctrl/Cmd + K)

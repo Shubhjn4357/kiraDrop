@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#181511">
-  <title>kiraDrop — Opening Page…</title>
+  <title>kiraDrop — Page Not Found</title>
   <script>
     (function () {
       var rawPath = window.location.pathname || "/";
@@ -12,7 +12,7 @@
       var search = window.location.search || "";
       var hash = window.location.hash || "";
 
-      function redirectTo(rel, extraQuery) {
+      function safeRedirect(rel, extraQuery) {
         var idx = -1;
         var targets = ["/donload", "/donwload", "/download.html", "/download", "/chat", "/transfer"];
         for (var i = 0; i < targets.length; i++) {
@@ -32,19 +32,29 @@
           var s = sp.toString();
           qs = s ? "?" + s : "";
         }
-        window.location.replace(base + rel + qs + hash);
+        var dest = base + rel + qs + hash;
+        // Loop guard: never redirect twice within 10 seconds or to the exact same URL.
+        if (dest === rawPath + search + hash) return;
+        try {
+          var key = "kiradrop_404_hop";
+          var last = Number(sessionStorage.getItem(key) || "0");
+          var now = Date.now();
+          if (now - last < 10000) return;
+          sessionStorage.setItem(key, String(now));
+        } catch (_) {}
+        window.location.replace(dest);
       }
 
       if (norm.endsWith("/donload") || norm.endsWith("/donwload") || norm.endsWith("/download.html") || norm.endsWith("/download")) {
-        redirectTo("/download/");
+        safeRedirect("/download/");
         return;
       }
       if (norm.endsWith("/chat")) {
-        redirectTo("/app.html", { tab: "mesh" });
+        safeRedirect("/app.html", { tab: "mesh" });
         return;
       }
       if (norm.endsWith("/transfer")) {
-        redirectTo("/app.html", { tab: "receive" });
+        safeRedirect("/app.html", { tab: "receive" });
         return;
       }
     })();

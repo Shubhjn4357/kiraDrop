@@ -1,9 +1,5 @@
-/download.html /download 301
-/donload /download 301
-/donload/ /download 301
-/donwload /download 301
-/donwload/ /download 301
-/chat/ /chat 301
-/transfer/ /transfer 301
-/chat /app 200
-/transfer /app 200
+/download.html /download/ 301
+/donload /download/ 301
+/donload/ /download/ 301
+/donwload /download/ 301
+/donwload/ /download/ 301

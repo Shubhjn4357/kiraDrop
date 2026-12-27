@@ -106,6 +106,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.feedback.FeedbackCue
+import com.example.core.model.TransferDirection
+import com.example.core.model.TransferStatus
 import com.example.core.model.formatBytes
 import com.example.core.nfc.NfcPairingHelper
 import com.example.core.network.LocalNetworkAccess
@@ -113,6 +115,7 @@ import com.example.core.util.DeviceFormFactor
 import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.FilePreviewDialog
 import com.example.ui.components.FloatingSpringBottomBar
+import com.example.ui.components.ReceiveProgressDrawer
 import com.example.ui.components.UpdatePopupDialog
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LaunchSplashScreen
@@ -449,9 +452,54 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
     }
 
     var dismissedIncomingId by remember { mutableStateOf<String?>(null) }
+    var trackedReceiveSessionId by remember { mutableStateOf<String?>(null) }
+    var minimizedReceiveSessionIds by remember { mutableStateOf(setOf<String>()) }
+    var doneReceiveSessionIds by remember { mutableStateOf(setOf<String>()) }
+    var initialReceiveIds by remember { mutableStateOf<Set<String>?>(null) }
+
     LaunchedEffect(pendingIncoming.map { it.sessionId }) {
         if (dismissedIncomingId != null && pendingIncoming.none { it.sessionId == dismissedIncomingId }) {
             dismissedIncomingId = null
+        }
+    }
+
+    LaunchedEffect(activeTransfers) {
+        val receiveTransfers = activeTransfers.filter { it.direction == TransferDirection.RECEIVE }
+        if (initialReceiveIds == null) {
+            initialReceiveIds = receiveTransfers
+                .filter { it.status == TransferStatus.COMPLETED || it.status == TransferStatus.FAILED || it.status == TransferStatus.CANCELLED }
+                .map { it.id }
+                .toSet()
+        }
+        val seed = initialReceiveIds.orEmpty()
+        val liveOrNew = receiveTransfers.filter { it.id !in seed }
+        val activeCandidate = liveOrNew
+            .filter {
+                (it.status == TransferStatus.IN_PROGRESS || it.status == TransferStatus.PAUSED) &&
+                    it.sessionId !in minimizedReceiveSessionIds &&
+                    it.sessionId !in doneReceiveSessionIds
+            }
+            .maxByOrNull { it.startedAtMs }
+        val completedCandidate = liveOrNew
+            .filter {
+                it.status == TransferStatus.COMPLETED &&
+                    it.sessionId !in minimizedReceiveSessionIds &&
+                    it.sessionId !in doneReceiveSessionIds
+            }
+            .maxByOrNull { it.startedAtMs }
+
+        val currentSessionStillTracked = trackedReceiveSessionId?.let { sid ->
+            sid !in minimizedReceiveSessionIds &&
+                sid !in doneReceiveSessionIds &&
+                receiveTransfers.any { it.sessionId == sid && it.status != TransferStatus.CANCELLED }
+        } == true
+
+        if (activeCandidate != null && !currentSessionStillTracked) {
+            trackedReceiveSessionId = activeCandidate.sessionId
+        } else if (completedCandidate != null && !currentSessionStillTracked) {
+            trackedReceiveSessionId = completedCandidate.sessionId
+        } else if (!currentSessionStillTracked && trackedReceiveSessionId != null) {
+            trackedReceiveSessionId = null
         }
     }
 
@@ -1026,8 +1074,12 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                         }
                         Button(
                             onClick = {
+                                val acceptedSessionId = activeIncoming.sessionId
                                 dismissedIncomingId = null
-                                fluxViewModel.respondIncoming(activeIncoming.sessionId, true)
+                                minimizedReceiveSessionIds = minimizedReceiveSessionIds - acceptedSessionId
+                                doneReceiveSessionIds = doneReceiveSessionIds - acceptedSessionId
+                                trackedReceiveSessionId = acceptedSessionId
+                                fluxViewModel.respondIncoming(acceptedSessionId, true)
                                 if (currentRoute != FluxDestination.Receive.route) {
                                     navigateTab(FluxDestination.Receive.route)
                                 }
@@ -1045,6 +1097,54 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                 }
             },
             confirmButton = {},
+        )
+    }
+
+    val receiveDrawerSessionId = trackedReceiveSessionId
+    val receiveDrawerTransfers = remember(activeTransfers, receiveDrawerSessionId) {
+        if (receiveDrawerSessionId.isNullOrBlank()) emptyList()
+        else activeTransfers
+            .filter { it.direction == TransferDirection.RECEIVE && it.sessionId == receiveDrawerSessionId && it.status != TransferStatus.CANCELLED }
+            .sortedBy { it.startedAtMs }
+    }
+    if (
+        !(isTv && !useFullUiOnTv) &&
+        (activeIncoming == null || activeIncoming.sessionId == dismissedIncomingId) &&
+        receiveDrawerSessionId != null &&
+        receiveDrawerTransfers.isNotEmpty()
+    ) {
+        ReceiveProgressDrawer(
+            sessionTransfers = receiveDrawerTransfers,
+            speedHistory = speedHistory,
+            onTogglePause = { id -> fluxViewModel.toggleTransferPause(id) },
+            onCancel = { id -> fluxViewModel.cancelTransfer(id) },
+            onOpenFile = { transfer ->
+                val uriStr = transfer.localUri
+                if (!uriStr.isNullOrBlank()) {
+                    val launched = runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(uriStr), transfer.mimeType.ifBlank { "*/*" })
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        appCtx.startActivity(intent)
+                    }.isSuccess
+                    if (!launched) {
+                        fluxViewModel.showBanner("No viewer found — opening History")
+                        navController.navigate(ROUTE_HISTORY)
+                    }
+                } else {
+                    navController.navigate(ROUTE_HISTORY)
+                }
+            },
+            onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
+            onMinimize = {
+                minimizedReceiveSessionIds = minimizedReceiveSessionIds + receiveDrawerSessionId
+                trackedReceiveSessionId = null
+            },
+            onDone = {
+                doneReceiveSessionIds = doneReceiveSessionIds + receiveDrawerSessionId
+                trackedReceiveSessionId = null
+            },
         )
     }
 

@@ -227,6 +227,7 @@
       const empty = receivedListEl.querySelector(".empty-state");
       if (empty) empty.remove();
       receivedListEl.prepend(row);
+      return url;
     }
 
     function bindChannel(channel) {
@@ -252,11 +253,18 @@
               incomingBytes = 0;
               setProgress(0);
               setRtcStatus(`Receiving ${sanitizeFileName(incomingMeta.name)}…`);
+              if (typeof window.__kiraNotifyReceive === "function") {
+                window.__kiraNotifyReceive({ phase: "progress", name: sanitizeFileName(incomingMeta.name), received: 0, total: incomingMeta.size, progress: 0 });
+              }
             } else if (msg.kind === "done" && incomingMeta) {
+              const safeName = sanitizeFileName(incomingMeta.name);
               const blob = new Blob(incomingChunks, { type: incomingMeta.type });
-              appendDownloadRow(incomingMeta.name, blob);
+              const blobUrl = appendDownloadRow(safeName, blob);
               setProgress(100);
-              setRtcStatus(`Received ${sanitizeFileName(incomingMeta.name)}!`, "ok");
+              setRtcStatus(`Received ${safeName}!`, "ok");
+              if (typeof window.__kiraNotifyReceive === "function") {
+                window.__kiraNotifyReceive({ phase: "complete", name: safeName, received: blob.size, total: blob.size, progress: 100, url: blobUrl });
+              }
               incomingMeta = null;
               incomingChunks = [];
               incomingBytes = 0;
@@ -267,8 +275,12 @@
         if (incomingMeta) {
           incomingChunks.push(event.data);
           incomingBytes += event.data.byteLength;
+          const pct = incomingMeta.size > 0 ? Math.min(99, (incomingBytes / incomingMeta.size) * 100) : 0;
           if (incomingMeta.size > 0) {
-            setProgress((incomingBytes / incomingMeta.size) * 100);
+            setProgress(pct);
+          }
+          if (typeof window.__kiraNotifyReceive === "function") {
+            window.__kiraNotifyReceive({ phase: "progress", name: sanitizeFileName(incomingMeta.name), received: incomingBytes, total: incomingMeta.size, progress: pct });
           }
         }
       };

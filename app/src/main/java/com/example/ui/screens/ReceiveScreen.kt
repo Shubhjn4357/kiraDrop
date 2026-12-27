@@ -118,6 +118,7 @@ fun ReceiveScreen(
     var completedIdsSeen by remember { mutableStateOf(setOf<String>()) }
     var celebrationKey by remember { mutableIntStateOf(0) }
     var celebrationFileName by remember { mutableStateOf("") }
+    var celebrationTitle by remember { mutableStateOf("Transfer Complete") }
 
     LaunchedEffect(activeTransfers) {
         val newlyDone = activeTransfers.firstOrNull {
@@ -126,6 +127,11 @@ fun ReceiveScreen(
         if (newlyDone != null) {
             completedIdsSeen = completedIdsSeen + newlyDone.id
             celebrationFileName = newlyDone.fileName
+            celebrationTitle = if (newlyDone.direction == com.example.core.model.TransferDirection.RECEIVE) {
+                "File Received"
+            } else {
+                "Transfer Complete"
+            }
             celebrationKey += 1
         }
     }
@@ -362,6 +368,7 @@ fun ReceiveScreen(
             ) {
                 TransferCompleteCelebration(
                     fileName = celebrationFileName,
+                    title = celebrationTitle,
                     triggerKey = celebrationKey,
                     onDismiss = { celebrationKey = 0 },
                     modifier = Modifier.padding(top = 14.dp),

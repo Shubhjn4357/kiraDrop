@@ -438,6 +438,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 fluxViewModel.syncLocalNetworkPermission()
+                fluxViewModel.resumePendingUpdateInstall()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

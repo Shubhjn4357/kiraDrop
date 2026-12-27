@@ -1,5 +1,6 @@
 package com.example.core.update
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.core.protocol.FluxProtocol
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,12 @@ sealed interface UpdateUiState {
     data class Downloading(val info: ReleaseUpdateInfo, val progress: Float, val downloadedBytes: Long, val totalBytes: Long) : UpdateUiState
     data class Ready(val info: ReleaseUpdateInfo, val result: DownloadedUpdateResult) : UpdateUiState
     data class Error(val message: String) : UpdateUiState
+}
+
+sealed interface InstallLaunchResult {
+    data object Launched : InstallLaunchResult
+    data object NeedsUnknownSourcesPermission : InstallLaunchResult
+    data class Failed(val reason: String) : InstallLaunchResult
 }
 
 object AppUpdateChecker {
@@ -197,9 +205,10 @@ object AppUpdateChecker {
         runCatching {
             require(info.downloadUrl.startsWith("https://")) { "No direct HTTPS APK asset in this release" }
             val safeName = info.assetName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "kiraDrop-${info.version}.apk" }
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val updatesDir = File(context.filesDir, "updates").apply { mkdirs() }
             updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
-            val tempFile = File(updatesDir, safeName)
+            File(context.cacheDir, "updates").listFiles()?.forEach { runCatching { it.delete() } }
+            val apkFile = File(updatesDir, safeName)
 
             val conn = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -218,7 +227,7 @@ object AppUpdateChecker {
             val digest = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
             conn.inputStream.use { input ->
-                FileOutputStream(tempFile).use { output ->
+                FileOutputStream(apkFile).use { output ->
                     val buf = ByteArray(64 * 1024)
                     var read = input.read(buf)
                     while (read >= 0) {
@@ -242,15 +251,16 @@ object AppUpdateChecker {
                 actualSha.equals(expectedSha, ignoreCase = true)
             } else null
             if (verified == false) {
-                tempFile.delete()
+                apkFile.delete()
                 error("SHA-256 checksum mismatch — download removed for safety")
             }
 
-            var savedLocation = "App cache / Share"
-            var uriString = FileProvider.getUriForFile(
+            var savedLocation = "App updates / Ready to install"
+            // Always keep the FileProvider URI for Android PackageInstaller (MediaStore URIs fail on API 29+).
+            val uriString = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
-                tempFile,
+                apkFile,
             ).toString()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -265,13 +275,12 @@ object AppUpdateChecker {
                 if (destUri != null) {
                     runCatching {
                         resolver.openOutputStream(destUri)?.use { out ->
-                            tempFile.inputStream().use { inp -> inp.copyTo(out) }
+                            apkFile.inputStream().use { inp -> inp.copyTo(out) }
                         }
                         values.clear()
                         values.put(MediaStore.Downloads.IS_PENDING, 0)
                         resolver.update(destUri, values, null, null)
                         savedLocation = "Downloads/kiraDrop/$safeName"
-                        uriString = destUri.toString()
                     }
                 }
             }
@@ -315,25 +324,64 @@ object AppUpdateChecker {
         }
     }
 
-    fun openDownloadedFile(context: Context, uriString: String) {
-        runCatching {
-            val uri = Uri.parse(uriString)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun openDownloadedFile(context: Context, uriString: String): InstallLaunchResult {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-        }.onFailure {
-            runCatching {
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/vnd.android.package-archive"
-                    putExtra(Intent.EXTRA_STREAM, Uri.parse(uriString))
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(share, "Open update APK").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                })
+            return if (runCatching { context.startActivity(settingsIntent) }.isSuccess) {
+                InstallLaunchResult.NeedsUnknownSourcesPermission
+            } else {
+                InstallLaunchResult.Failed("Enable 'Install unknown apps' for ${FluxProtocol.APP_BRAND} in Settings.")
             }
         }
+
+        val resolvedUri = resolveInstallableApkUri(context, uriString)
+            ?: return InstallLaunchResult.Failed("Update APK file not found — tap Check now to download again.")
+
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(resolvedUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = ClipData.newRawUri("APK", resolvedUri)
+        }
+        if (runCatching { context.startActivity(viewIntent) }.isSuccess) {
+            return InstallLaunchResult.Launched
+        }
+
+        @Suppress("DEPRECATION")
+        val legacyInstallIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = resolvedUri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_RETURN_RESULT, false)
+            clipData = ClipData.newRawUri("APK", resolvedUri)
+        }
+        if (runCatching { context.startActivity(legacyInstallIntent) }.isSuccess) {
+            return InstallLaunchResult.Launched
+        }
+
+        return InstallLaunchResult.Failed("Could not open APK installer — open it from Downloads/kiraDrop.")
+    }
+
+    private fun resolveInstallableApkUri(context: Context, uriString: String): Uri? {
+        val parsed = runCatching { Uri.parse(uriString) }.getOrNull()
+        val authority = "${context.packageName}.fileprovider"
+        if (parsed != null && parsed.scheme == "content" && parsed.authority == authority) {
+            return parsed
+        }
+        val latestLocalApk = listOf(
+            File(context.filesDir, "updates"),
+            File(context.cacheDir, "updates"),
+        )
+            .flatMap { dir -> dir.listFiles()?.toList().orEmpty() }
+            .filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) && it.length() > 0L }
+            .maxByOrNull { it.lastModified() }
+        if (latestLocalApk != null) {
+            return runCatching { FileProvider.getUriForFile(context, authority, latestLocalApk) }.getOrNull()
+        }
+        return parsed
     }
 }

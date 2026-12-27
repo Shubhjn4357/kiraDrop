@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.feedback.FeedbackCue
@@ -48,6 +49,7 @@ import com.example.core.protocol.DevicePlatform
 import com.example.core.protocol.FluxProtocol
 import com.example.core.protocol.PairingLinkParser
 import com.example.core.update.AppUpdateChecker
+import com.example.core.update.InstallLaunchResult
 import com.example.core.update.ReleaseUpdateInfo
 import com.example.core.update.UpdateUiState
 import com.example.core.security.EncryptedVaultManager
@@ -2986,8 +2988,40 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         AppUpdateChecker.openExternalUrl(getApplication(), url)
     }
 
+    @Volatile
+    private var pendingInstallApkUri: String? = null
+
     fun openDownloadedUpdate(uriString: String) {
-        AppUpdateChecker.openDownloadedFile(getApplication(), uriString)
+        val targetUri = uriString.ifBlank {
+            (_updateState.value as? UpdateUiState.Ready)?.result?.uriString.orEmpty()
+        }
+        if (targetUri.isBlank()) {
+            showBanner("Update APK not found — tap Check now to download again")
+            return
+        }
+        when (val result = AppUpdateChecker.openDownloadedFile(getApplication(), targetUri)) {
+            InstallLaunchResult.Launched -> {
+                pendingInstallApkUri = null
+            }
+            InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                pendingInstallApkUri = targetUri
+                showBanner("Enable 'Allow from this source' for ${FluxProtocol.APP_BRAND}, then return to install")
+            }
+            is InstallLaunchResult.Failed -> {
+                pendingInstallApkUri = null
+                showBanner(result.reason)
+            }
+        }
+    }
+
+    fun resumePendingUpdateInstall() {
+        val pending = pendingInstallApkUri ?: return
+        val app = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !app.packageManager.canRequestPackageInstalls()) {
+            return
+        }
+        pendingInstallApkUri = null
+        openDownloadedUpdate(pending)
     }
 
     fun checkForAppUpdates(manual: Boolean = true) {

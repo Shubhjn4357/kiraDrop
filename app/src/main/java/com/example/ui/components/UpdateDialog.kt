@@ -216,7 +216,7 @@ fun UpdatePopupDialog(
                             )
                         }
                         Text(
-                            text = "Tap Open APK to install or view it in your Downloads folder.",
+                            text = "Tap Install APK to start the Android installer (a copy is also saved in Downloads).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

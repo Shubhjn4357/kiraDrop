@@ -96,12 +96,98 @@ private data class SignalSlot(
 )
 
 fun main(args: Array<String>) {
-    val port = args.firstOrNull { it.startsWith("--port=") }?.substringAfter("=")?.toIntOrNull() ?: 53317
+    DesktopLogger.init()
+    try {
+        runDesktopApp(args)
+    } catch (t: Throwable) {
+        DesktopLogger.error("Fatal startup error", t)
+        DesktopLogger.showFatalDialog(t)
+        kotlin.system.exitProcess(1)
+    }
+}
+
+private object DesktopLogger {
+    val logFile: File by lazy {
+        val dir = File(System.getProperty("user.home"), ".kiradrop").apply { mkdirs() }
+        File(dir, "desktop.log")
+    }
+
+    fun init() {
+        runCatching {
+            if (logFile.exists() && logFile.length() > 512 * 1024) {
+                val backup = File(logFile.parentFile, "desktop.log.prev")
+                if (backup.exists()) backup.delete()
+                logFile.renameTo(backup)
+            }
+            val header = "\n=== kiraDrop Desktop v${DesktopUpdater.APP_VERSION} started ${java.time.Instant.now()} | Java ${System.getProperty("java.version")} | OS ${System.getProperty("os.name")} ===\n"
+            logFile.appendText(header)
+        }
+    }
+
+    fun info(msg: String) {
+        println(msg)
+        runCatching { logFile.appendText("[INFO] $msg\n") }
+    }
+
+    fun error(msg: String, t: Throwable? = null) {
+        System.err.println(msg)
+        t?.printStackTrace(System.err)
+        runCatching {
+            val sw = java.io.StringWriter()
+            t?.printStackTrace(java.io.PrintWriter(sw))
+            logFile.appendText("[ERROR] $msg\n$sw\n")
+        }
+    }
+
+    fun showFatalDialog(t: Throwable) {
+        runCatching {
+            if (java.awt.GraphicsEnvironment.isHeadless()) return
+            val detail = "${t::class.java.simpleName}: ${t.message ?: "Unknown startup error"}\n\nLog saved to:\n${logFile.absolutePath}"
+            val options = arrayOf("Open Log Folder", "Copy Error", "Close")
+            val choice = javax.swing.JOptionPane.showOptionDialog(
+                null,
+                "kiraDrop could not start cleanly.\n\n$detail",
+                "kiraDrop Startup Error",
+                javax.swing.JOptionPane.DEFAULT_OPTION,
+                javax.swing.JOptionPane.ERROR_MESSAGE,
+                null,
+                options,
+                options[2],
+            )
+            if (choice == 0 && Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().open(logFile.parentFile)
+            } else if (choice == 1) {
+                val clip = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+                clip.setContents(java.awt.datatransfer.StringSelection(detail), null)
+            }
+        }
+    }
+}
+
+private fun bindServerWithFallback(preferredPort: Int, maxOffset: Int = 10): Pair<HttpServer, Int> {
+    var lastError: Exception? = null
+    for (candidate in preferredPort..(preferredPort + maxOffset)) {
+        try {
+            val server = HttpServer.create(InetSocketAddress(candidate), 0)
+            if (candidate != preferredPort) {
+                DesktopLogger.info("Port $preferredPort was busy — bound to fallback port $candidate")
+            }
+            return server to candidate
+        } catch (e: java.net.BindException) {
+            lastError = e
+        }
+    }
+    throw lastError ?: IllegalStateException("No available port in range $preferredPort..${preferredPort + maxOffset}")
+}
+
+private fun runDesktopApp(args: Array<String>) {
+    val preferredPort = args.firstOrNull { it.startsWith("--port=") }?.substringAfter("=")?.toIntOrNull() ?: 53317
     val alias = args.firstOrNull { it.startsWith("--alias=") }?.substringAfter("=")?.takeIf { it.isNotBlank() }
         ?: (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "kiraDrop Desktop")
     val noBrowser = args.any { it == "--no-browser" }
     val openBrowser = args.any { it == "--open-browser" }
     val noGui = args.any { it == "--no-gui" || it == "--headless" }
+    val smokeTest = args.any { it == "--smoke-test" }
     val shareDir = File(System.getProperty("user.home"), "Downloads/kiraDrop").apply { mkdirs() }
     val localIp = detectLanIp()
     val keyPair = KiraDropCrypto.generateP256KeyPair()
@@ -113,7 +199,7 @@ fun main(args: Array<String>) {
     val sessions = ConcurrentHashMap<String, DesktopUploadSession>()
     val signalRooms = ConcurrentHashMap<String, SignalSlot>()
     val geoRelay = DesktopGeohashRelay(selfAlias = alias, selfFpShort = fingerprint.take(12))
-    val server = HttpServer.create(InetSocketAddress(port), 0)
+    val (server, port) = bindServerWithFallback(preferredPort)
     server.executor = Executors.newCachedThreadPool()
 
     fun infoJson() = """
@@ -429,8 +515,22 @@ fun main(args: Array<String>) {
     }.apply { isDaemon = true }.start()
 
     val url = "http://$localIp:$port"
-    println("kiraDrop Desktop listening on $url (alias: $alias)")
-    println("Shared folder: ${shareDir.absolutePath}")
+    DesktopLogger.info("kiraDrop Desktop listening on $url (alias: $alias)")
+    DesktopLogger.info("Shared folder: ${shareDir.absolutePath}")
+    if (smokeTest) {
+        val probe = URI("http://127.0.0.1:$port/api/localsend/v2/info").toURL().openConnection() as java.net.HttpURLConnection
+        probe.connectTimeout = 3000
+        probe.readTimeout = 3000
+        val code = probe.responseCode
+        val body = probe.inputStream.bufferedReader().use { it.readText() }
+        probe.disconnect()
+        server.stop(0)
+        if (code != 200 || !body.contains(fingerprint.take(12))) {
+            error("Smoke test failed: HTTP $code")
+        }
+        DesktopLogger.info("Smoke test OK (HTTP $code on port $port)")
+        kotlin.system.exitProcess(0)
+    }
     val guiShown = if (!noGui) {
         DesktopAppWindow.showIfSupported(
             alias = alias,

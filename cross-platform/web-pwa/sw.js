@@ -1,10 +1,11 @@
-const CACHE_NAME = "kiradrop-pwa-v18";
+const CACHE_NAME = "kiradrop-pwa-v19";
 const STATIC_ASSETS = [
   "./theme.css",
   "./downloads.js",
   "./manifest.json",
   "./icon.svg",
   "./qr.js",
+  "./jsqr.min.js",
   "./webrtc-drop.js",
   "./geohash-chat.js",
   "./video-call.js"

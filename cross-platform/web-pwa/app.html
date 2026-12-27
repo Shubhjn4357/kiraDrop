@@ -1173,6 +1173,10 @@
               <span>Quick Jump</span>
               <span class="cmdk-kbd">⌘K</span>
             </button>
+            <button type="button" id="headerScanBtn" class="secondary-btn small" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;white-space:nowrap;" aria-label="Scan QR code">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4"/><rect x="13" y="7" width="4" height="4"/><rect x="7" y="13" width="4" height="4"/><path d="M13 13h4v4h-4z"/></svg>
+              <span>Scan QR</span>
+            </button>
             <a href="./" style="display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--surface-elev);color:var(--text);font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap;">
               Home
             </a>
@@ -1272,24 +1276,35 @@
             </div>
 
             <div class="card">
-              <div class="card-title"><span>Connect to Phone Portal</span></div>
+              <div class="card-title"><span>Smart Connect</span></div>
               <form id="connectForm" novalidate>
                 <div class="label-row">
-                  <label for="hostInput">IP, URL, or pairing link</label>
+                  <label for="hostInput">IP, URL, room code, or #geohash</label>
                   <div class="segmented" role="group" aria-label="Protocol">
                     <button type="button" class="seg-btn" id="protoHttp" aria-pressed="true">HTTP</button>
                     <button type="button" class="seg-btn" id="protoHttps" aria-pressed="false">HTTPS</button>
                   </div>
                 </div>
                 <div class="input-group">
-                  <input id="hostInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.42 or paste link">
+                  <input id="hostInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.42, K7M2PX, or #tdr1y">
                   <input id="portInput" class="port-input" type="text" inputmode="numeric" autocomplete="off" value="53317" aria-label="Port">
                 </div>
+                <div id="smartIntentChip" class="status ok" style="margin-top:8px;" hidden></div>
                 <div class="action-row">
-                  <button type="submit" class="primary-btn" id="connectBtn">Open Device</button>
+                  <button type="submit" class="primary-btn" id="connectBtn">Connect</button>
                   <button type="button" class="secondary-btn" id="scanQrBtn">Scan QR</button>
                 </div>
               </form>
+              <div id="hybridPrompt" class="auto-banner" style="flex-direction:column;align-items:stretch;gap:10px;" hidden>
+                <div style="font-size:13px;line-height:1.4;">
+                  <strong id="hybridPromptTitle">Browser security blocks HTTPS → HTTP</strong>
+                  <div style="color:var(--muted);margin-top:2px;" id="hybridPromptDesc">Pick the fastest way to connect on your Wi-Fi:</div>
+                </div>
+                <div class="btn-row" style="margin-top:0;">
+                  <button type="button" class="primary-btn small" id="hybridStartP2pBtn" style="flex:1;">Start P2P Room</button>
+                  <button type="button" class="secondary-btn small" id="hybridOpenPortalBtn" style="flex:1;">Open Local Portal</button>
+                </div>
+              </div>
               <div id="autoBanner" class="auto-banner" hidden>
                 <span id="autoBannerText">Connecting…</span>
                 <button type="button" class="secondary-btn small" id="cancelAutoBtn">Cancel</button>
@@ -1305,7 +1320,10 @@
             <div class="card">
               <div class="card-title">
                 <span>Browser P2P Room</span>
-                <button type="button" class="secondary-btn small" id="rtcNewRoomBtn">New code</button>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button type="button" class="secondary-btn small" id="meshScanBtn">Scan QR</button>
+                  <button type="button" class="secondary-btn small" id="rtcNewRoomBtn">New code</button>
+                </div>
               </div>
               <div class="input-group">
                 <input id="rtcRoomInput" type="text" maxlength="12" placeholder="Room code" aria-label="Room code">
@@ -1556,14 +1574,17 @@
     <div class="modal">
       <div class="label-row" style="margin-bottom:0;">
         <strong id="scannerTitle" style="font-size:15px;">Scan kiraDrop QR</strong>
-        <button type="button" class="secondary-btn small" id="closeScannerBtn">Close</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="secondary-btn small" id="flipScannerBtn">Flip Camera</button>
+          <button type="button" class="secondary-btn small" id="closeScannerBtn">Close</button>
+        </div>
       </div>
       <div class="scanner-view">
         <video id="scannerVideo" autoplay playsinline muted></video>
         <div class="scanner-frame"></div>
       </div>
-      <div id="scannerStatus" class="status" style="margin-top:0;">Point your camera at a kiraDrop QR code.</div>
-      <label class="secondary-btn" style="width:100%;cursor:pointer;">
+      <div id="scannerStatus" class="status" style="margin-top:0;">Point your camera at any kiraDrop QR — device, P2P room, or chat channel.</div>
+      <label class="secondary-btn" style="width:100%;cursor:pointer;text-align:center;">
         Scan from image
         <input id="scannerFileInput" type="file" accept="image/*" hidden>
       </label>
@@ -1724,6 +1745,7 @@
   </div>
 
   <script src="./qr.js"></script>
+  <script src="./jsqr.min.js"></script>
   <script>
     (() => {
       const STORAGE_KEY = "kiradrop_recent_hosts_v1";
@@ -1857,42 +1879,98 @@
         statusMsg.className = "status" + (kind ? " " + kind : "");
       }
 
+      const smartIntentChip = document.getElementById("smartIntentChip");
+      const hybridPrompt = document.getElementById("hybridPrompt");
+      const hybridPromptTitle = document.getElementById("hybridPromptTitle");
+      const hybridPromptDesc = document.getElementById("hybridPromptDesc");
+      const hybridStartP2pBtn = document.getElementById("hybridStartP2pBtn");
+      const hybridOpenPortalBtn = document.getElementById("hybridOpenPortalBtn");
+      const flipScannerBtn = document.getElementById("flipScannerBtn");
+      let pendingHybridTarget = null;
+      let scannerFacingMode = "environment";
+
       function extractFromAnyInput(raw, fallbackPort, fallbackProto) {
         let input = (raw || "").trim();
         let port = (fallbackPort || "").trim();
         let protocol = fallbackProto || "http";
         let room = "";
+        let geo = "";
         let alias = "";
         let mode = "";
         if (!input) return null;
 
+        // 1. Geohash channel shorthand (#tdr1y or geo:tdr1y)
+        if (/^(#|geo:)/i.test(input)) {
+          const hash = input.replace(/^(#|geo:)/i, "").trim().toLowerCase();
+          if (/^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$/.test(hash)) {
+            return { kind: "geo", geo: hash, alias: `#${hash}`, host: "", port: DEFAULT_PORT, protocol: "https", room: "", mode: "geo", url: "" };
+          }
+        }
+
+        // 2. kiradrop:// deep links (pair, room, geo)
         if (/^kiradrop:\/\//i.test(input)) {
           try {
+            const after = input.slice(input.indexOf("://") + 3);
+            const pathPart = after.split("?")[0].replace(/^\/+|\/+$/g, "").toLowerCase();
             const p = new URLSearchParams(input.includes("?") ? input.slice(input.indexOf("?") + 1) : "");
+            const roomVal = (p.get("room") || (pathPart.startsWith("room/") ? pathPart.slice(5) : "")).trim().toUpperCase();
+            if (/^[A-Z0-9]{4,12}$/.test(roomVal)) {
+              return { kind: "p2p", room: roomVal, mode: "p2p", host: p.get("host") || "", port: p.get("port") || DEFAULT_PORT, protocol: p.get("tls") === "1" ? "https" : "http", alias: p.get("alias") || roomVal, geo: "", url: "" };
+            }
+            const geoVal = (p.get("geo") || p.get("geohash") || (pathPart.startsWith("geo/") ? pathPart.slice(4) : "")).trim().toLowerCase();
+            if (/^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$/.test(geoVal)) {
+              return { kind: "geo", geo: geoVal, alias: `#${geoVal}`, host: "", port: DEFAULT_PORT, protocol: "https", room: "", mode: "geo", url: "" };
+            }
             const urlVal = p.get("url");
             if (urlVal) { input = urlVal; alias = p.get("alias") || ""; }
           } catch (_) {}
         }
-        if (/^https?:\/\//i.test(input) && input.includes("host=")) {
+
+        // 3. Web share URLs carrying ?room=, ?geo=, or ?host=
+        if (/^https?:\/\//i.test(input) && input.includes("?")) {
           try {
             const u = new URL(input);
-            const h = u.searchParams.get("host");
-            if (h) {
-              input = h;
+            const rParam = (u.searchParams.get("room") || "").trim().toUpperCase();
+            const gParam = (u.searchParams.get("geo") || u.searchParams.get("geohash") || "").trim().toLowerCase();
+            const hParam = (u.searchParams.get("host") || "").trim();
+            if (/^[A-Z0-9]{4,12}$/.test(rParam)) {
+              return {
+                kind: "p2p",
+                room: rParam,
+                mode: "p2p",
+                host: hParam,
+                port: u.searchParams.get("port") || port || DEFAULT_PORT,
+                protocol: (u.searchParams.get("tls") === "1" || u.searchParams.get("tls") === "true") ? "https" : "http",
+                alias: u.searchParams.get("alias") || rParam,
+                geo: "",
+                url: "",
+              };
+            }
+            if (/^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$/.test(gParam)) {
+              return { kind: "geo", geo: gParam, alias: `#${gParam}`, host: "", port: DEFAULT_PORT, protocol: "https", room: "", mode: "geo", url: "" };
+            }
+            if (hParam) {
+              input = hParam;
               port = u.searchParams.get("port") || port || DEFAULT_PORT;
               protocol = (u.searchParams.get("tls") === "1" || u.searchParams.get("tls") === "true") ? "https" : "http";
-              room = u.searchParams.get("room") || "";
               mode = u.searchParams.get("mode") || "";
             }
           } catch (_) {}
         }
+
+        // 4. Bare room code (5–10 alphanumeric containing at least one letter, no dot/colon/slash)
+        if (!/[.:\/]/.test(input) && input.length >= 5 && input.length <= 10 && /^[a-zA-Z0-9]+$/.test(input) && /[a-zA-Z]/.test(input)) {
+          const upper = input.toUpperCase();
+          return { kind: "p2p", room: upper, mode: "p2p", host: "", port: DEFAULT_PORT, protocol: "https", alias: upper, geo: "", url: "" };
+        }
+
         if (/^https?:\/\//i.test(input)) {
           try {
             const parsed = new URL(input);
             protocol = parsed.protocol === "https:" ? "https" : "http";
             input = parsed.hostname;
             if (parsed.port) port = parsed.port;
-            if (parsed.searchParams.get("room")) room = parsed.searchParams.get("room");
+            if (parsed.searchParams.get("room")) room = parsed.searchParams.get("room").toUpperCase();
           } catch (_) { return null; }
         } else {
           input = input.replace(/\/.*$/, "");
@@ -1902,7 +1980,7 @@
         if (!/^[a-zA-Z0-9.-]+$/.test(input) || input.startsWith(".") || input.endsWith(".")) return null;
         const portNum = Number(port || DEFAULT_PORT);
         if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
-        return { protocol, host: input, port: String(portNum), alias, room, mode, url: `${protocol}://${input}:${portNum}/` };
+        return { kind: "device", protocol, host: input, port: String(portNum), alias, room, geo, mode, url: `${protocol}://${input}:${portNum}/` };
       }
 
       function buildWebShareUrl(target) {
@@ -2097,22 +2175,86 @@
         });
       }
 
+      function showHybridChoice(target) {
+        pendingHybridTarget = target;
+        if (!hybridPrompt) { launchTarget(target); return; }
+        hybridPromptTitle.textContent = `HTTPS can't call ${target.host} directly`;
+        hybridPromptDesc.textContent = "Start an instant WebRTC P2P room right here (recommended), or open the phone's local Wi-Fi portal:";
+        hybridPrompt.hidden = false;
+        selectTab("send");
+      }
+
+      hybridStartP2pBtn?.addEventListener("click", () => {
+        if (hybridPrompt) hybridPrompt.hidden = true;
+        selectTab("mesh");
+        const code = window.__kiraWebRtc && window.__kiraWebRtc.newRoom ? window.__kiraWebRtc.newRoom() : "";
+        window.dispatchEvent(new CustomEvent("kiradrop:p2p-host", { detail: { room: code } }));
+      });
+      hybridOpenPortalBtn?.addEventListener("click", () => {
+        if (hybridPrompt) hybridPrompt.hidden = true;
+        if (pendingHybridTarget) launchTarget(pendingHybridTarget);
+      });
+
       function applyParsed(parsed, autoConnect) {
+        if (hybridPrompt) hybridPrompt.hidden = true;
+        if (parsed.kind === "geo" || parsed.geo) {
+          selectTab("mesh");
+          const geoIn = document.getElementById("geoHashInput");
+          if (geoIn) geoIn.value = parsed.geo;
+          const openBtn = document.getElementById("geoOpenModalBtn");
+          if (openBtn) openBtn.click();
+          setStatus(`Ready to join geohash channel #${parsed.geo}`, "ok");
+          return;
+        }
+        if (parsed.kind === "p2p" || parsed.mode === "p2p" || parsed.room) {
+          if (parsed.host) {
+            setProtocol(parsed.protocol);
+            hostInput.value = parsed.host;
+            portInput.value = parsed.port;
+            window.dispatchEvent(new CustomEvent("kiradrop:host-changed"));
+          }
+          selectTab("mesh");
+          window.dispatchEvent(new CustomEvent("kiradrop:p2p-join", { detail: { room: parsed.room } }));
+          return;
+        }
         setProtocol(parsed.protocol);
         hostInput.value = parsed.host;
         portInput.value = parsed.port;
         renderPortalQr();
         window.dispatchEvent(new CustomEvent("kiradrop:host-changed"));
-        if (parsed.mode === "p2p" || parsed.room) {
-          selectTab("mesh");
-          window.dispatchEvent(new CustomEvent("kiradrop:p2p-join", { detail: { room: parsed.room } }));
+        // Smart Hybrid Transport: never hit a silent HTTPS->HTTP wall!
+        if (window.location.protocol === "https:" && parsed.protocol === "http") {
+          saveRecent(parsed);
+          renderRecent();
+          showHybridChoice(parsed);
           return;
         }
         if (autoConnect) scheduleAutoConnect(parsed, parsed.alias || parsed.host);
         else { selectTab("send"); setStatus(`Ready to open ${parsed.url}`, "ok"); }
       }
 
-      // Live camera + image QR scanner
+      // Live camera + image QR scanner (Native BarcodeDetector + bundled offline jsQR fallback!)
+      const scanCanvas = document.createElement("canvas");
+      const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+      let nativeDetector = null;
+      if ("BarcodeDetector" in window) {
+        try { nativeDetector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (_) { nativeDetector = null; }
+      }
+
+      function decodeCanvasWithJsQr(sourceEl, srcW, srcH) {
+        if (typeof window.jsQR !== "function" || !srcW || !srcH) return null;
+        const maxSide = 720;
+        const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+        const w = Math.max(1, Math.round(srcW * scale));
+        const h = Math.max(1, Math.round(srcH * scale));
+        scanCanvas.width = w;
+        scanCanvas.height = h;
+        scanCtx.drawImage(sourceEl, 0, 0, w, h);
+        const img = scanCtx.getImageData(0, 0, w, h);
+        const code = window.jsQR(img.data, w, h, { inversionAttempts: "attemptBoth" });
+        return code && code.data ? code.data : null;
+      }
+
       function stopScanner() {
         scannerActive = false;
         if (scannerRaf) { cancelAnimationFrame(scannerRaf); scannerRaf = null; }
@@ -2123,7 +2265,7 @@
       function handleDecoded(raw) {
         const parsed = extractFromAnyInput(raw, portInput.value, selectedProtocol);
         if (!parsed) {
-          scannerStatus.textContent = "Not a kiraDrop IP or pairing link.";
+          scannerStatus.textContent = "Not a kiraDrop IP, pairing link, room code, or #geohash.";
           scannerStatus.className = "status error";
           return false;
         }
@@ -2131,50 +2273,83 @@
         applyParsed(parsed, true);
         return true;
       }
-      async function openScanner() {
-        scannerModal.hidden = false;
+      async function startCameraStream() {
+        if (scannerStream) { scannerStream.getTracks().forEach((t) => t.stop()); scannerStream = null; }
+        scannerStatus.textContent = "Starting camera…";
         scannerStatus.className = "status";
-        if (!("BarcodeDetector" in window)) {
-          scannerStatus.textContent = "Live camera QR scanning requires Chrome/Edge. Paste the link on Send instead.";
-          return;
-        }
         try {
-          scannerStatus.textContent = "Starting camera…";
-          scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+          scannerStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: scannerFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
           scannerVideo.srcObject = scannerStream;
+          await scannerVideo.play().catch(() => {});
           scannerActive = true;
-          const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          scannerStatus.textContent = "Point camera at a kiraDrop QR code.";
-          const tick = async () => {
+          scannerStatus.textContent = "Point camera at any kiraDrop QR code.";
+          let lastCheck = 0;
+          const tick = async (now) => {
             if (!scannerActive) return;
-            try {
-              const codes = await detector.detect(scannerVideo);
-              if (codes.length > 0 && codes[0].rawValue && handleDecoded(codes[0].rawValue)) return;
-            } catch (_) {}
+            if (scannerVideo.readyState >= 2 && now - lastCheck > 120) {
+              lastCheck = now;
+              try {
+                if (nativeDetector) {
+                  const codes = await nativeDetector.detect(scannerVideo);
+                  if (codes.length > 0 && codes[0].rawValue && handleDecoded(codes[0].rawValue)) return;
+                }
+                const jsHit = decodeCanvasWithJsQr(scannerVideo, scannerVideo.videoWidth, scannerVideo.videoHeight);
+                if (jsHit && handleDecoded(jsHit)) return;
+              } catch (_) {}
+            }
             scannerRaf = requestAnimationFrame(tick);
           };
           scannerRaf = requestAnimationFrame(tick);
         } catch (_) {
-          scannerStatus.textContent = "Camera unavailable. Use Scan from image or enter the IP manually.";
+          scannerStatus.textContent = "Camera unavailable — tap Scan from image below or paste into Smart Connect.";
           scannerStatus.className = "status error";
         }
       }
+      async function openScanner() {
+        scannerModal.hidden = false;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          scannerStatus.textContent = "Camera access unavailable in this browser. Tap Scan from image below.";
+          scannerStatus.className = "status error";
+          return;
+        }
+        await startCameraStream();
+      }
+      flipScannerBtn?.addEventListener("click", async () => {
+        scannerFacingMode = scannerFacingMode === "environment" ? "user" : "environment";
+        if (!scannerModal.hidden) await startCameraStream();
+      });
       scannerFileInput.addEventListener("change", async () => {
         const file = scannerFileInput.files && scannerFileInput.files[0];
         if (!file) return;
-        if (!("BarcodeDetector" in window)) { scannerStatus.textContent = "QR image decoding unavailable in this browser."; return; }
+        scannerStatus.textContent = "Scanning image…";
+        scannerStatus.className = "status";
         try {
           const bmp = await createImageBitmap(file);
-          const codes = await new BarcodeDetector({ formats: ["qr_code"] }).detect(bmp);
-          if (codes.length > 0 && codes[0].rawValue) handleDecoded(codes[0].rawValue);
-          else { scannerStatus.textContent = "No QR code found in image."; scannerStatus.className = "status error"; }
-        } catch (_) { scannerStatus.textContent = "Could not read image."; }
+          let found = null;
+          if (nativeDetector) {
+            try {
+              const codes = await nativeDetector.detect(bmp);
+              if (codes.length > 0 && codes[0].rawValue) found = codes[0].rawValue;
+            } catch (_) {}
+          }
+          if (!found) found = decodeCanvasWithJsQr(bmp, bmp.width, bmp.height);
+          if (found) handleDecoded(found);
+          else { scannerStatus.textContent = "No QR code found in image. Try a clearer screenshot."; scannerStatus.className = "status error"; }
+        } catch (_) {
+          scannerStatus.textContent = "Could not read image.";
+          scannerStatus.className = "status error";
+        }
         scannerFileInput.value = "";
       });
 
-      // Wire buttons
+      // Wire Scan QR buttons across Header, Receive, Send & Mesh/Chat
+      document.getElementById("headerScanBtn")?.addEventListener("click", openScanner);
       document.getElementById("heroScanBtn").addEventListener("click", openScanner);
       document.getElementById("scanQrBtn").addEventListener("click", openScanner);
+      document.getElementById("meshScanBtn")?.addEventListener("click", openScanner);
       document.getElementById("tileScanQr").addEventListener("click", openScanner);
       closeScannerBtn.addEventListener("click", stopScanner);
       scannerModal.addEventListener("click", (e) => { if (e.target === scannerModal) stopScanner(); });
@@ -2193,7 +2368,7 @@
           const text = await navigator.clipboard.readText();
           const parsed = extractFromAnyInput(text, portInput.value, selectedProtocol);
           if (parsed) applyParsed(parsed, false);
-          else setStatus("Clipboard doesn't contain a valid kiraDrop IP or link.", "error");
+          else setStatus("Clipboard doesn't contain a valid IP, link, room code, or #geohash.", "error");
         } catch (_) { hostInput.focus(); setStatus("Paste your link into the box above."); }
       });
       document.getElementById("tileShareLink").addEventListener("click", async () => {
@@ -2218,17 +2393,34 @@
         renderPortalQr();
       });
 
+      function updateIntentChip() {
+        if (!smartIntentChip) return;
+        const p = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
+        if (!p) { smartIntentChip.hidden = true; return; }
+        smartIntentChip.hidden = false;
+        if (p.kind === "geo") smartIntentChip.textContent = `Detected: Chat Channel #${p.geo}`;
+        else if (p.kind === "p2p") smartIntentChip.textContent = `Detected: P2P Room ${p.room}`;
+        else smartIntentChip.textContent = `Detected: Local device ${p.protocol.toUpperCase()} ${p.host}:${p.port}`;
+      }
+
       hostInput.addEventListener("input", () => {
         cancelAutoConnect();
+        if (hybridPrompt) hybridPrompt.hidden = true;
         const val = hostInput.value.trim();
         if (/^(kiradrop|https?):\/\//i.test(val)) {
           const p = extractFromAnyInput(val, portInput.value, selectedProtocol);
-          if (p) { setProtocol(p.protocol); hostInput.value = p.host; portInput.value = p.port; setStatus(`Detected ${p.url}`, "ok"); }
+          if (p && p.kind === "device") {
+            setProtocol(p.protocol);
+            hostInput.value = p.host;
+            portInput.value = p.port;
+            setStatus(`Detected ${p.url}`, "ok");
+          }
         }
+        updateIntentChip();
         renderPortalQr();
         window.dispatchEvent(new CustomEvent("kiradrop:host-changed"));
       });
-      portInput.addEventListener("input", () => { renderPortalQr(); window.dispatchEvent(new CustomEvent("kiradrop:host-changed")); });
+      portInput.addEventListener("input", () => { updateIntentChip(); renderPortalQr(); window.dispatchEvent(new CustomEvent("kiradrop:host-changed")); });
 
       copyPortalLinkBtn.addEventListener("click", async () => {
         try {
@@ -2249,8 +2441,11 @@
         e.preventDefault();
         cancelAutoConnect();
         const target = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
-        if (!target) { setStatus("Enter a valid local IP (e.g. 192.168.1.42) or paste a link.", "error"); hostInput.focus(); return; }
-        launchTarget(target);
+        if (!target) { setStatus("Enter a valid IP, pairing link, P2P room code, or #geohash.", "error"); hostInput.focus(); return; }
+        applyParsed(target, false);
+        if (target.kind === "device" && !(window.location.protocol === "https:" && target.protocol === "http")) {
+          launchTarget(target);
+        }
       });
 
       // Boot from URL path/parameters or saved devices

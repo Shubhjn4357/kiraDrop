@@ -991,28 +991,75 @@ fun SendScreen(
     }
 
     if (showManualDialog) {
+        val detectedSmart = remember(manualIpText, activePort) {
+            com.example.core.protocol.PairingLinkParser.parseSmart(manualIpText, activePort)
+        }
+        val detectedLabel = when (detectedSmart?.kind) {
+            com.example.core.protocol.SmartTargetKind.LOCAL_DEVICE -> "Local device · ${detectedSmart.host}:${detectedSmart.port}"
+            com.example.core.protocol.SmartTargetKind.P2P_ROOM -> "P2P Room · ${detectedSmart.roomCode}"
+            com.example.core.protocol.SmartTargetKind.GEOHASH_CHANNEL -> "Chat Channel · #${detectedSmart.geohash}"
+            null -> null
+        }
         KiraBottomDrawer(
             onDismissRequest = { showManualDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Manual Sending") },
+            title = { Text("Smart Connect") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Enter an IP address (e.g. 192.168.1.42) or paste a kiradrop://pair?... QR link.",
+                        "Enter an IP address, link, kiradrop:// code, P2P room code, or #geohash channel.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = manualIpText,
                         onValueChange = { manualIpText = it },
-                        label = { Text("IP[:Port] or Pairing Link") },
+                        label = { Text("IP, URL, room code, or #geohash") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("manual_ip_input"),
                     )
+                    if (detectedLabel != null) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = "Detected: $detectedLabel",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clip = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                if (clip.isNotBlank()) manualIpText = clip.trim()
+                            },
+                            modifier = Modifier.testTag("smart_connect_paste_button"),
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Paste")
+                        }
+                        TextButton(
+                            onClick = {
+                                showManualDialog = false
+                                showQrScanner = true
+                            },
+                            modifier = Modifier.testTag("smart_connect_scan_button"),
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Scan QR")
+                        }
+                    }
                     if (isAddingManual) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("Searching…", style = MaterialTheme.typography.bodySmall)
+                            Text("Connecting…", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -1020,7 +1067,7 @@ fun SendScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.addManualPeer(manualIpText)
+                        viewModel.handlePairingLink(manualIpText, autoSendQueue = queuedItems.isNotEmpty())
                         manualIpText = ""
                         showManualDialog = false
                     },

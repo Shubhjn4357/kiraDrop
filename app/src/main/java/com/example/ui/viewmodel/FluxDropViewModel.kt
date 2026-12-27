@@ -1721,13 +1721,59 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Pairing Deep Link / Pasted Code / NFC Tap-to-Send
-    fun handlePairingLink(raw: String, autoSendQueue: Boolean = false) {
-        val parsed = PairingLinkParser.parse(raw, settings.value.port)
+    // Universal Smart Connect: handles IPs, URLs, kiradrop:// links, P2P room codes, and #geohash channels
+    fun handlePairingLink(
+        raw: String,
+        autoSendQueue: Boolean = false,
+        onGeohashJoined: ((String) -> Unit)? = null,
+    ) {
+        val parsed = PairingLinkParser.parseSmart(raw, settings.value.port)
         if (parsed == null) {
             feedback.play(FeedbackCue.ERROR)
-            showBanner("Invalid pairing link or IP address")
+            showBanner("Invalid pairing link, IP, room code, or geohash")
             return
+        }
+        when (parsed.kind) {
+            com.example.core.protocol.SmartTargetKind.GEOHASH_CHANNEL -> {
+                val joined = joinGeohashChannel(parsed.geohash)
+                if (joined != null) {
+                    feedback.play(FeedbackCue.DISCOVER)
+                    showBanner("Joined nearby channel #$joined")
+                    onGeohashJoined?.invoke(joined)
+                } else {
+                    feedback.play(FeedbackCue.ERROR)
+                    showBanner("Could not join channel #${parsed.geohash}")
+                }
+                return
+            }
+            com.example.core.protocol.SmartTargetKind.P2P_ROOM -> {
+                if (parsed.host.isNotBlank()) {
+                    viewModelScope.launch {
+                        _isAddingManualPeer.value = true
+                        val result = discoveryEngine.addManualPeer("${parsed.host}:${parsed.port}", parsed.port)
+                        _isAddingManualPeer.value = false
+                        result.onSuccess { peer ->
+                            feedback.play(FeedbackCue.DISCOVER)
+                            if (autoSendQueue && _queuedItems.value.isNotEmpty()) {
+                                showBanner("Joined room ${parsed.roomCode} with ${peer.alias} — sending…")
+                                sendToPeer(peer)
+                            } else {
+                                showBanner("Joined room ${parsed.roomCode} · Paired with ${peer.alias}")
+                            }
+                        }.onFailure {
+                            feedback.play(FeedbackCue.DISCOVER)
+                            showBanner("P2P Room ${parsed.roomCode} ready — open in kiraDrop Web to connect")
+                        }
+                    }
+                } else {
+                    val cb = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cb?.setPrimaryClip(android.content.ClipData.newPlainText("kiraDrop P2P Room", parsed.roomCode))
+                    feedback.play(FeedbackCue.DISCOVER)
+                    showBanner("Room ${parsed.roomCode} copied — open kiraDrop Web P2P to pair")
+                }
+                return
+            }
+            com.example.core.protocol.SmartTargetKind.LOCAL_DEVICE -> Unit
         }
         viewModelScope.launch {
             _isAddingManualPeer.value = true

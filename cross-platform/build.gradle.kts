@@ -48,5 +48,15 @@ tasks.register<Jar>("fatJar") {
         configurations.runtimeClasspath.get()
             .filter { it.name.endsWith("jar") }
             .map { zipTree(it) }
-    })
+    }) {
+        exclude(
+            "META-INF/*.SF",
+            "META-INF/*.DSA",
+            "META-INF/*.RSA",
+            "META-INF/*.EC",
+            "META-INF/MANIFEST.MF",
+            "module-info.class",
+            "META-INF/versions/*/module-info.class",
+        )
+    }
 }

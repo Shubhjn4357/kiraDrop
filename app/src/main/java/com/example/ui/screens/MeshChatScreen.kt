@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
@@ -98,6 +99,7 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import com.example.ui.components.KiraBottomDrawer
+import com.example.ui.components.QrScannerDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
@@ -274,6 +276,7 @@ fun MeshChatScreen(
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showTopology by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var ephemeralTimer by remember { mutableStateOf(EphemeralTimer.OFF) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }
@@ -862,6 +865,21 @@ fun MeshChatScreen(
                                 imageVector = Icons.Rounded.Call,
                                 contentDescription = "Start voice call",
                                 tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { showQrScanner = true },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(48.dp).testTag("mesh_scan_qr_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCodeScanner,
+                                contentDescription = "Scan QR code",
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -2126,6 +2144,22 @@ fun MeshChatScreen(
             dismissButton = {
                 TextButton(onClick = { showCreateChannelDialog = false }) { Text("Cancel") }
             },
+        )
+    }
+
+    if (showQrScanner) {
+        QrScannerDialog(
+            title = "Scan QR to Connect",
+            onQrScanned = { raw ->
+                showQrScanner = false
+                viewModel.handlePairingLink(
+                    raw = raw,
+                    onGeohashJoined = { hash ->
+                        activeChannel = Geohash.channelNameFor(hash)
+                    },
+                )
+            },
+            onDismiss = { showQrScanner = false },
         )
     }
 

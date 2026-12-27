@@ -41,10 +41,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VerifiedUser
 import com.example.ui.components.KiraBottomDrawer
+import com.example.ui.components.QrScannerDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -115,6 +117,7 @@ fun ReceiveScreen(
 ) {
     val context = LocalContext.current
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var completedIdsSeen by remember { mutableStateOf(setOf<String>()) }
     var celebrationKey by remember { mutableIntStateOf(0) }
     var celebrationFileName by remember { mutableStateOf("") }
@@ -152,6 +155,16 @@ fun ReceiveScreen(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            IconButton(
+                onClick = { showQrScanner = true },
+                modifier = Modifier.testTag("receive_header_scan_qr_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QrCodeScanner,
+                    contentDescription = "Scan QR code",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             IconButton(
                 onClick = onOpenHistory,
                 modifier = Modifier.testTag("receive_history_button"),
@@ -467,31 +480,66 @@ fun ReceiveScreen(
 
             Spacer(Modifier.weight(1.15f))
 
-            // Outlined "Receive via link" pill button floating cleanly above the floating dock
-            OutlinedButton(
-                onClick = onOpenReceiveViaLink,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .padding(bottom = 104.dp)
-                    .kiraPressScale()
-                    .testTag("receive_via_link_button"),
+            // Primary action pills floating cleanly above the floating dock
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 104.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Language,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.receive_via_link),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Button(
+                    onClick = { showQrScanner = true },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .kiraPressScale()
+                        .testTag("receive_scan_qr_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Scan QR",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenReceiveViaLink,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .kiraPressScale()
+                        .testTag("receive_via_link_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.receive_via_link),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
+    }
+
+    if (showQrScanner) {
+        QrScannerDialog(
+            title = "Scan kiraDrop QR",
+            onQrScanned = { raw ->
+                showQrScanner = false
+                viewModel.handlePairingLink(raw)
+            },
+            onDismiss = { showQrScanner = false },
+        )
     }
 
     if (showInfoDialog) {

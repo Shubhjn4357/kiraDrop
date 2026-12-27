@@ -99,6 +99,23 @@ jobs:
           fi
 
           # Debian / Ubuntu / Mint / Pop!_OS installer (.deb)
+          JP_MODULES="java.base,java.desktop,java.logging,java.naming,java.net.http,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.accessibility"
+          JP_OPTS=("--add-modules" "$JP_MODULES" "--java-options" "-Dfile.encoding=UTF-8" "--java-options" "-Djava.awt.headless=false")
+
+          # Smoke-test the packaged native launcher before building installers
+          jpackage \
+            --type app-image \
+            --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-smoke \
+            "${JP_OPTS[@]}" \
+            "${ICON_ARGS[@]}"
+          ./dist-smoke/kiraDrop/bin/kiraDrop --smoke-test --no-gui --no-browser
+          rm -rf dist-smoke
+
           jpackage \
             --type deb \
             --name "kiraDrop" \
@@ -113,6 +130,7 @@ jobs:
             --linux-deb-maintainer "Shubhjn4357 <noreply@github.com>" \
             --linux-menu-group "Network" \
             --linux-shortcut \
+            "${JP_OPTS[@]}" \
             "${ICON_ARGS[@]}"
 
           # Fedora / openSUSE / RHEL installer (.rpm)
@@ -130,6 +148,7 @@ jobs:
             --linux-rpm-license-type "MIT" \
             --linux-menu-group "Network" \
             --linux-shortcut \
+            "${JP_OPTS[@]}" \
             "${ICON_ARGS[@]}"
 
           DEB_SRC=$(ls dist-out/*.deb | head -n 1)
@@ -167,6 +186,25 @@ jobs:
             ICON_ARGS=(--icon "kiradrop.icns")
           fi
 
+          JP_MODULES="java.base,java.desktop,java.logging,java.naming,java.net.http,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.accessibility"
+          JP_OPTS=("--add-modules" "$JP_MODULES" "--java-options" "-Dfile.encoding=UTF-8" "--java-options" "-Djava.awt.headless=false")
+
+          # Smoke-test the packaged native launcher before building installers
+          jpackage \
+            --type app-image \
+            --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-smoke \
+            --mac-package-name "kiraDrop" \
+            --mac-package-identifier "com.emptysol.kiradrop.desktop" \
+            "${JP_OPTS[@]}" \
+            "${ICON_ARGS[@]}"
+          ./dist-smoke/kiraDrop.app/Contents/MacOS/kiraDrop --smoke-test --no-gui --no-browser
+          rm -rf dist-smoke
+
           # Drag-to-Applications disk image (.dmg)
           jpackage \
             --type dmg \
@@ -180,6 +218,7 @@ jobs:
             --dest dist-out \
             --mac-package-name "kiraDrop" \
             --mac-package-identifier "com.emptysol.kiradrop.desktop" \
+            "${JP_OPTS[@]}" \
             "${ICON_ARGS[@]}"
 
           # Native macOS installer package (.pkg)
@@ -195,6 +234,7 @@ jobs:
             --dest dist-out \
             --mac-package-name "kiraDrop" \
             --mac-package-identifier "com.emptysol.kiradrop.desktop" \
+            "${JP_OPTS[@]}" \
             "${ICON_ARGS[@]}"
 
           DMG_SRC=$(ls dist-out/*.dmg | head -n 1)
@@ -233,15 +273,33 @@ jobs:
           New-Item -ItemType Directory -Force dist-in, dist-out, release-assets | Out-Null
           Copy-Item $jar.FullName "dist-in/$($jar.Name)"
 
-          $jpArgs = @(
-            "--type", "exe",
+          $jpModules = "java.base,java.desktop,java.logging,java.naming,java.net.http,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.accessibility"
+          $commonArgs = @(
             "--name", "kiraDrop",
             "--app-version", $appVer,
-            "--vendor", "kiraDrop (Shubhjn4357)",
-            "--description", "Fast offline local Wi-Fi file sharing and mesh chat",
             "--input", "dist-in",
             "--main-jar", $jar.Name,
             "--main-class", "com.emptysol.kiradrop.desktop.MainKt",
+            "--add-modules", $jpModules,
+            "--java-options", "-Dfile.encoding=UTF-8",
+            "--java-options", "-Djava.awt.headless=false"
+          )
+          if (Test-Path "cross-platform/packaging/kiradrop.ico") {
+            $commonArgs += @("--icon", "cross-platform/packaging/kiradrop.ico")
+          }
+
+          # Smoke-test the packaged Windows native launcher before building Setup.exe
+          $smokeArgs = @("--type", "app-image", "--dest", "dist-smoke", "--win-console") + $commonArgs
+          & jpackage @smokeArgs
+          if ($LASTEXITCODE -ne 0) { throw "jpackage smoke app-image build failed with exit code $LASTEXITCODE" }
+          & .\dist-smoke\kiraDrop\kiraDrop.exe --smoke-test --no-gui --no-browser
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows binary failed --smoke-test with exit code $LASTEXITCODE" }
+          Remove-Item -Recurse -Force dist-smoke
+
+          $jpArgs = @(
+            "--type", "exe",
+            "--vendor", "kiraDrop (Shubhjn4357)",
+            "--description", "Fast offline local Wi-Fi file sharing and mesh chat",
             "--dest", "dist-out",
             "--win-dir-chooser",
             "--win-menu",
@@ -250,10 +308,7 @@ jobs:
             "--win-shortcut-prompt",
             "--win-per-user-install",
             "--win-upgrade-uuid", "6e8b9f01-5b3a-4c7d-9b22-1a2b3c4d5e6f"
-          )
-          if (Test-Path "cross-platform/packaging/kiradrop.ico") {
-            $jpArgs += @("--icon", "cross-platform/packaging/kiradrop.ico")
-          }
+          ) + $commonArgs
           & jpackage @jpArgs
           if ($LASTEXITCODE -ne 0) { throw "jpackage .exe build failed with exit code $LASTEXITCODE" }
 

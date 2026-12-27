@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -84,6 +87,10 @@ fun KiraDropApp(
     val pinPromptPeer by store.pinPromptPeer.collectAsState()
     val updateInfo by store.updateInfo.collectAsState()
     val updateStatus by store.updateStatus.collectAsState()
+    val showUpdatePopup by store.showUpdatePopup.collectAsState()
+    val isDownloadingUpdate by store.isDownloadingUpdate.collectAsState()
+    val updateDownloadPercent by store.updateDownloadPercent.collectAsState()
+    val downloadedUpdatePath by store.downloadedUpdatePath.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showSmartConnect by remember { mutableStateOf(false) }
@@ -201,11 +208,15 @@ fun KiraDropApp(
                                 platformName = platformName,
                                 updateStatus = updateStatus,
                                 updateInfo = updateInfo,
+                                isDownloadingUpdate = isDownloadingUpdate,
+                                updateDownloadPercent = updateDownloadPercent,
+                                downloadedUpdatePath = downloadedUpdatePath,
                                 onToggleServer = store::toggleServerRunning,
                                 onUpdateSettings = store::updateSettings,
-                                onCheckUpdates = store::checkForUpdates,
+                                onCheckUpdates = { store.checkForUpdates(manual = true) },
+                                onDownloadUpdate = store::downloadUpdate,
+                                onInstallUpdate = store::installDownloadedUpdate,
                                 onOpenSaveFolder = { store.openFolder(settings.saveFolder) },
-                                onOpenUrl = store::openExternalUrl,
                             )
                         }
 
@@ -330,6 +341,94 @@ fun KiraDropApp(
                 },
                 confirmButton = {
                     TextButton(onClick = { showHistory = false }) { Text("Done") }
+                },
+            )
+        }
+
+        if (showUpdatePopup && updateInfo != null) {
+            val info = updateInfo!!
+            AlertDialog(
+                onDismissRequest = store::dismissUpdatePopup,
+                title = {
+                    Text(
+                        if (info.isUpdateAvailable) {
+                            "Update Available · v${info.latestVersion}"
+                        } else {
+                            "Up to date (v${info.currentVersion})"
+                        },
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (info.isUpdateAvailable) {
+                                "Installed v${info.currentVersion} → Latest v${info.latestVersion}" +
+                                    if (info.assetName.isNotBlank()) " · ${info.assetName} (${formatBytes(info.assetSizeBytes)})" else ""
+                            } else {
+                                "You are running the latest build for this platform (${info.assetName.ifBlank { platformName }})."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (updateStatus.isNotBlank()) {
+                            Text(
+                                text = updateStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { updateDownloadPercent / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (info.isUpdateAvailable && info.releaseNotes.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = info.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    when {
+                        downloadedUpdatePath.isNotBlank() -> {
+                            Button(onClick = store::installDownloadedUpdate) {
+                                Text("Install Now")
+                            }
+                        }
+                        info.isUpdateAvailable && info.assetUrl.isNotBlank() -> {
+                            Button(
+                                onClick = store::downloadUpdate,
+                                enabled = !isDownloadingUpdate,
+                            ) {
+                                Text(if (isDownloadingUpdate) "Downloading $updateDownloadPercent%" else "Download Update")
+                            }
+                        }
+                        else -> {
+                            TextButton(onClick = store::dismissUpdatePopup) { Text("OK") }
+                        }
+                    }
+                },
+                dismissButton = {
+                    if (info.isUpdateAvailable) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (downloadedUpdatePath.isBlank() && !isDownloadingUpdate) {
+                                TextButton(onClick = store::skipUpdateVersion) { Text("Skip") }
+                            }
+                            TextButton(onClick = store::dismissUpdatePopup) { Text("Later") }
+                        }
+                    }
                 },
             )
         }

@@ -238,8 +238,11 @@ class DesktopPlatformBridge(
     override fun openFile(path: String) {
         runCatching {
             val file = File(path)
-            if (file.exists() && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            if (!file.exists()) return
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
                 Desktop.getDesktop().open(file)
+            } else if (System.getProperty("os.name").orEmpty().lowercase().contains("linux")) {
+                ProcessBuilder("xdg-open", file.absolutePath).start()
             }
         }
     }
@@ -274,6 +277,10 @@ class DesktopPlatformBridge(
 
     override suspend fun checkForUpdates(repoSlug: String): Result<UpdateInfo> = withContext(Dispatchers.IO) {
         DesktopUpdater.checkLatestRelease(repoSlug).map { it.toShared() }
+    }
+
+    override suspend fun downloadUpdate(info: UpdateInfo, onProgress: (Int) -> Unit): Result<String> = withContext(Dispatchers.IO) {
+        DesktopUpdater.downloadFromSharedInfo(info, onProgress).map { it.file.absolutePath }
     }
 
     override fun openExternalUrl(url: String) {

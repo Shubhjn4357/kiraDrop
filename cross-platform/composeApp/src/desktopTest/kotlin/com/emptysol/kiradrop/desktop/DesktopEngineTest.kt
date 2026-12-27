@@ -93,4 +93,44 @@ class DesktopEngineTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun updaterSkipsAndroidReleasesAndSelectsCurrentOsInstaller() {
+        val payload = """
+            [
+              {
+                "tag_name": "v2.5.0",
+                "draft": false,
+                "name": "Android Only",
+                "html_url": "https://github.com/Shubhjn4357/kiradrop/releases/tag/v2.5.0",
+                "assets": [
+                  { "name": "kiradrop-arm64-v8a-v2.5.0.apk", "browser_download_url": "https://github.com/Shubhjn4357/kiradrop/releases/download/v2.5.0/app.apk", "size": 1000 }
+                ]
+              },
+              {
+                "tag_name": "v2.4.0",
+                "draft": false,
+                "name": "Desktop & Web",
+                "html_url": "https://github.com/Shubhjn4357/kiradrop/releases/tag/v2.4.0",
+                "assets": [
+                  { "name": "kiradrop-web-pwa-v2.4.0.tar.gz", "browser_download_url": "https://github.com/Shubhjn4357/kiradrop/releases/download/v2.4.0/web.tar.gz", "size": 200 },
+                  { "name": "kiraDrop-windows-2.4.0.exe", "browser_download_url": "https://github.com/Shubhjn4357/kiradrop/releases/download/v2.4.0/win.exe", "size": 300 },
+                  { "name": "kiraDrop-macos-2.4.0.dmg", "browser_download_url": "https://github.com/Shubhjn4357/kiradrop/releases/download/v2.4.0/mac.dmg", "size": 400 },
+                  { "name": "kiraDrop-linux-2.4.0.deb", "browser_download_url": "https://github.com/Shubhjn4357/kiradrop/releases/download/v2.4.0/linux.deb", "size": 500 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val linuxInfo = DesktopUpdater.selectReleaseFromJson(payload, osName = "Linux", currentVersion = "2.0.0")
+        assertEquals("2.4.0", linuxInfo?.latestVersion)
+        assertEquals("kiraDrop-linux-2.4.0.deb", linuxInfo?.assetName)
+        assertTrue(linuxInfo?.isUpdateAvailable == true)
+
+        val winInfo = DesktopUpdater.selectReleaseFromJson(payload, osName = "Windows 11", currentVersion = "2.0.0")
+        assertEquals("kiraDrop-windows-2.4.0.exe", winInfo?.assetName)
+
+        val macInfo = DesktopUpdater.selectReleaseFromJson(payload, osName = "Mac OS X", currentVersion = "2.0.0")
+        assertEquals("kiraDrop-macos-2.4.0.dmg", macInfo?.assetName)
+    }
 }

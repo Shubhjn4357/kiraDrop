@@ -24,6 +24,7 @@ import com.emptysol.kiradrop.shared.protocol.SmartTargetKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,12 +97,31 @@ class KiraDropStore(
     private val _updateStatus = MutableStateFlow("")
     val updateStatus: StateFlow<String> = _updateStatus.asStateFlow()
 
+    private val _showUpdatePopup = MutableStateFlow(false)
+    val showUpdatePopup: StateFlow<Boolean> = _showUpdatePopup.asStateFlow()
+
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
+    private val _updateDownloadPercent = MutableStateFlow(0)
+    val updateDownloadPercent: StateFlow<Int> = _updateDownloadPercent.asStateFlow()
+
+    private val _downloadedUpdatePath = MutableStateFlow("")
+    val downloadedUpdatePath: StateFlow<String> = _downloadedUpdatePath.asStateFlow()
+
+    private var skippedUpdateVersion = ""
     private var started = false
 
     fun start() {
         if (started) return
         started = true
         bridge.startServices(_settings.value, this)
+        if (_settings.value.autoCheckUpdates) {
+            scope.launch {
+                delay(3000)
+                checkForUpdates(manual = false)
+            }
+        }
     }
 
     fun selectTab(tab: AppTab) {
@@ -297,23 +317,84 @@ class KiraDropStore(
         }
     }
 
-    fun checkForUpdates() {
+    fun checkForUpdates(manual: Boolean = true) {
         scope.launch {
-            _updateStatus.value = "Checking GitHub Releases…"
+            if (manual) {
+                _updateStatus.value = "Checking updates for this platform…"
+            }
             bridge.checkForUpdates(_settings.value.repoSlug).fold(
                 onSuccess = { info ->
+                    val prevVersion = _updateInfo.value?.latestVersion
+                    if (prevVersion != info.latestVersion) {
+                        _downloadedUpdatePath.value = ""
+                    }
                     _updateInfo.value = info
-                    _updateStatus.value = if (info.isUpdateAvailable) {
-                        "Update v${info.latestVersion} available (${info.assetName})"
+                    if (info.isUpdateAvailable) {
+                        _updateStatus.value = "Update v${info.latestVersion} available (${info.assetName})"
+                        if (manual || skippedUpdateVersion != info.latestVersion) {
+                            _showUpdatePopup.value = true
+                            _bannerMessage.value = "Update v${info.latestVersion} ready to download"
+                        }
                     } else {
-                        "Up to date · v${info.currentVersion}"
+                        _updateStatus.value = "Up to date · v${info.currentVersion}"
+                        if (manual) {
+                            _showUpdatePopup.value = true
+                        }
                     }
                 },
                 onFailure = { e ->
-                    _updateStatus.value = e.message ?: "Unable to check updates"
+                    if (manual) {
+                        _updateStatus.value = e.message ?: "Unable to check updates"
+                    }
                 },
             )
         }
+    }
+
+    fun downloadUpdate() {
+        val info = _updateInfo.value ?: return
+        if (_isDownloadingUpdate.value) return
+        scope.launch {
+            _isDownloadingUpdate.value = true
+            _updateDownloadPercent.value = 0
+            _updateStatus.value = "Downloading ${info.assetName}…"
+            try {
+                bridge.downloadUpdate(info) { pct ->
+                    _updateDownloadPercent.value = pct
+                    _updateStatus.value = "Downloading ${info.assetName} ($pct%)…"
+                }.fold(
+                    onSuccess = { path ->
+                        _downloadedUpdatePath.value = path
+                        _updateStatus.value = "Ready to install · ${info.assetName}"
+                        _bannerMessage.value = "Update downloaded: ${info.assetName}"
+                    },
+                    onFailure = { e ->
+                        val msg = e.message ?: "Update download failed"
+                        _updateStatus.value = msg
+                        _bannerMessage.value = msg
+                    },
+                )
+            } finally {
+                _isDownloadingUpdate.value = false
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _downloadedUpdatePath.value
+        if (path.isNotBlank()) {
+            bridge.openFile(path)
+        }
+    }
+
+    fun dismissUpdatePopup() {
+        _showUpdatePopup.value = false
+    }
+
+    fun skipUpdateVersion() {
+        val v = _updateInfo.value?.latestVersion.orEmpty()
+        if (v.isNotBlank()) skippedUpdateVersion = v
+        _showUpdatePopup.value = false
     }
 
     fun buildPairingUri(): String {

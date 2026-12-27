@@ -56,6 +56,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -873,11 +874,15 @@ fun SettingsScreen(
     platformName: String,
     updateStatus: String,
     updateInfo: UpdateInfo?,
+    isDownloadingUpdate: Boolean,
+    updateDownloadPercent: Int,
+    downloadedUpdatePath: String,
     onToggleServer: () -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onOpenSaveFolder: () -> Unit,
-    onOpenUrl: (String) -> Unit,
 ) {
     val scroll = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -1046,11 +1051,35 @@ fun SettingsScreen(
                         text = "$platformName · v${FluxProtocol.APP_VERSION} · LocalSend v2 Compatible",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Check Updates", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "Notify in-app when a build for this platform is released",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = { enabled -> onUpdateSettings { it.copy(autoCheckUpdates = enabled) } },
+                        )
+                    }
                     if (updateStatus.isNotBlank()) {
                         Text(
                             text = updateStatus,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (isDownloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { updateDownloadPercent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1059,9 +1088,20 @@ fun SettingsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Check Updates")
                         }
-                        if (updateInfo?.isUpdateAvailable == true && updateInfo.htmlUrl.isNotBlank()) {
-                            Button(onClick = { onOpenUrl(updateInfo.htmlUrl) }, modifier = Modifier.height(48.dp)) {
-                                Text("Open v${updateInfo.latestVersion}")
+                        when {
+                            downloadedUpdatePath.isNotBlank() && updateInfo != null -> {
+                                Button(onClick = onInstallUpdate, modifier = Modifier.height(48.dp)) {
+                                    Text("Install v${updateInfo.latestVersion}")
+                                }
+                            }
+                            updateInfo?.isUpdateAvailable == true && updateInfo.assetUrl.isNotBlank() -> {
+                                Button(
+                                    onClick = onDownloadUpdate,
+                                    enabled = !isDownloadingUpdate,
+                                    modifier = Modifier.height(48.dp),
+                                ) {
+                                    Text(if (isDownloadingUpdate) "Downloading $updateDownloadPercent%" else "Download v${updateInfo.latestVersion}")
+                                }
                             }
                         }
                     }

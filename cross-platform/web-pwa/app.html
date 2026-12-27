@@ -2582,17 +2582,10 @@
       }
       function pickReleaseAsset(assets) {
         const list = Array.isArray(assets) ? assets.filter((a) => a && a.name && !/\.sha256$/i.test(a.name)) : [];
-        const ua = (navigator.userAgent || "").toLowerCase();
-        const hints = ua.includes("android") ? [".apk"]
-          : ua.includes("win") ? ["windows", ".zip", ".exe"]
-          : ua.includes("mac") ? ["macos", "darwin", ".dmg"]
-          : ua.includes("linux") ? ["linux", ".tar.gz", ".appimage"]
-          : ["web-pwa", ".tar.gz"];
-        for (const h of hints) {
-          const hit = list.find((a) => a.name.toLowerCase().includes(h));
-          if (hit) return hit;
-        }
-        return list.find((a) => a.name.toLowerCase().includes("web-pwa")) || list[0] || null;
+        return list.find((a) => {
+          const l = a.name.toLowerCase();
+          return l.includes("web-pwa") && !l.endsWith(".apk") && !l.includes("ios");
+        }) || null;
       }
       function openUpdatePopup(opts) {
         updateModalTitle.textContent = opts.title || "Update Available";
@@ -2603,13 +2596,14 @@
         const dlUrl = safeHttps(opts.downloadUrl);
         if (dlUrl) {
           updateDownloadBtn.href = dlUrl;
+          updateDownloadBtn.setAttribute("download", opts.assetName || "");
           updateDownloadBtn.textContent = opts.downloadLabel || "Download Update";
           updateDownloadBtn.hidden = false;
         } else {
           updateDownloadBtn.hidden = true;
         }
         const relUrl = safeHttps(opts.releaseUrl);
-        if (relUrl) { updateReleaseLink.href = relUrl; updateReleaseLink.hidden = false; } else { updateReleaseLink.hidden = true; }
+        if (!dlUrl && relUrl) { updateReleaseLink.href = relUrl; updateReleaseLink.hidden = false; } else { updateReleaseLink.hidden = true; }
         updateSkipBtn.hidden = !opts.showSkip;
         updateModal.hidden = false;
       }
@@ -2617,46 +2611,50 @@
         const prefs = loadUpdatePrefs();
         if (!manual && !prefs.autoCheck) return;
         if (!manual && prefs.lastCheckMs && Date.now() - prefs.lastCheckMs < UPD_CHECK_INTERVAL_MS) return;
-        if (manual) { checkUpdateBtn.disabled = true; updateStatusLine.textContent = "Checking GitHub Releases…"; }
+        if (manual) { checkUpdateBtn.disabled = true; updateStatusLine.textContent = "Checking Web PWA releases…"; }
         if (swRegistration) { try { await swRegistration.update(); } catch (_) {} }
         try {
-          let res = await fetch(`https://api.github.com/repos/${prefs.repo}/releases/latest`, {
+          const listRes = await fetch(`https://api.github.com/repos/${prefs.repo}/releases?per_page=30`, {
             headers: { Accept: "application/vnd.github+json" }
           });
+          if (!listRes.ok) {
+            throw new Error(listRes.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${listRes.status}.`);
+          }
+          const arr = await listRes.json();
           let data = null;
-          if (res.status === 404) {
-            const listRes = await fetch(`https://api.github.com/repos/${prefs.repo}/releases?per_page=1`, {
-              headers: { Accept: "application/vnd.github+json" }
-            });
-            if (listRes.ok) {
-              const arr = await listRes.json();
-              if (Array.isArray(arr) && arr.length > 0) data = arr[0];
+          let asset = null;
+          if (Array.isArray(arr)) {
+            for (const rel of arr) {
+              if (!rel || rel.draft) continue;
+              const hit = pickReleaseAsset(rel.assets);
+              if (hit && safeHttps(hit.browser_download_url)) {
+                data = rel;
+                asset = hit;
+                break;
+              }
             }
           }
-          if (!data) {
-            if (!res.ok) throw new Error(res.status === 404 ? `No published release found for ${prefs.repo}.` : `GitHub returned HTTP ${res.status}.`);
-            data = await res.json();
-          }
+          if (!data || !asset) throw new Error("No Web PWA release found yet.");
           const tag = String(data.tag_name || "").trim();
           const latest = tag.replace(/^v/i, "");
           if (!latest) throw new Error("Release is missing a version tag.");
           latestReleaseVersion = latest;
           saveUpdatePrefs({ lastCheckMs: Date.now() });
           const newer = isRemoteNewer(APP_VERSION, latest);
-          const asset = pickReleaseAsset(data.assets);
-          const assetUrl = asset ? safeHttps(asset.browser_download_url) : "";
-          const releaseUrl = safeHttps(data.html_url) || `https://github.com/${prefs.repo}/releases/latest`;
+          const assetUrl = safeHttps(asset.browser_download_url);
+          const releaseUrl = safeHttps(data.html_url) || `https://github.com/${prefs.repo}/releases`;
           const notes = String(data.body || "").trim().slice(0, 1800);
           if (newer) {
-            updateStatusLine.textContent = `Update v${latest} available!`;
+            updateStatusLine.textContent = `Update v${latest} available (${asset.name})`;
             const popupOpts = {
               title: `Update Available · v${latest}`,
-              sub: `Installed v${APP_VERSION} → Latest v${latest}${asset ? " · " + asset.name : ""}`,
+              sub: `Installed v${APP_VERSION} → Latest v${latest} · ${asset.name}`,
               notes,
               status: pendingSwWorker ? "A newer web app build is also ready to reload." : "",
               showReload: !!pendingSwWorker,
               downloadUrl: assetUrl,
-              downloadLabel: asset ? `Download ${asset.name}` : "Download Update",
+              assetName: asset.name,
+              downloadLabel: `Download ${asset.name}`,
               releaseUrl,
               showSkip: true
             };
@@ -2671,12 +2669,13 @@
             if (manual) {
               openUpdatePopup({
                 title: `Up to date (v${APP_VERSION})`,
-                sub: `Latest GitHub release is v${latest}.`,
+                sub: `Latest Web PWA release is v${latest}.`,
                 notes: "",
                 status: pendingSwWorker ? "A newer web app cache is ready to reload." : "",
                 showReload: !!pendingSwWorker,
                 downloadUrl: "",
-                releaseUrl,
+                assetName: "",
+                releaseUrl: "",
                 showSkip: false
               });
             }

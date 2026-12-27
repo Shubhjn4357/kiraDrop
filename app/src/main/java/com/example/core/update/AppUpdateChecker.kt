@@ -109,61 +109,69 @@ object AppUpdateChecker {
     ): Result<ReleaseUpdateInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanRepo = normalizeRepoSlug(repoSlug)
-            var (code, body) = fetchGitHubJson(
-                "https://api.github.com/repos/$cleanRepo/releases/latest",
+            val (code, body) = fetchGitHubJson(
+                "https://api.github.com/repos/$cleanRepo/releases?per_page=30",
                 currentVersion,
             )
-            // Fallback to latest prerelease/release list if /releases/latest has no stable release yet
-            var json: JSONObject? = null
-            if (code == 404) {
-                val (listCode, listBody) = fetchGitHubJson(
-                    "https://api.github.com/repos/$cleanRepo/releases?per_page=1",
-                    currentVersion,
-                )
-                if (listCode in 200..299) {
-                    val arr = JSONArray(listBody)
-                    if (arr.length() > 0) {
-                        json = arr.optJSONObject(0)
-                        code = listCode
-                    }
-                }
-            }
-            if (json == null) {
-                if (code == 404) error("No GitHub release published yet for $cleanRepo")
-                if (code !in 200..299) error("GitHub API returned HTTP $code")
-                json = JSONObject(body)
-            }
-            val tagName = json.optString("tag_name").trim().ifBlank { error("Missing release tag") }
-            val version = normalizeVersion(tagName)
-            val htmlUrl = json.optString("html_url").trim()
-                .ifBlank { "https://github.com/$cleanRepo/releases/latest" }
-            require(htmlUrl.startsWith("https://")) { "Release URL must use HTTPS" }
-            val assets = json.optJSONArray("assets") ?: JSONArray()
+            if (code == 404) error("No GitHub release published yet for $cleanRepo")
+            if (code !in 200..299) error("GitHub API returned HTTP $code")
 
+            val releases = JSONArray(body)
+            var matchedRelease: JSONObject? = null
             var bestApkUrl = ""
             var bestApkName = ""
             var bestApkSize = 0L
             var shaUrl = ""
 
-            for (i in 0 until assets.length()) {
-                val a = assets.optJSONObject(i) ?: continue
-                val name = a.optString("name").trim()
-                val url = a.optString("browser_download_url").trim()
-                if (!url.startsWith("https://")) continue
-                val lower = name.lowercase()
-                if (lower.endsWith(".apk")) {
-                    val isPreferred = bestApkUrl.isEmpty() ||
-                        "arm64" in lower ||
-                        "release" in lower
-                    if (isPreferred && (bestApkUrl.isEmpty() || !bestApkName.lowercase().contains("arm64"))) {
-                        bestApkUrl = url
-                        bestApkName = name
-                        bestApkSize = a.optLong("size", 0L)
+            for (rIdx in 0 until releases.length()) {
+                val rel = releases.optJSONObject(rIdx) ?: continue
+                if (rel.optBoolean("draft", false)) continue
+                val assets = rel.optJSONArray("assets") ?: continue
+
+                var relApkUrl = ""
+                var relApkName = ""
+                var relApkSize = 0L
+                var relShaUrl = ""
+
+                for (i in 0 until assets.length()) {
+                    val a = assets.optJSONObject(i) ?: continue
+                    val name = a.optString("name").trim()
+                    val url = a.optString("browser_download_url").trim()
+                    if (!url.startsWith("https://")) continue
+                    val lower = name.lowercase()
+                    if (lower.endsWith(".apk") && !lower.contains("debug")) {
+                        if (relApkUrl.isEmpty() || "arm64" in lower || "release" in lower) {
+                            if (relApkUrl.isEmpty() || !relApkName.lowercase().contains("arm64")) {
+                                relApkUrl = url
+                                relApkName = name
+                                relApkSize = a.optLong("size", 0L)
+                            }
+                        }
+                    } else if (lower.endsWith(".apk") && relApkUrl.isEmpty()) {
+                        relApkUrl = url
+                        relApkName = name
+                        relApkSize = a.optLong("size", 0L)
+                    } else if (lower.endsWith(".apk.sha256") || (lower.endsWith(".sha256") && ("arm64" in lower || "android" in lower || "apk" in lower))) {
+                        relShaUrl = url
                     }
-                } else if (lower.endsWith(".sha256") && ("android" in lower || "apk" in lower || shaUrl.isEmpty())) {
-                    shaUrl = url
+                }
+
+                if (relApkUrl.isNotBlank()) {
+                    matchedRelease = rel
+                    bestApkUrl = relApkUrl
+                    bestApkName = relApkName
+                    bestApkSize = relApkSize
+                    shaUrl = relShaUrl
+                    break
                 }
             }
+
+            val json = matchedRelease ?: error("No Android APK release found yet for $cleanRepo")
+            val tagName = json.optString("tag_name").trim().ifBlank { error("Missing release tag") }
+            val version = normalizeVersion(tagName)
+            val htmlUrl = json.optString("html_url").trim()
+                .ifBlank { "https://github.com/$cleanRepo/releases" }
+            require(htmlUrl.startsWith("https://")) { "Release URL must use HTTPS" }
 
             ReleaseUpdateInfo(
                 tagName = tagName,

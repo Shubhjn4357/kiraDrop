@@ -60,6 +60,7 @@ interface PlatformBridge {
     fun readClipboard(): String
     fun generateQrMatrix(content: String): QrMatrix?
     suspend fun checkForUpdates(repoSlug: String): Result<UpdateInfo>
+    suspend fun downloadUpdate(info: UpdateInfo, onProgress: (Int) -> Unit): Result<String>
     fun openExternalUrl(url: String)
 }
 

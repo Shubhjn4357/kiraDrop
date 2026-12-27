@@ -45,6 +45,17 @@ private fun browserPort(): Int = js("(function(){var p=parseInt(window.location.
 private fun browserOrigin(): String = js("(function(){return window.location.origin || '';})()")
 private fun copyClipJs(text: String): Unit = js("(function(){try{navigator.clipboard.writeText(text);}catch(e){}})()")
 private fun openUrlJs(url: String): Unit = js("(function(){window.open(url,'_blank','noopener,noreferrer');})()")
+private fun triggerBrowserDownloadJs(url: String, fileName: String): Unit = js("""(function(){
+  try {
+    var a = document.createElement('a');
+    a.href = url;
+    if (fileName) a.download = fileName;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ a.remove(); }, 200);
+  } catch (e) {}
+})()""")
 private fun triggerFilePickerJs(onDone: (String, String, Int8Array?) -> Unit, onFinish: () -> Unit): Unit = js("""(function(){
   var inp = document.createElement('input');
   inp.type = 'file';
@@ -331,9 +342,86 @@ class WebPlatformBridge : PlatformBridge {
 
     override fun generateQrMatrix(content: String): QrMatrix? = SimpleQrEncoder.encode(content)
 
-    override suspend fun checkForUpdates(repoSlug: String): Result<UpdateInfo> = Result.success(
-        UpdateInfo(FluxProtocol.APP_VERSION, FluxProtocol.APP_VERSION, "kiraDrop Web", "https://github.com/$repoSlug/releases/latest", "", "", 0L, false),
-    )
+    override suspend fun checkForUpdates(repoSlug: String): Result<UpdateInfo> = runCatching {
+        val cleanRepo = repoSlug.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .trimEnd('/')
+            .ifBlank { FluxProtocol.DEFAULT_GITHUB_REPO }
+        val resp = http.get("https://api.github.com/repos/$cleanRepo/releases?per_page=30")
+        if (resp.status.value !in 200..299) {
+            error("GitHub returned HTTP ${resp.status.value}")
+        }
+        val arr = ProtocolCodec.json.parseToJsonElement(resp.bodyAsText()) as? kotlinx.serialization.json.JsonArray
+            ?: error("Unexpected releases payload")
+        for (el in arr) {
+            val rel = el as? kotlinx.serialization.json.JsonObject ?: continue
+            val isDraft = (rel["draft"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            if (isDraft) continue
+            val tag = (rel["tag_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+            if (tag.isBlank()) continue
+            val latestVersion = tag.removePrefix("v").removePrefix("V")
+            val releaseName = (rel["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                .ifBlank { "kiraDrop $tag" }
+            val releaseNotes = (rel["body"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                .take(2000)
+            val htmlUrl = (rel["html_url"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                .ifBlank { "https://github.com/$cleanRepo/releases" }
+            val assets = rel["assets"] as? kotlinx.serialization.json.JsonArray ?: continue
+            var matchedName = ""
+            var matchedUrl = ""
+            var matchedSize = 0L
+            for (aEl in assets) {
+                val a = aEl as? kotlinx.serialization.json.JsonObject ?: continue
+                val name = (a["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                val url = (a["browser_download_url"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                val size = (a["size"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                val lower = name.lowercase()
+                if (lower.contains("web-pwa") && !lower.endsWith(".sha256") && url.startsWith("https://", ignoreCase = true)) {
+                    matchedName = name
+                    matchedUrl = url
+                    matchedSize = size
+                    break
+                }
+            }
+            if (matchedUrl.isBlank()) continue
+            return@runCatching UpdateInfo(
+                currentVersion = FluxProtocol.APP_VERSION,
+                latestVersion = latestVersion,
+                releaseName = releaseName,
+                releaseNotes = releaseNotes,
+                htmlUrl = htmlUrl,
+                assetName = matchedName,
+                assetUrl = matchedUrl,
+                assetSizeBytes = matchedSize,
+                isUpdateAvailable = isSemverNewer(FluxProtocol.APP_VERSION, latestVersion),
+            )
+        }
+        error("No Web PWA release found yet.")
+    }
+
+    override suspend fun downloadUpdate(info: UpdateInfo, onProgress: (Int) -> Unit): Result<String> = runCatching {
+        val url = info.assetUrl.trim()
+        require(url.startsWith("https://", ignoreCase = true)) { "No direct Web package URL available." }
+        onProgress(100)
+        triggerBrowserDownloadJs(url, info.assetName)
+        info.assetName.ifBlank { url }
+    }
+
+    private fun isSemverNewer(current: String, remote: String): Boolean {
+        val parse = { v: String ->
+            v.trim().removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
+                .split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        }
+        val c = parse(current)
+        val r = parse(remote)
+        for (i in 0 until maxOf(c.size, r.size)) {
+            val cv = c.getOrElse(i) { 0 }
+            val rv = r.getOrElse(i) { 0 }
+            if (rv != cv) return rv > cv
+        }
+        return false
+    }
 
     override fun openExternalUrl(url: String) {
         openUrlJs(url)

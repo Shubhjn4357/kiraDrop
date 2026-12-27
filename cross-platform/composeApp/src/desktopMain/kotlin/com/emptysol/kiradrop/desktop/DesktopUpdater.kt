@@ -1,6 +1,12 @@
 package com.emptysol.kiradrop.desktop
 
 import com.emptysol.kiradrop.shared.model.UpdateInfo
+import com.emptysol.kiradrop.shared.protocol.ProtocolCodec
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -31,10 +37,12 @@ data class DesktopUpdateInfo(
         currentVersion = currentVersion,
         latestVersion = latestVersion,
         releaseName = releaseName,
+        releaseNotes = releaseNotes,
         htmlUrl = htmlUrl,
         assetName = assetName,
         assetUrl = assetUrl,
         assetSizeBytes = assetSizeBytes,
+        sha256Url = sha256Url,
         isUpdateAvailable = isUpdateAvailable,
     )
 }
@@ -125,33 +133,22 @@ object DesktopUpdater {
         return clean.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
     }
 
+    /**
+     * Scans recent GitHub Releases and selects the newest non-draft release containing
+     * a native installer for the current Desktop OS (never selecting Android APK-only releases).
+     */
     fun checkLatestRelease(
         repoSlug: String = loadPrefs().repoSlug,
         currentVersion: String = APP_VERSION,
     ): Result<DesktopUpdateInfo> = runCatching {
         val repo = normalizeRepoSlug(repoSlug)
-        val url = "https://api.github.com/repos/$repo/releases/latest"
-        var conn = openHttps(url, accept = "application/vnd.github+json")
-        var code = conn.responseCode
-        var body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+        val conn = openHttps("https://api.github.com/repos/$repo/releases?per_page=30", accept = "application/vnd.github+json")
+        val code = conn.responseCode
+        val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
             .orEmpty()
         conn.disconnect()
-
-        if (code == 404) {
-            conn = openHttps("https://api.github.com/repos/$repo/releases?per_page=1", accept = "application/vnd.github+json")
-            val listCode = conn.responseCode
-            val listBody = (if (listCode in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-                .orEmpty()
-            conn.disconnect()
-            if (listCode in 200..299 && listBody.contains("\"tag_name\"")) {
-                code = listCode
-                body = listBody
-            }
-        }
 
         if (code !in 200..299) {
             val msg = if (code == 404) "No published GitHub release found for $repo." else "GitHub returned HTTP $code."
@@ -159,34 +156,8 @@ object DesktopUpdater {
             throw IllegalStateException(msg)
         }
 
-        val tagName = jsonString(body, "tag_name").ifBlank { throw IllegalStateException("Release missing tag_name.") }
-        val latestVersion = tagName.trim().removePrefix("v").removePrefix("V")
-        val releaseName = jsonString(body, "name").ifBlank { "kiraDrop $tagName" }
-        val releaseNotes = jsonString(body, "body").trim().take(2000)
-        val htmlUrl = sanitizeHttpsUrl(jsonString(body, "html_url"))
-            .ifBlank { "https://github.com/$repo/releases/latest" }
-
-        val assets = parseAssets(body)
-        val chosen = pickAssetForCurrentOs(assets)
-        val sha256Asset = chosen?.let { target ->
-            assets.firstOrNull {
-                it.name.equals("${target.name}.sha256", ignoreCase = true) ||
-                    (it.name.endsWith(".sha256", ignoreCase = true) && it.name.contains(target.name, ignoreCase = true))
-            }
-        }
-
-        val info = DesktopUpdateInfo(
-            currentVersion = currentVersion,
-            latestVersion = latestVersion,
-            releaseName = releaseName,
-            releaseNotes = releaseNotes,
-            htmlUrl = htmlUrl,
-            assetName = chosen?.name.orEmpty(),
-            assetUrl = chosen?.url.orEmpty(),
-            assetSizeBytes = chosen?.size ?: 0L,
-            sha256Url = sha256Asset?.url.orEmpty(),
-            isUpdateAvailable = isRemoteNewer(currentVersion, latestVersion),
-        )
+        val info = selectReleaseFromJson(body, repo = repo, currentVersion = currentVersion)
+            ?: throw IllegalStateException("No desktop installer release found yet for this OS.")
         latestCheck = info
         lastError = ""
         val prefs = loadPrefs()
@@ -196,15 +167,84 @@ object DesktopUpdater {
         lastError = err.message ?: "Unable to check updates."
     }
 
-    fun downloadReleaseAsset(info: DesktopUpdateInfo): Result<DesktopDownloadResult> = runCatching {
+    internal fun selectReleaseFromJson(
+        body: String,
+        repo: String = DEFAULT_REPO,
+        currentVersion: String = APP_VERSION,
+        osName: String = System.getProperty("os.name").orEmpty(),
+    ): DesktopUpdateInfo? {
+        val releases = ProtocolCodec.json.parseToJsonElement(body).jsonArray
+        for (relEl in releases) {
+            val rel = relEl.jsonObject
+            if (rel["draft"]?.jsonPrimitive?.booleanOrNull == true) continue
+            val tagName = rel["tag_name"]?.jsonPrimitive?.content.orEmpty().trim()
+            if (tagName.isBlank()) continue
+            val latestVersion = tagName.removePrefix("v").removePrefix("V")
+            val releaseName = rel["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { "kiraDrop $tagName" }
+            val releaseNotes = rel["body"]?.jsonPrimitive?.content.orEmpty().trim().take(2000)
+            val htmlUrl = sanitizeHttpsUrl(rel["html_url"]?.jsonPrimitive?.content.orEmpty())
+                .ifBlank { "https://github.com/$repo/releases" }
+
+            val assets = rel["assets"]?.jsonArray.orEmpty().mapNotNull { aEl ->
+                val a = aEl.jsonObject
+                val name = a["name"]?.jsonPrimitive?.content.orEmpty().trim()
+                val url = sanitizeHttpsUrl(a["browser_download_url"]?.jsonPrimitive?.content.orEmpty())
+                val size = a["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                if (name.isNotBlank() && url.isNotBlank()) ReleaseAsset(name, url, size) else null
+            }
+
+            val chosen = pickAssetForOs(assets, osName) ?: continue
+            val sha256Asset = assets.firstOrNull {
+                it.name.equals("${chosen.name}.sha256", ignoreCase = true) ||
+                    (it.name.endsWith(".sha256", ignoreCase = true) && it.name.contains(chosen.name, ignoreCase = true))
+            }
+
+            return DesktopUpdateInfo(
+                currentVersion = currentVersion,
+                latestVersion = latestVersion,
+                releaseName = releaseName,
+                releaseNotes = releaseNotes,
+                htmlUrl = htmlUrl,
+                assetName = chosen.name,
+                assetUrl = chosen.url,
+                assetSizeBytes = chosen.size,
+                sha256Url = sha256Asset?.url.orEmpty(),
+                isUpdateAvailable = isRemoteNewer(currentVersion, latestVersion),
+            )
+        }
+        return null
+    }
+
+    fun downloadFromSharedInfo(info: UpdateInfo, onProgress: (Int) -> Unit = {}): Result<DesktopDownloadResult> =
+        downloadReleaseAsset(
+            DesktopUpdateInfo(
+                currentVersion = info.currentVersion,
+                latestVersion = info.latestVersion,
+                releaseName = info.releaseName,
+                releaseNotes = info.releaseNotes,
+                htmlUrl = info.htmlUrl,
+                assetName = info.assetName,
+                assetUrl = info.assetUrl,
+                assetSizeBytes = info.assetSizeBytes,
+                sha256Url = info.sha256Url,
+                isUpdateAvailable = info.isUpdateAvailable,
+            ),
+            onProgress = onProgress,
+        )
+
+    fun downloadReleaseAsset(
+        info: DesktopUpdateInfo,
+        onProgress: (Int) -> Unit = {},
+    ): Result<DesktopDownloadResult> = runCatching {
         if (downloadInProgress) throw IllegalStateException("Download already in progress.")
         val safeUrl = sanitizeHttpsUrl(info.assetUrl)
-        if (safeUrl.isBlank()) throw IllegalStateException("No matching desktop asset in this release.")
+        if (safeUrl.isBlank()) throw IllegalStateException("No matching desktop installer in this release.")
         val safeName = File(info.assetName).name.replace(Regex("[^A-Za-z0-9._-]"), "_")
             .ifBlank { "kiradrop-update-${info.latestVersion}" }
 
         downloadInProgress = true
         downloadPercent = 0
+        onProgress(0)
         try {
             updatesDir.mkdirs()
             val outFile = File(updatesDir, safeName)
@@ -218,6 +258,7 @@ object DesktopUpdater {
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.assetSizeBytes
             val md = MessageDigest.getInstance("SHA-256")
             var written = 0L
+            var lastReportedPct = -1
             conn.inputStream.buffered().use { input ->
                 tmpFile.outputStream().buffered().use { output ->
                     val buf = ByteArray(16 * 1024)
@@ -228,7 +269,12 @@ object DesktopUpdater {
                         md.update(buf, 0, read)
                         written += read
                         if (total > 0) {
-                            downloadPercent = ((written * 100L) / total).toInt().coerceIn(0, 99)
+                            val pct = ((written * 100L) / total).toInt().coerceIn(0, 99)
+                            downloadPercent = pct
+                            if (pct != lastReportedPct) {
+                                lastReportedPct = pct
+                                onProgress(pct)
+                            }
                         }
                     }
                 }
@@ -255,6 +301,7 @@ object DesktopUpdater {
                 tmpFile.delete()
             }
             downloadPercent = 100
+            onProgress(100)
             val result = DesktopDownloadResult(
                 file = outFile,
                 sizeBytes = written,
@@ -305,94 +352,26 @@ object DesktopUpdater {
 
     private data class ReleaseAsset(val name: String, val url: String, val size: Long)
 
-    private fun parseAssets(json: String): List<ReleaseAsset> {
-        val start = json.indexOf("\"assets\"")
-        if (start < 0) return emptyList()
-        val arrStart = json.indexOf('[', start)
-        if (arrStart < 0) return emptyList()
-        val slice = json.substring(arrStart)
-        val out = mutableListOf<ReleaseAsset>()
-        var depth = 0
-        var objStart = -1
-        var inString = false
-        var escape = false
-        for (i in slice.indices) {
-            val ch = slice[i]
-            if (escape) { escape = false; continue }
-            if (ch == '\\' && inString) { escape = true; continue }
-            if (ch == '"') { inString = !inString; continue }
-            if (inString) continue
-            when (ch) {
-                '{' -> { if (depth == 0) objStart = i; depth++ }
-                '}' -> {
-                    depth--
-                    if (depth == 0 && objStart >= 0) {
-                        val obj = slice.substring(objStart, i + 1)
-                        val name = jsonString(obj, "name")
-                        val url = sanitizeHttpsUrl(jsonString(obj, "browser_download_url"))
-                        val size = jsonLong(obj, "size")
-                        if (name.isNotBlank() && url.isNotBlank()) out.add(ReleaseAsset(name, url, size))
-                        objStart = -1
-                    }
-                }
-                ']' -> if (depth == 0) break
-            }
+    private fun pickAssetForOs(assets: List<ReleaseAsset>, rawOs: String = System.getProperty("os.name").orEmpty()): ReleaseAsset? {
+        val candidates = assets.filterNot {
+            val l = it.name.lowercase()
+            l.endsWith(".sha256") || l.endsWith(".apk") || l.contains("web-pwa") || l.contains("ios")
         }
-        return out
-    }
-
-    private fun pickAssetForCurrentOs(assets: List<ReleaseAsset>): ReleaseAsset? {
-        val nonChecksum = assets.filterNot { it.name.endsWith(".sha256", ignoreCase = true) || it.name.endsWith(".apk", ignoreCase = true) }
-        val os = System.getProperty("os.name").orEmpty().lowercase()
+        val os = rawOs.lowercase()
         val osKeywords = when {
             os.contains("win") -> listOf("windows", "win")
             os.contains("mac") || os.contains("darwin") -> listOf("macos", "darwin", "mac")
             else -> listOf("linux")
         }
         val exts = when {
-            os.contains("win") -> listOf(".exe", ".msi", ".zip")
-            os.contains("mac") || os.contains("darwin") -> listOf(".dmg", ".pkg", ".tar.gz")
-            else -> listOf(".deb", ".rpm", ".appimage", ".tar.gz")
+            os.contains("win") -> listOf(".exe", ".msi")
+            os.contains("mac") || os.contains("darwin") -> listOf(".dmg", ".pkg")
+            else -> listOf(".deb", ".rpm", ".appimage")
         }
-        val osMatches = nonChecksum.filter { a -> osKeywords.any { k -> a.name.contains(k, ignoreCase = true) } }
-        val pool = osMatches.ifEmpty { nonChecksum }
+        val osMatches = candidates.filter { a -> osKeywords.any { k -> a.name.contains(k, ignoreCase = true) } }
         exts.forEach { ext ->
-            pool.firstOrNull { it.name.endsWith(ext, ignoreCase = true) }?.let { return it }
+            osMatches.firstOrNull { it.name.endsWith(ext, ignoreCase = true) }?.let { return it }
         }
-        return pool.firstOrNull { it.name.endsWith(".jar", ignoreCase = true) } ?: pool.firstOrNull()
+        return null
     }
-
-    private fun jsonString(json: String, key: String): String {
-        val match = Regex(""""$key"\s*:\s*"((?:\\.|[^"\\])*)"""").find(json) ?: return ""
-        val raw = match.groupValues[1]
-        val sb = StringBuilder(raw.length)
-        var i = 0
-        while (i < raw.length) {
-            val ch = raw[i]
-            if (ch == '\\' && i + 1 < raw.length) {
-                when (val next = raw[i + 1]) {
-                    'n' -> sb.append('\n')
-                    'r' -> sb.append('\r')
-                    't' -> sb.append('\t')
-                    '"' -> sb.append('"')
-                    '\\' -> sb.append('\\')
-                    '/' -> sb.append('/')
-                    'u' -> if (i + 5 < raw.length) {
-                        val hex = raw.substring(i + 2, i + 6)
-                        hex.toIntOrNull(16)?.let { sb.append(it.toChar()) }
-                        i += 4
-                    }
-                    else -> sb.append(next)
-                }
-                i += 2
-            } else {
-                sb.append(ch)
-                i++
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun jsonLong(json: String, key: String): Long =
-        Regex(""""$key"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 }

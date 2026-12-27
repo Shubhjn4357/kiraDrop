@@ -196,10 +196,12 @@ data class UpdateInfo(
     val currentVersion: String,
     val latestVersion: String,
     val releaseName: String,
+    val releaseNotes: String = "",
     val htmlUrl: String,
     val assetName: String,
     val assetUrl: String,
     val assetSizeBytes: Long,
+    val sha256Url: String = "",
     val isUpdateAvailable: Boolean,
 )
 

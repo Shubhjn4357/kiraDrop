@@ -260,7 +260,7 @@ fun UpdatePopupDialog(
                         onClick = { onOpenDownloaded(state.result.uriString) },
                         modifier = Modifier.testTag("update_open_apk_button"),
                     ) {
-                        Text("Open APK")
+                        Text("Install APK")
                     }
                 }
                 is UpdateUiState.Error -> {
@@ -284,11 +284,6 @@ fun UpdatePopupDialog(
                             onClick = { onSkipVersion(state.info.version) },
                             modifier = Modifier.testTag("update_skip_button"),
                         ) { Text("Skip") }
-                        if (state.info.downloadUrl.isNotBlank()) {
-                            TextButton(onClick = { onOpenReleasePage(state.info.htmlUrl) }) {
-                                Text("Release")
-                            }
-                        }
                         TextButton(onClick = onDismiss) { Text("Later") }
                     }
                 }

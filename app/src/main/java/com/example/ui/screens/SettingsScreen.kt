@@ -875,13 +875,24 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (updateState is UpdateUiState.Available) {
-                                Button(
-                                    onClick = { viewModel.downloadAppUpdate() },
-                                    modifier = Modifier.testTag("settings_direct_update_button"),
-                                ) {
-                                    Text("Update")
+                            when (val u = updateState) {
+                                is UpdateUiState.Available -> {
+                                    Button(
+                                        onClick = { viewModel.downloadAppUpdate() },
+                                        modifier = Modifier.testTag("settings_direct_update_button"),
+                                    ) {
+                                        Text("Download")
+                                    }
                                 }
+                                is UpdateUiState.Ready -> {
+                                    Button(
+                                        onClick = { viewModel.openDownloadedUpdate(u.result.uriString) },
+                                        modifier = Modifier.testTag("settings_install_update_button"),
+                                    ) {
+                                        Text("Install")
+                                    }
+                                }
+                                else -> Unit
                             }
                             PillValueButton(
                                 text = "Check now",

@@ -1,10 +1,11 @@
-const CACHE_NAME = "kiradrop-pwa-v13";
+const CACHE_NAME = "kiradrop-pwa-v14";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.html",
   "./download",
   "./download/index.html",
+  "./404.html",
   "./theme.css",
   "./downloads.js",
   "./manifest.json",
@@ -46,16 +47,25 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (event.request.mode === "navigate") {
-    const p = url.pathname.replace(/\/+$/, "");
+    const p = url.pathname.replace(/\/+$/, "").toLowerCase();
     if (p.endsWith("/chat") || p.endsWith("/transfer")) {
       event.respondWith(
-        fetch(event.request).catch(() => caches.match("./app.html"))
+        fetch(event.request)
+          .then((res) => (res && res.ok ? res : caches.match("./app.html").then((c) => c || res)))
+          .catch(() => caches.match("./app.html"))
       );
       return;
     }
-    if (p.endsWith("/download")) {
+    if (
+      p.endsWith("/download") ||
+      p.endsWith("/donload") ||
+      p.endsWith("/donwload") ||
+      p.endsWith("/download.html")
+    ) {
       event.respondWith(
-        fetch(event.request).catch(() => caches.match("./download/index.html"))
+        fetch(event.request)
+          .then((res) => (res && res.ok ? res : caches.match("./download/index.html").then((c) => c || res)))
+          .catch(() => caches.match("./download/index.html"))
       );
       return;
     }

@@ -20,6 +20,36 @@
   status = 301
 
 [[redirects]]
+  from = "/donload"
+  to = "/download"
+  status = 301
+
+[[redirects]]
+  from = "/donload/"
+  to = "/download"
+  status = 301
+
+[[redirects]]
+  from = "/donwload"
+  to = "/download"
+  status = 301
+
+[[redirects]]
+  from = "/donwload/"
+  to = "/download"
+  status = 301
+
+[[redirects]]
+  from = "/chat/"
+  to = "/chat"
+  status = 301
+
+[[redirects]]
+  from = "/transfer/"
+  to = "/transfer"
+  status = 301
+
+[[redirects]]
   from = "/download"
   to = "/download/index.html"
   status = 200
@@ -35,17 +65,7 @@
   status = 200
 
 [[redirects]]
-  from = "/chat/"
-  to = "/app.html"
-  status = 200
-
-[[redirects]]
   from = "/transfer"
-  to = "/app.html"
-  status = 200
-
-[[redirects]]
-  from = "/transfer/"
   to = "/app.html"
   status = 200
 

@@ -273,7 +273,7 @@ fun MeshChatScreen(
     var showStarredOnly by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var showTopology by remember { mutableStateOf(true) }
+    var showTopology by remember { mutableStateOf(false) }
     var ephemeralTimer by remember { mutableStateOf(EphemeralTimer.OFF) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }

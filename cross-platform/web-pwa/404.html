@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#181511">
+  <title>kiraDrop — Opening Page…</title>
+  <script>
+    (function () {
+      var rawPath = window.location.pathname || "/";
+      var norm = rawPath.replace(/\/+$/, "").toLowerCase();
+      var search = window.location.search || "";
+      var hash = window.location.hash || "";
+
+      function redirectTo(rel, extraQuery) {
+        var idx = -1;
+        var targets = ["/donload", "/donwload", "/download.html", "/download", "/chat", "/transfer"];
+        for (var i = 0; i < targets.length; i++) {
+          var pos = norm.lastIndexOf(targets[i]);
+          if (pos !== -1 && pos + targets[i].length === norm.length) {
+            idx = pos;
+            break;
+          }
+        }
+        var base = idx >= 0 ? rawPath.slice(0, idx) : "";
+        var qs = search;
+        if (extraQuery) {
+          var sp = new URLSearchParams(search);
+          Object.keys(extraQuery).forEach(function (k) {
+            if (!sp.has(k)) sp.set(k, extraQuery[k]);
+          });
+          var s = sp.toString();
+          qs = s ? "?" + s : "";
+        }
+        window.location.replace(base + rel + qs + hash);
+      }
+
+      if (norm.endsWith("/donload") || norm.endsWith("/donwload") || norm.endsWith("/download.html") || norm.endsWith("/download")) {
+        redirectTo("/download/");
+        return;
+      }
+      if (norm.endsWith("/chat")) {
+        redirectTo("/app.html", { tab: "mesh" });
+        return;
+      }
+      if (norm.endsWith("/transfer")) {
+        redirectTo("/app.html", { tab: "receive" });
+        return;
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #181511;
+      --card: #221d17;
+      --line: rgba(229, 195, 132, 0.16);
+      --text: #ede7dc;
+      --muted: #b6aa96;
+      --accent: #e5c384;
+      --accent-ink: #1e1608;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 0%, rgba(229, 195, 132, 0.12), transparent 55%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: min(460px, 100%);
+      padding: 32px 28px;
+      border-radius: 24px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      text-align: center;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(229, 195, 132, 0.14);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.02em; }
+    p { margin: 0 0 24px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    a {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+    a.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">kiraDrop</div>
+    <h1>Page not found</h1>
+    <p>That link may have moved or contains a typo. Jump straight back into kiraDrop below.</p>
+    <div class="actions">
+      <a class="primary" href="/">Home</a>
+      <a href="/app.html?tab=mesh">Chat &amp; Dashboard</a>
+      <a href="/download/">Downloads</a>
+    </div>
+  </main>
+</body>
+</html>

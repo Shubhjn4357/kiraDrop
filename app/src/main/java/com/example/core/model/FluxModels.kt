@@ -182,7 +182,7 @@ data class FluxSettings(
     val port: Int = 53317,
     val multicastAddress: String = "224.0.0.167",
     val useHttps: Boolean = false,
-    val quickSave: Boolean = true,
+    val quickSave: Boolean = false,
     val quickSaveFavourites: Boolean = false,
     val requirePin: Boolean = false,
     val receivePin: String = "",

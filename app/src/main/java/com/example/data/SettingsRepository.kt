@@ -142,7 +142,7 @@ class SettingsRepository(private val context: Context) {
             port = (prefs[Keys.PORT] ?: FluxProtocol.DEFAULT_PORT).coerceIn(1024, 65535),
             multicastAddress = prefs[Keys.MULTICAST]?.takeIf { it.isNotBlank() } ?: FluxProtocol.MULTICAST_GROUP,
             useHttps = prefs[Keys.USE_HTTPS] ?: false,
-            quickSave = prefs[Keys.QUICK_SAVE] ?: true,
+            quickSave = prefs[Keys.QUICK_SAVE] ?: false,
             quickSaveFavourites = prefs[Keys.QUICK_SAVE_FAVS] ?: false,
             requirePin = prefs[Keys.REQUIRE_PIN] ?: false,
             receivePin = prefs[Keys.RECEIVE_PIN].orEmpty(),
@@ -635,7 +635,7 @@ class SettingsRepository(private val context: Context) {
             if (obj.has("animationsEnabled")) prefs[Keys.ANIMATIONS] = obj.optBoolean("animationsEnabled", true)
             if (obj.has("soundFeedbackEnabled")) prefs[Keys.SOUND_ENABLED] = obj.optBoolean("soundFeedbackEnabled", true)
             if (obj.has("hapticFeedbackEnabled")) prefs[Keys.HAPTIC_ENABLED] = obj.optBoolean("hapticFeedbackEnabled", true)
-            if (obj.has("quickSave")) prefs[Keys.QUICK_SAVE] = obj.optBoolean("quickSave", true)
+            if (obj.has("quickSave")) prefs[Keys.QUICK_SAVE] = obj.optBoolean("quickSave", false)
             if (obj.has("verifyChecksums")) prefs[Keys.VERIFY_CHECKSUMS] = obj.optBoolean("verifyChecksums", true)
             if (obj.has("autoCleanupTempZips")) prefs[Keys.AUTO_CLEANUP_ZIPS] = obj.optBoolean("autoCleanupTempZips", true)
             if (obj.has("bandwidthCapMbps")) prefs[Keys.BANDWIDTH_CAP_MBPS] = obj.optInt("bandwidthCapMbps", 0).coerceIn(0, 500)

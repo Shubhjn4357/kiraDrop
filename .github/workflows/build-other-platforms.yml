@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional GitHub Release tag to publish cross-platform bundles"
+        description: "Optional GitHub Release tag to publish cross-platform installers"
         required: false
         default: ""
 
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build-desktop:
-    name: Build Desktop (${{ matrix.label }})
+    name: Build Installer (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -26,13 +26,10 @@ jobs:
         include:
           - os: ubuntu-latest
             label: Linux-x64
-            pkg_type: app-image
           - os: windows-latest
             label: Windows-x64
-            pkg_type: app-image
           - os: macos-latest
             label: macOS-arm64
-            pkg_type: app-image
 
     steps:
       - name: Checkout repository
@@ -60,71 +57,216 @@ jobs:
           else
             TAG="v2.0.${GITHUB_RUN_NUMBER}"
           fi
-          CLEAN_VER="${TAG#v}"
+          RAW_VER="${TAG#v}"
+          RAW_VER="${RAW_VER#V}"
+          # jpackage strictly requires numeric MAJOR.MINOR.PATCH with MAJOR >= 1
+          IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "${RAW_VER%%[-+]*}"
+          V_MAJ="${V_MAJ//[^0-9]/}"; V_MIN="${V_MIN//[^0-9]/}"; V_PAT="${V_PAT//[^0-9]/}"
+          [ -z "$V_MAJ" ] || [ "$V_MAJ" -eq 0 ] && V_MAJ=2
+          [ -z "$V_MIN" ] && V_MIN=0
+          [ -z "$V_PAT" ] && V_PAT=0
+          APP_VER="${V_MAJ}.${V_MIN}.${V_PAT}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
 
-      - name: Test & build portable fat JAR
+      - name: Test & build desktop JAR
         working-directory: cross-platform
         env:
           KIRADROP_VERSION: ${{ steps.ver.outputs.version }}
         run: gradle test fatJar --no-daemon
 
-      - name: Package native runtime bundle with jpackage (Unix)
-        if: runner.os != 'Windows'
+      - name: Install Linux packaging tools (.deb / .rpm)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends fakeroot dpkg-deb rpm
+
+      - name: Build native Linux installers (.deb & .rpm)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
           JAR_FILE=$(ls cross-platform/build/libs/kiradrop-desktop-*-all.jar | head -n 1)
           JAR_NAME=$(basename "$JAR_FILE")
+          APP_VER="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
           mkdir -p dist-in dist-out release-assets
           cp "$JAR_FILE" "dist-in/$JAR_NAME"
+          ICON_ARGS=()
+          if [ -f "cross-platform/packaging/kiradrop.png" ]; then
+            ICON_ARGS=(--icon "cross-platform/packaging/kiradrop.png")
+          fi
+
+          # Debian / Ubuntu / Mint / Pop!_OS installer (.deb)
           jpackage \
-            --type "${{ matrix.pkg_type }}" \
+            --type deb \
             --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --vendor "kiraDrop (Shubhjn4357)" \
+            --description "Fast offline local Wi-Fi file sharing and mesh chat" \
             --input dist-in \
             --main-jar "$JAR_NAME" \
             --main-class "com.emptysol.kiradrop.desktop.MainKt" \
             --dest dist-out \
-            --app-version "2.0.0" || true
-          if [ -d "dist-out/kiraDrop" ] || [ -d "dist-out/kiraDrop.app" ]; then
-            OUT_NAME="kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.tar.gz"
-            tar -czf "release-assets/${OUT_NAME}" -C dist-out .
-          else
-            OUT_NAME="kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
-            cp "$JAR_FILE" "release-assets/${OUT_NAME}"
-          fi
-          if command -v sha256sum >/dev/null 2>&1; then
-            (cd release-assets && sha256sum "${OUT_NAME}" > "kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256")
-          else
-            (cd release-assets && shasum -a 256 "${OUT_NAME}" > "kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256")
+            --linux-package-name "kiradrop" \
+            --linux-deb-maintainer "Shubhjn4357 <noreply@github.com>" \
+            --linux-menu-group "Network" \
+            --linux-shortcut \
+            "${ICON_ARGS[@]}"
+
+          # Fedora / openSUSE / RHEL installer (.rpm)
+          jpackage \
+            --type rpm \
+            --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --vendor "kiraDrop (Shubhjn4357)" \
+            --description "Fast offline local Wi-Fi file sharing and mesh chat" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-out \
+            --linux-package-name "kiradrop" \
+            --linux-rpm-license-type "MIT" \
+            --linux-menu-group "Network" \
+            --linux-shortcut \
+            "${ICON_ARGS[@]}"
+
+          DEB_SRC=$(ls dist-out/*.deb | head -n 1)
+          RPM_SRC=$(ls dist-out/*.rpm | head -n 1)
+          DEB_OUT="kiraDrop-Linux-x64-${TAG}.deb"
+          RPM_OUT="kiraDrop-Linux-x64-${TAG}.rpm"
+          cp "$DEB_SRC" "release-assets/${DEB_OUT}"
+          cp "$RPM_SRC" "release-assets/${RPM_OUT}"
+          (cd release-assets && sha256sum "${DEB_OUT}" > "${DEB_OUT}.sha256" && sha256sum "${RPM_OUT}" > "${RPM_OUT}.sha256")
+          ls -lh release-assets/
+
+      - name: Generate macOS .icns icon & build native installers (.dmg & .pkg)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR_FILE=$(ls cross-platform/build/libs/kiradrop-desktop-*-all.jar | head -n 1)
+          JAR_NAME=$(basename "$JAR_FILE")
+          APP_VER="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          mkdir -p dist-in dist-out release-assets
+          cp "$JAR_FILE" "dist-in/$JAR_NAME"
+
+          ICON_ARGS=()
+          if [ -f "cross-platform/packaging/kiradrop.png" ]; then
+            mkdir -p kiradrop.iconset
+            for sz in 16 32 128 256 512; do
+              sips -z "$sz" "$sz" "cross-platform/packaging/kiradrop.png" --out "kiradrop.iconset/icon_${sz}x${sz}.png" >/dev/null
+              dbl=$((sz * 2))
+              if [ "$dbl" -le 1024 ]; then
+                sips -z "$dbl" "$dbl" "cross-platform/packaging/kiradrop.png" --out "kiradrop.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+              fi
+            done
+            iconutil -c icns kiradrop.iconset -o kiradrop.icns
+            ICON_ARGS=(--icon "kiradrop.icns")
           fi
 
-      - name: Package native runtime bundle with jpackage (Windows)
+          # Drag-to-Applications disk image (.dmg)
+          jpackage \
+            --type dmg \
+            --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --vendor "kiraDrop (Shubhjn4357)" \
+            --description "Fast offline local Wi-Fi file sharing and mesh chat" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-out \
+            --mac-package-name "kiraDrop" \
+            --mac-package-identifier "com.emptysol.kiradrop.desktop" \
+            "${ICON_ARGS[@]}"
+
+          # Native macOS installer package (.pkg)
+          jpackage \
+            --type pkg \
+            --name "kiraDrop" \
+            --app-version "$APP_VER" \
+            --vendor "kiraDrop (Shubhjn4357)" \
+            --description "Fast offline local Wi-Fi file sharing and mesh chat" \
+            --input dist-in \
+            --main-jar "$JAR_NAME" \
+            --main-class "com.emptysol.kiradrop.desktop.MainKt" \
+            --dest dist-out \
+            --mac-package-name "kiraDrop" \
+            --mac-package-identifier "com.emptysol.kiradrop.desktop" \
+            "${ICON_ARGS[@]}"
+
+          DMG_SRC=$(ls dist-out/*.dmg | head -n 1)
+          PKG_SRC=$(ls dist-out/*.pkg | head -n 1)
+          DMG_OUT="kiraDrop-macOS-arm64-${TAG}.dmg"
+          PKG_OUT="kiraDrop-macOS-arm64-${TAG}.pkg"
+          cp "$DMG_SRC" "release-assets/${DMG_OUT}"
+          cp "$PKG_SRC" "release-assets/${PKG_OUT}"
+          (cd release-assets && shasum -a 256 "${DMG_OUT}" > "${DMG_OUT}.sha256" && shasum -a 256 "${PKG_OUT}" > "${PKG_OUT}.sha256")
+          ls -lh release-assets/
+
+      - name: Ensure WiX Toolset 3 for Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $jar = Get-ChildItem cross-platform/build/libs/kiradrop-desktop-*-all.jar | Select-Object -First 1
-          New-Item -ItemType Directory -Force dist-in, dist-out, release-assets | Out-Null
-          Copy-Item $jar.FullName dist-in/$($jar.Name)
-          jpackage `
-            --type app-image `
-            --name "kiraDrop" `
-            --input dist-in `
-            --main-jar $jar.Name `
-            --main-class "com.emptysol.kiradrop.desktop.MainKt" `
-            --dest dist-out `
-            --app-version "2.0.0"
-          if (Test-Path dist-out/kiraDrop) {
-            $outFile = "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.zip"
-            Compress-Archive -Path dist-out/kiraDrop -DestinationPath $outFile -Force
-          } else {
-            $outFile = "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.jar"
-            Copy-Item $jar.FullName $outFile
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --no-progress -y
           }
-          $hash = (Get-FileHash -Algorithm SHA256 $outFile).Hash.ToLower()
-          "$hash  $(Split-Path $outFile -Leaf)" | Out-File -Encoding ascii "release-assets/kiradrop-${{ matrix.label }}-${{ steps.ver.outputs.tag }}.sha256"
+          $wixBin = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($wixBin) {
+            $wixBin.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:PATH = "$($wixBin.FullName);$env:PATH"
+          }
+          Get-Command candle.exe | Select-Object -ExpandProperty Source
+          Get-Command light.exe | Select-Object -ExpandProperty Source
 
-      - name: Upload platform artifact
+      - name: Build native Windows installer (.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $jar = Get-ChildItem cross-platform/build/libs/kiradrop-desktop-*-all.jar | Select-Object -First 1
+          $appVer = "${{ steps.ver.outputs.version }}"
+          $tag = "${{ steps.ver.outputs.tag }}"
+          New-Item -ItemType Directory -Force dist-in, dist-out, release-assets | Out-Null
+          Copy-Item $jar.FullName "dist-in/$($jar.Name)"
+
+          $jpArgs = @(
+            "--type", "exe",
+            "--name", "kiraDrop",
+            "--app-version", $appVer,
+            "--vendor", "kiraDrop (Shubhjn4357)",
+            "--description", "Fast offline local Wi-Fi file sharing and mesh chat",
+            "--input", "dist-in",
+            "--main-jar", $jar.Name,
+            "--main-class", "com.emptysol.kiradrop.desktop.MainKt",
+            "--dest", "dist-out",
+            "--win-dir-chooser",
+            "--win-menu",
+            "--win-menu-group", "kiraDrop",
+            "--win-shortcut",
+            "--win-shortcut-prompt",
+            "--win-per-user-install",
+            "--win-upgrade-uuid", "6e8b9f01-5b3a-4c7d-9b22-1a2b3c4d5e6f"
+          )
+          if (Test-Path "cross-platform/packaging/kiradrop.ico") {
+            $jpArgs += @("--icon", "cross-platform/packaging/kiradrop.ico")
+          }
+          & jpackage @jpArgs
+          if ($LASTEXITCODE -ne 0) { throw "jpackage .exe build failed with exit code $LASTEXITCODE" }
+
+          $exeSrc = Get-ChildItem dist-out/*.exe | Select-Object -First 1
+          if (-not $exeSrc) { throw "Expected .exe installer in dist-out/" }
+          $outName = "kiraDrop-Windows-x64-$tag-Setup.exe"
+          $outPath = "release-assets/$outName"
+          Copy-Item $exeSrc.FullName $outPath -Force
+          $hash = (Get-FileHash -Algorithm SHA256 $outPath).Hash.ToLower()
+          "$hash  $outName" | Out-File -Encoding ascii "$outPath.sha256"
+          Get-ChildItem release-assets/
+
+      - name: Upload platform installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: kiradrop-asset-${{ matrix.label }}
@@ -152,7 +294,7 @@ jobs:
           fi
           OUT_NAME="kiradrop-web-pwa-${TAG}.tar.gz"
           tar -czf "release-assets/${OUT_NAME}" -C cross-platform/web-pwa .
-          (cd release-assets && sha256sum "${OUT_NAME}" > "kiradrop-web-pwa-${TAG}.sha256")
+          (cd release-assets && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
 
       - name: Upload Web PWA artifact
         uses: actions/upload-artifact@v4
@@ -162,7 +304,7 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Publish Cross-Platform Bundles to GitHub Releases
+    name: Publish Cross-Platform Installers to GitHub Releases
     needs: [build-desktop, build-web-pwa]
     if: always() && (needs.build-desktop.result == 'success' || needs.build-web-pwa.result == 'success')
     runs-on: ubuntu-latest
@@ -191,23 +333,23 @@ jobs:
         shell: bash
         run: ls -lh release-assets/
 
-      - name: Publish cross-platform bundles to GitHub Release
+      - name: Publish installers to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: kiraDrop ${{ steps.ver.outputs.tag }} (Desktop & Web PWA)
+          name: kiraDrop ${{ steps.ver.outputs.tag }} (Desktop Installers & Web PWA)
           draft: false
           prerelease: false
           generate_release_notes: true
           fail_on_unmatched_files: false
           body: |
-            ## kiraDrop Cross-Platform Release
+            ## kiraDrop Cross-Platform Installers
 
-            Includes all successfully built desktop and Web Drop PWA bundles with SHA-256 checksums:
-            - **Linux (x64)** — portable runtime archive / JAR
-            - **Windows (x64)** — portable runtime zip / JAR
-            - **macOS (arm64)** — portable app bundle / JAR
-            - **Web Drop PWA** — static offline-capable web client
+            All desktop downloads are standalone native installers that bundle their own runtime, app icon, and desktop/menu shortcuts—no Java install or portable zip extraction needed:
+            - **Windows (x64)** — `Setup.exe` standalone installer (Start Menu & Desktop shortcuts)
+            - **macOS (arm64)** — `.dmg` drag-to-Applications image & `.pkg` native installer
+            - **Linux (x64)** — `.deb` (Ubuntu/Debian/Mint/Pop!_OS) & `.rpm` (Fedora/openSUSE/RHEL)
+            - **Web Drop PWA** — static offline-capable web client bundle
 
-            All apps remain 100% offline local-LAN compatible with kiraDrop Android.
+            Every file includes a matching `.sha256` checksum.
           files: release-assets/*

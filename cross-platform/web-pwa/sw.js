@@ -1,10 +1,5 @@
-const CACHE_NAME = "kiradrop-pwa-v16";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./app.html",
-  "./download/index.html",
-  "./404.html",
+const CACHE_NAME = "kiradrop-pwa-v18";
+const STATIC_ASSETS = [
   "./theme.css",
   "./downloads.js",
   "./manifest.json",
@@ -16,17 +11,14 @@ const APP_SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
+  // Immediately replace older broken service workers (v13-v16) that intercepted redirects.
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       Promise.allSettled(
-        APP_SHELL.map((asset) =>
+        STATIC_ASSETS.map((asset) =>
           fetch(asset, { cache: "no-cache" })
-            .then((res) => {
-              if (res && res.ok && !res.redirected) {
-                return cache.put(asset, res);
-              }
-              return undefined;
-            })
+            .then((res) => (res && res.ok && !res.redirected ? cache.put(asset, res) : undefined))
             .catch(() => undefined)
         )
       )
@@ -50,7 +42,6 @@ self.addEventListener("activate", (event) => {
       )
     )
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -58,49 +49,22 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (event.request.mode === "navigate") {
-    const p = url.pathname.replace(/\/+$/, "").toLowerCase();
-    if (p.endsWith("/chat") || p.endsWith("/transfer")) {
-      event.respondWith(
-        fetch(event.request)
-          .then((res) => {
-            if (res && (res.ok || (res.status >= 300 && res.status < 400))) return res;
-            return caches.match("./app.html").then((c) => c || res);
-          })
-          .catch(() => caches.match("./app.html"))
-      );
-      return;
-    }
-    if (
-      p.endsWith("/download") ||
-      p.endsWith("/donload") ||
-      p.endsWith("/donwload") ||
-      p.endsWith("/download.html")
-    ) {
-      event.respondWith(
-        fetch(event.request)
-          .then((res) => {
-            if (res && (res.ok || (res.status >= 300 && res.status < 400))) return res;
-            return caches.match("./download/index.html").then((c) => c || res);
-          })
-          .catch(() => caches.match("./download/index.html"))
-      );
-      return;
-    }
-    return;
-  }
+  // NEVER intercept HTML navigations: let the browser natively handle redirects (301/308),
+  // reloads, and directory indexes without opaqueredirect errors or reload loops.
+  if (event.request.mode === "navigate") return;
+
+  // Never intercept sw.js itself.
+  if (url.pathname.endsWith("/sw.js")) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (!response || response.status !== 200 || response.redirected || response.type !== "basic") {
-          return response;
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && !response.redirected && response.type === "basic") {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         return response;
-      });
-    })
+      })
+      .catch(() => caches.match(event.request))
   );
 });

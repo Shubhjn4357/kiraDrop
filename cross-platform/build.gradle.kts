@@ -30,6 +30,9 @@ tasks.processResources {
     from("web-pwa") {
         include("qr.js", "icon.svg")
     }
+    from("packaging") {
+        include("kiradrop.png")
+    }
 }
 
 tasks.register<Jar>("fatJar") {

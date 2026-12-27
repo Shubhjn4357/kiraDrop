@@ -3,13 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>kiraDrop Chat — Redirecting…</title>
-  <meta http-equiv="refresh" content="0; url=../app.html?tab=mesh">
+  <title>kiraDrop Chat</title>
+  <noscript><meta http-equiv="refresh" content="0; url=../app.html?tab=mesh"></noscript>
   <script>
-    window.location.replace("../app.html?tab=mesh" + (window.location.hash || ""));
+    (function () {
+      var dest = "../app.html?tab=mesh" + (window.location.hash || "");
+      try {
+        var k = "kiradrop_nav_chat_at";
+        var last = Number(sessionStorage.getItem(k) || "0");
+        if (Date.now() - last < 4000) return;
+        sessionStorage.setItem(k, String(Date.now()));
+      } catch (_) {}
+      window.location.replace(dest);
+    })();
   </script>
 </head>
 <body style="background:#181511;color:#EDE7DC;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;">
-  <p>Opening <a href="../app.html?tab=mesh" style="color:#E5C384;">kiraDrop Chat &amp; Dashboard</a>…</p>
+  <p>Opening <a href="../app.html?tab=mesh" style="color:#E5C384;font-weight:700;text-decoration:none;">kiraDrop Chat &amp; Dashboard</a>…</p>
 </body>
 </html>

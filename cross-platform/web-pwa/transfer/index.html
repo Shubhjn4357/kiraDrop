@@ -3,13 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>kiraDrop Transfer — Redirecting…</title>
-  <meta http-equiv="refresh" content="0; url=../app.html?tab=receive">
+  <title>kiraDrop Transfer</title>
+  <noscript><meta http-equiv="refresh" content="0; url=../app.html?tab=receive"></noscript>
   <script>
-    window.location.replace("../app.html?tab=receive" + (window.location.hash || ""));
+    (function () {
+      var dest = "../app.html?tab=receive" + (window.location.hash || "");
+      try {
+        var k = "kiradrop_nav_transfer_at";
+        var last = Number(sessionStorage.getItem(k) || "0");
+        if (Date.now() - last < 4000) return;
+        sessionStorage.setItem(k, String(Date.now()));
+      } catch (_) {}
+      window.location.replace(dest);
+    })();
   </script>
 </head>
 <body style="background:#181511;color:#EDE7DC;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;">
-  <p>Opening <a href="../app.html?tab=receive" style="color:#E5C384;">kiraDrop Send &amp; Receive</a>…</p>
+  <p>Opening <a href="../app.html?tab=receive" style="color:#E5C384;font-weight:700;text-decoration:none;">kiraDrop Send &amp; Receive</a>…</p>
 </body>
 </html>

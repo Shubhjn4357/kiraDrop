@@ -1799,15 +1799,15 @@
       function syncUrlForTab(name) {
         if (window.location.protocol === "file:" || !window.history || !window.history.replaceState) return;
         try {
+          const curPath = window.location.pathname || "/";
           const sp = new URLSearchParams(window.location.search);
           sp.delete("route");
-          sp.delete("tab");
-          let nextPath = (ROUTE_BASE_PATH || "") + "/chat";
-          if (name === "receive" || name === "send") nextPath = (ROUTE_BASE_PATH || "") + "/transfer";
-          else if (name === "settings") { nextPath = (ROUTE_BASE_PATH || "") + "/chat"; sp.set("tab", "settings"); }
+          if (name) sp.set("tab", name);
           const qs = sp.toString();
-          const target = nextPath + (qs ? "?" + qs : "") + (window.location.hash || "");
-          window.history.replaceState(null, "", target);
+          const target = curPath + (qs ? "?" + qs : "") + (window.location.hash || "");
+          if (target !== window.location.pathname + window.location.search + window.location.hash) {
+            window.history.replaceState(null, "", target);
+          }
         } catch (_) {}
       }
 
@@ -2275,9 +2275,9 @@
           setProtocol(parsed.protocol);
           hostInput.value = parsed.host;
           portInput.value = parsed.port;
-          if (wantsChat) selectTab("mesh", true);
+          if (wantsChat) selectTab("mesh", false);
           else if (queryAuto === "1" || queryAuto === "true") scheduleAutoConnect(parsed, parsed.host);
-          else { selectTab("send", true); setStatus(`Ready to open ${parsed.url}`, "ok"); }
+          else { selectTab("send", false); setStatus(`Ready to open ${parsed.url}`, "ok"); }
         }
       } else {
         const recent = loadRecent();
@@ -2286,10 +2286,10 @@
           hostInput.value = recent[0].host;
           portInput.value = recent[0].port || DEFAULT_PORT;
         }
-        if (queryTab === "send") selectTab("send", true);
-        else if (wantsChat) selectTab("mesh", true);
-        else if (wantsTransfer) selectTab("receive", true);
-        else if (queryTab === "settings") selectTab("settings", true);
+        if (queryTab === "send") selectTab("send", false);
+        else if (wantsChat) selectTab("mesh", false);
+        else if (wantsTransfer) selectTab("receive", false);
+        else if (queryTab === "settings") selectTab("settings", false);
         else selectTab("mesh", false);
       }
 

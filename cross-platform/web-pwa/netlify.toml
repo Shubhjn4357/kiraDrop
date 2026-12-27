@@ -12,7 +12,7 @@
 [[headers]]
   for = "/sw.js"
   [headers.values]
-    Cache-Control = "no-cache"
+    Cache-Control = "no-cache, no-store, must-revalidate"
 
 [[redirects]]
   from = "/download.html"
@@ -38,18 +38,3 @@
   from = "/donwload/"
   to = "/download/"
   status = 301
-
-[[redirects]]
-  from = "/download"
-  to = "/download/index.html"
-  status = 200
-
-[[redirects]]
-  from = "/chat"
-  to = "/app.html"
-  status = 200
-
-[[redirects]]
-  from = "/transfer"
-  to = "/app.html"
-  status = 200

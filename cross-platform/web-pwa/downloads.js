@@ -270,9 +270,9 @@
 
     const labelMap = {
       android: "Download for Android (.apk)",
-      windows: "Download for Windows (.zip)",
-      macos: "Download for macOS (.tar.gz)",
-      linux: "Download for Linux (.tar.gz)",
+      windows: "Download for Windows (.exe)",
+      macos: "Download for macOS (.dmg)",
+      linux: "Download for Linux (.deb)",
     };
 
     const pick = picks[effectiveOs];
@@ -315,9 +315,19 @@
     const androidPick = findBestAsset(releases, (n) => n.endsWith(".apk") && !n.includes("debug"), true)
       || findBestAsset(releases, (n) => n.endsWith(".apk"), true);
     const androidTvPick = findBestAsset(releases, (n) => n.endsWith(".apk") && n.includes("tv"), true) || androidPick;
-    const windowsPick = findBestAsset(releases, (n) => n.includes("windows") && (n.endsWith(".zip") || n.endsWith(".exe") || n.endsWith(".msi") || n.endsWith(".jar")), true);
-    const macosPick = findBestAsset(releases, (n) => (n.includes("macos") || n.includes("darwin") || n.includes("mac")) && (n.endsWith(".tar.gz") || n.endsWith(".dmg") || n.endsWith(".zip") || n.endsWith(".jar")), true);
-    const linuxPick = findBestAsset(releases, (n) => n.includes("linux") && (n.endsWith(".tar.gz") || n.endsWith(".appimage") || n.endsWith(".deb") || n.endsWith(".zip") || n.endsWith(".jar")), true);
+    const windowsPick =
+      findBestAsset(releases, (n) => n.includes("windows") && n.endsWith(".exe"), true) ||
+      findBestAsset(releases, (n) => n.includes("windows") && n.endsWith(".msi"), true) ||
+      findBestAsset(releases, (n) => n.includes("windows") && (n.endsWith(".zip") || n.endsWith(".jar")), true);
+    const macosPick =
+      findBestAsset(releases, (n) => (n.includes("macos") || n.includes("darwin") || n.includes("mac")) && n.endsWith(".dmg"), true) ||
+      findBestAsset(releases, (n) => (n.includes("macos") || n.includes("darwin") || n.includes("mac")) && n.endsWith(".pkg"), true) ||
+      findBestAsset(releases, (n) => (n.includes("macos") || n.includes("darwin") || n.includes("mac")) && (n.endsWith(".tar.gz") || n.endsWith(".zip") || n.endsWith(".jar")), true);
+    const linuxPick =
+      findBestAsset(releases, (n) => n.includes("linux") && n.endsWith(".deb"), true) ||
+      findBestAsset(releases, (n) => n.includes("linux") && n.endsWith(".rpm"), true) ||
+      findBestAsset(releases, (n) => n.includes("linux") && n.endsWith(".appimage"), true) ||
+      findBestAsset(releases, (n) => n.includes("linux") && (n.endsWith(".tar.gz") || n.endsWith(".zip") || n.endsWith(".jar")), true);
 
     renderCategoryCard("cardAndroid", androidPick, {
       buttonLabel: "Direct Download APK",
@@ -330,19 +340,19 @@
       emptyLabel: "Android TV APK will appear after next release",
     });
     renderCategoryCard("cardWindows", windowsPick, {
-      buttonLabel: "Direct Download Windows",
-      fileLabel: "Windows x64 Bundle",
-      emptyLabel: "Windows ZIP/JAR will appear after next release",
+      buttonLabel: "Download Installer (.exe)",
+      fileLabel: "Windows x64 Standalone Installer",
+      emptyLabel: "Windows .exe installer will appear after next release",
     });
     renderCategoryCard("cardMacos", macosPick, {
-      buttonLabel: "Direct Download macOS",
-      fileLabel: "macOS arm64 Bundle",
-      emptyLabel: "macOS archive will appear after next release",
+      buttonLabel: "Download Installer (.dmg)",
+      fileLabel: "macOS arm64 DMG / PKG Installer",
+      emptyLabel: "macOS .dmg/.pkg installer will appear after next release",
     });
     renderCategoryCard("cardLinux", linuxPick, {
-      buttonLabel: "Direct Download Linux",
-      fileLabel: "Linux x64 Bundle",
-      emptyLabel: "Linux archive will appear after next release",
+      buttonLabel: "Download Installer (.deb)",
+      fileLabel: "Linux x64 DEB / RPM Installer",
+      emptyLabel: "Linux .deb/.rpm installer will appear after next release",
     });
 
     const detected = detectDevice();

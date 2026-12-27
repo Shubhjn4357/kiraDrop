@@ -985,6 +985,11 @@
           renderTele();
         }, 900);
       }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((r) => r.update().catch(() => {}));
+        }).catch(() => {});
+      }
     })();
   </script>
 </body>

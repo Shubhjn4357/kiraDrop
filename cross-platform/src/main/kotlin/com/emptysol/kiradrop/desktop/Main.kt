@@ -100,6 +100,8 @@ fun main(args: Array<String>) {
     val alias = args.firstOrNull { it.startsWith("--alias=") }?.substringAfter("=")?.takeIf { it.isNotBlank() }
         ?: (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "kiraDrop Desktop")
     val noBrowser = args.any { it == "--no-browser" }
+    val openBrowser = args.any { it == "--open-browser" }
+    val noGui = args.any { it == "--no-gui" || it == "--headless" }
     val shareDir = File(System.getProperty("user.home"), "Downloads/kiraDrop").apply { mkdirs() }
     val localIp = detectLanIp()
     val keyPair = KiraDropCrypto.generateP256KeyPair()
@@ -429,7 +431,27 @@ fun main(args: Array<String>) {
     val url = "http://$localIp:$port"
     println("kiraDrop Desktop listening on $url (alias: $alias)")
     println("Shared folder: ${shareDir.absolutePath}")
-    if (!noBrowser) {
+    val guiShown = if (!noGui) {
+        DesktopAppWindow.showIfSupported(
+            alias = alias,
+            localIp = localIp,
+            port = port,
+            fingerprintShort = fingerprint.take(12),
+            shareDir = shareDir,
+            onQuit = {
+                runCatching { server.stop(0) }
+                kotlin.system.exitProcess(0)
+            },
+        )
+    } else false
+
+    if (openBrowser && !noBrowser) {
+        runCatching {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI("http://127.0.0.1:$port"))
+            }
+        }
+    } else if (!guiShown && !noBrowser && !noGui) {
         runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(URI("http://127.0.0.1:$port"))

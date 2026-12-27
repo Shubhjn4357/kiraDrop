@@ -348,16 +348,23 @@ object DesktopUpdater {
     private fun pickAssetForCurrentOs(assets: List<ReleaseAsset>): ReleaseAsset? {
         val nonChecksum = assets.filterNot { it.name.endsWith(".sha256", ignoreCase = true) || it.name.endsWith(".apk", ignoreCase = true) }
         val os = System.getProperty("os.name").orEmpty().lowercase()
-        val preferred = when {
-            os.contains("win") -> listOf("windows", "win", ".zip", ".exe", ".msi")
-            os.contains("mac") || os.contains("darwin") -> listOf("macos", "darwin", "mac", ".dmg")
-            else -> listOf("linux", ".tar.gz", ".appimage", ".deb")
+        val osKeywords = when {
+            os.contains("win") -> listOf("windows", "win")
+            os.contains("mac") || os.contains("darwin") -> listOf("macos", "darwin", "mac")
+            else -> listOf("linux")
         }
-        preferred.forEach { hint ->
-            nonChecksum.firstOrNull { it.name.contains(hint, ignoreCase = true) }?.let { return it }
+        val exts = when {
+            os.contains("win") -> listOf(".exe", ".msi", ".zip")
+            os.contains("mac") || os.contains("darwin") -> listOf(".dmg", ".pkg", ".tar.gz")
+            else -> listOf(".deb", ".rpm", ".appimage", ".tar.gz")
         }
-        return nonChecksum.firstOrNull { it.name.endsWith(".jar", ignoreCase = true) }
-            ?: nonChecksum.firstOrNull()
+        val osMatches = nonChecksum.filter { a -> osKeywords.any { k -> a.name.contains(k, ignoreCase = true) } }
+        val pool = osMatches.ifEmpty { nonChecksum }
+        exts.forEach { ext ->
+            pool.firstOrNull { it.name.endsWith(ext, ignoreCase = true) }?.let { return it }
+        }
+        return pool.firstOrNull { it.name.endsWith(".jar", ignoreCase = true) }
+            ?: pool.firstOrNull()
     }
 
     private fun jsonString(json: String, key: String): String {

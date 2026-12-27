@@ -3,9 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <title>kiraDrop Downloads</title>
-  <meta http-equiv="refresh" content="0; url=./download/">
   <link rel="canonical" href="./download/">
-  <script>window.location.replace("./download/");</script>
+  <noscript><meta http-equiv="refresh" content="0; url=./download/"></noscript>
+  <script>
+    (function () {
+      try {
+        var k = "kiradrop_nav_dl_at";
+        var last = Number(sessionStorage.getItem(k) || "0");
+        if (Date.now() - last < 4000) return;
+        sessionStorage.setItem(k, String(Date.now()));
+      } catch (_) {}
+      window.location.replace("./download/");
+    })();
+  </script>
 </head>
 <body style="background:#181511;color:#EDE7DC;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;">
   <a href="./download/" style="color:#E5C384;text-decoration:none;font-weight:700;">Open kiraDrop Downloads</a>

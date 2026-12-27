@@ -376,7 +376,7 @@
               <div class="device-icon" aria-hidden="true" style="color:var(--accent);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></div>
               <div>
                 <div class="device-title">Windows</div>
-                <div class="device-sub">Windows 10 / 11 · x64 Desktop Bundle</div>
+                <div class="device-sub">Windows 10 / 11 · x64 Standalone Installer</div>
               </div>
             </div>
             <div class="meta-row">
@@ -384,9 +384,9 @@
               <span class="meta-chip" data-role="size">—</span>
               <span class="meta-chip" data-role="time">—</span>
             </div>
-            <div class="file-line" data-role="file">Windows x64 ZIP / JAR</div>
+            <div class="file-line" data-role="file">Windows x64 Setup (.exe)</div>
             <div class="card-actions">
-              <button type="button" class="btn-pill primary" data-role="download">Direct Download Windows</button>
+              <button type="button" class="btn-pill primary" data-role="download">Download Installer (.exe)</button>
               <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
             </div>
           </article>
@@ -397,7 +397,7 @@
               <div class="device-icon" aria-hidden="true" style="color:var(--accent);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M2 20h20"/></svg></div>
               <div>
                 <div class="device-title">macOS</div>
-                <div class="device-sub">Apple Silicon (arm64) · App Bundle</div>
+                <div class="device-sub">Apple Silicon (arm64) · Native Installer</div>
               </div>
             </div>
             <div class="meta-row">
@@ -405,9 +405,9 @@
               <span class="meta-chip" data-role="size">—</span>
               <span class="meta-chip" data-role="time">—</span>
             </div>
-            <div class="file-line" data-role="file">macOS arm64 TAR.GZ / JAR</div>
+            <div class="file-line" data-role="file">macOS arm64 DMG / PKG</div>
             <div class="card-actions">
-              <button type="button" class="btn-pill primary" data-role="download">Direct Download macOS</button>
+              <button type="button" class="btn-pill primary" data-role="download">Download Installer (.dmg)</button>
               <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
             </div>
           </article>
@@ -418,7 +418,7 @@
               <div class="device-icon" aria-hidden="true" style="color:var(--accent);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
               <div>
                 <div class="device-title">Linux</div>
-                <div class="device-sub">x64 · Portable App Archive</div>
+                <div class="device-sub">x64 · Native System Package</div>
               </div>
             </div>
             <div class="meta-row">
@@ -426,9 +426,9 @@
               <span class="meta-chip" data-role="size">—</span>
               <span class="meta-chip" data-role="time">—</span>
             </div>
-            <div class="file-line" data-role="file">Linux x64 TAR.GZ / JAR</div>
+            <div class="file-line" data-role="file">Linux x64 DEB / RPM</div>
             <div class="card-actions">
-              <button type="button" class="btn-pill primary" data-role="download">Direct Download Linux</button>
+              <button type="button" class="btn-pill primary" data-role="download">Download Installer (.deb)</button>
               <button type="button" class="btn-pill tonal" data-role="sha" hidden>SHA-256</button>
             </div>
           </article>
@@ -524,6 +524,11 @@
         entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
       }, { threshold: 0.12 });
       document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((r) => r.update().catch(() => {}));
+        }).catch(() => {});
+      }
     })();
   </script>
   <script src="../downloads.js"></script>

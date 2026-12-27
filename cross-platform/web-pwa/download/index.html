@@ -481,7 +481,7 @@
             <a href="../">Home</a>
             <a href="../app.html?tab=mesh">Chat &amp; Dashboard</a>
             <a href="../app.html?tab=receive">Send &amp; Receive</a>
-            <a href="./">Downloads</a>
+            <a href="#devices">Downloads</a>
           </div>
           <div class="footer-col">
             <h4>Project</h4>
@@ -520,10 +520,17 @@
       });
       const header = document.getElementById("siteHeader");
       window.addEventListener("scroll", () => { header?.classList.toggle("scrolled", window.scrollY > 18); }, { passive: true });
-      const io = new IntersectionObserver((entries) => {
-        entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
-      }, { threshold: 0.12 });
-      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+      const revealEls = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+        }, { threshold: 0.04, rootMargin: "0px 0px 80px 0px" });
+        revealEls.forEach((el) => io.observe(el));
+        // Safety fallback so sections never remain stuck invisible on short viewports or older engines.
+        setTimeout(() => { revealEls.forEach((el) => el.classList.add("in")); }, 450);
+      } else {
+        revealEls.forEach((el) => el.classList.add("in"));
+      }
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.getRegistrations().then((regs) => {
           regs.forEach((r) => r.update().catch(() => {}));

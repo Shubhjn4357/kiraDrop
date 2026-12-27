@@ -157,10 +157,11 @@
       if (fileEl) fileEl.textContent = fallbackMeta.emptyLabel;
       if (timeEl) timeEl.textContent = "—";
       if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.classList.add("disabled");
-        btnEl.textContent = "No build published yet";
-        btnEl.onclick = null;
+        const releasesUrl = `https://github.com/${REPO}/releases/latest`;
+        btnEl.disabled = false;
+        btnEl.classList.remove("disabled");
+        btnEl.textContent = "Open Latest Release";
+        btnEl.onclick = () => window.open(releasesUrl, "_blank", "noopener,noreferrer");
       }
       if (shaEl) shaEl.hidden = true;
     }
@@ -401,6 +402,12 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    const heroBtn = document.getElementById("heroPrimaryDownload");
+    if (heroBtn) {
+      heroBtn.onclick = () => {
+        document.getElementById("devices")?.scrollIntoView({ behavior: "smooth" });
+      };
+    }
     const refreshBtn = document.getElementById("refreshBuildsBtn");
     if (refreshBtn) refreshBtn.addEventListener("click", loadAll);
     loadAll();

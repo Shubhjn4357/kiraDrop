@@ -91,7 +91,7 @@ fun UpdatePopupDialog(
                     ) {
                         CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
                         Text(
-                            text = "Checking latest GitHub release…",
+                            text = "Checking for Android updates…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -99,7 +99,7 @@ fun UpdatePopupDialog(
                 }
                 is UpdateUiState.UpToDate -> {
                     Text(
-                        text = "kiraDrop v${state.currentVersion} is the latest available GitHub release.",
+                        text = "kiraDrop v${state.currentVersion} is the latest version.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

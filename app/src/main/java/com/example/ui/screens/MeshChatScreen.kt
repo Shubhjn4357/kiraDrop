@@ -325,6 +325,7 @@ fun MeshChatScreen(
     var safetyTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var soundTargetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var pendingMicAction by remember { mutableStateOf("voice") }
+    var callMenuOpen by remember { mutableStateOf(false) }
     var pendingCallIsVideo by remember { mutableStateOf<Boolean?>(null) }
     val callPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -840,32 +841,89 @@ fun MeshChatScreen(
                             )
                         }
                     }
-                    // Smooth borderless tonal call buttons
-                    Surface(
-                        onClick = {
-                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            if (hasMic) {
-                                viewModel.startCall(
-                                    peerAlias = selectedPeer?.alias.orEmpty(),
-                                    peerFingerprint = targetFingerprint,
-                                    channelName = activeChannel,
-                                    isVideo = false,
+                    // WhatsApp-style combined Voice & Video call menu + QR scan
+                    Box {
+                        Surface(
+                            onClick = { callMenuOpen = true },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.height(48.dp).testTag("mesh_call_menu_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = "Call options",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp),
                                 )
-                            } else {
-                                pendingCallIsVideo = false
-                                callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(48.dp).testTag("mesh_voice_call_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Call,
-                                contentDescription = "Start voice call",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
+                        }
+                        DropdownMenu(
+                            expanded = callMenuOpen,
+                            onDismissRequest = { callMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Voice call") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                onClick = {
+                                    callMenuOpen = false
+                                    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic) {
+                                        viewModel.startCall(
+                                            peerAlias = selectedPeer?.alias.orEmpty(),
+                                            peerFingerprint = targetFingerprint,
+                                            channelName = activeChannel,
+                                            isVideo = false,
+                                        )
+                                    } else {
+                                        pendingCallIsVideo = false
+                                        callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                    }
+                                },
+                                modifier = Modifier.testTag("mesh_voice_call_button"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Video call") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Videocam,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                onClick = {
+                                    callMenuOpen = false
+                                    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                    val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic && hasCam) {
+                                        viewModel.startCall(
+                                            peerAlias = selectedPeer?.alias.orEmpty(),
+                                            peerFingerprint = targetFingerprint,
+                                            channelName = activeChannel,
+                                            isVideo = true,
+                                        )
+                                    } else {
+                                        pendingCallIsVideo = true
+                                        callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+                                    }
+                                },
+                                modifier = Modifier.testTag("mesh_video_call_button"),
                             )
                         }
                     }
@@ -880,35 +938,6 @@ fun MeshChatScreen(
                                 imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = "Scan QR code",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = {
-                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                            if (hasMic && hasCam) {
-                                viewModel.startCall(
-                                    peerAlias = selectedPeer?.alias.orEmpty(),
-                                    peerFingerprint = targetFingerprint,
-                                    channelName = activeChannel,
-                                    isVideo = true,
-                                )
-                            } else {
-                                pendingCallIsVideo = true
-                                callPermLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
-                            }
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(48.dp).testTag("mesh_video_call_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Videocam,
-                                contentDescription = "Start video call",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

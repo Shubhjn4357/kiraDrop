@@ -20,7 +20,7 @@ import kotlin.random.Random
 object FluxProtocol {
     const val PROTOCOL_VERSION = "2.0"
     const val APP_BRAND = "kiraDrop"
-    const val APP_VERSION = "2.0.0"
+    const val APP_VERSION = AppBuildInfo.VERSION
     const val DEFAULT_GITHUB_REPO = "Shubhjn4357/kiradrop"
 
     const val MULTICAST_GROUP = "224.0.0.167"

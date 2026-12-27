@@ -44,6 +44,9 @@
 
   function initVideoCall() {
     const roomInput = document.getElementById("callRoomInput");
+    const callMenuWrap = document.getElementById("callMenuWrap");
+    const callMenuBtn = document.getElementById("callMenuBtn");
+    const callMenuPopover = document.getElementById("callMenuPopover");
     const videoBtn = document.getElementById("callStartVideoBtn");
     const audioBtn = document.getElementById("callStartAudioBtn");
     const listenBtn = document.getElementById("callListenBtn");
@@ -426,13 +429,39 @@
       } catch (_) {}
     }
 
+    function setCallMenuOpen(open) {
+      if (!callMenuPopover || !callMenuBtn) return;
+      callMenuPopover.hidden = !open;
+      callMenuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    callMenuBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = callMenuPopover ? !callMenuPopover.hidden : false;
+      setCallMenuOpen(!isOpen);
+    });
+    document.addEventListener("click", (e) => {
+      if (callMenuWrap && !callMenuWrap.contains(e.target)) {
+        setCallMenuOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") setCallMenuOpen(false);
+    });
+
     listenBtn?.addEventListener("click", () => {
       const room = resolveRoom();
       if (!room) { setLine("Enter a room code (3+ chars) first.", "error"); return; }
       connectRelay(room);
     });
-    videoBtn?.addEventListener("click", () => startOutgoingCall(true));
-    audioBtn?.addEventListener("click", () => startOutgoingCall(false));
+    videoBtn?.addEventListener("click", () => {
+      setCallMenuOpen(false);
+      startOutgoingCall(true);
+    });
+    audioBtn?.addEventListener("click", () => {
+      setCallMenuOpen(false);
+      startOutgoingCall(false);
+    });
     acceptVideoBtn?.addEventListener("click", () => acceptIncoming(true));
     acceptAudioBtn?.addEventListener("click", () => acceptIncoming(false));
     declineBtn?.addEventListener("click", declineIncoming);

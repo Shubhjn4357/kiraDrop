@@ -1,9 +1,48 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
 }
+
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+  if (versionPropsFile.isFile) {
+    versionPropsFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveAppVersion(): Triple<Int, Int, Int> {
+  val envVersion = System.getenv("KIRADROP_VERSION")?.trim().orEmpty()
+  if (envVersion.isNotEmpty()) {
+    val parts = envVersion.removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+").split(".")
+    val maj = parts.getOrNull(0)?.filter(Char::isDigit)?.toIntOrNull()?.takeIf { it > 0 } ?: 2
+    val min = parts.getOrNull(1)?.filter(Char::isDigit)?.toIntOrNull() ?: 0
+    val pat = parts.getOrNull(2)?.filter(Char::isDigit)?.toIntOrNull() ?: 0
+    return Triple(maj, min, pat)
+  }
+  val ref = System.getenv("GITHUB_REF").orEmpty()
+  if (ref.startsWith("refs/tags/")) {
+    val tag = ref.removePrefix("refs/tags/").removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
+    val parts = tag.split(".")
+    val maj = parts.getOrNull(0)?.filter(Char::isDigit)?.toIntOrNull()
+    val min = parts.getOrNull(1)?.filter(Char::isDigit)?.toIntOrNull()
+    val pat = parts.getOrNull(2)?.filter(Char::isDigit)?.toIntOrNull()
+    if (maj != null && maj > 0) return Triple(maj, min ?: 0, pat ?: 0)
+  }
+  val fileMaj = versionProps.getProperty("VERSION_MAJOR")?.trim()?.toIntOrNull() ?: 2
+  val fileMin = versionProps.getProperty("VERSION_MINOR")?.trim()?.toIntOrNull() ?: 0
+  val filePat = versionProps.getProperty("VERSION_PATCH")?.trim()?.toIntOrNull() ?: 0
+  val runNum = System.getenv("GITHUB_RUN_NUMBER")?.trim()?.toIntOrNull() ?: 0
+  val resolvedPat = maxOf(filePat, runNum)
+  return Triple(fileMaj, fileMin, resolvedPat)
+}
+
+val (appVerMajor, appVerMinor, appVerPatch) = resolveAppVersion()
+val resolvedVersionName = "$appVerMajor.$appVerMinor.$appVerPatch"
+val resolvedVersionCode = (appVerMajor * 1_000_000) + (appVerMinor * 10_000) + appVerPatch.coerceAtLeast(1)
 
 android {
   namespace = "com.example"
@@ -13,8 +52,8 @@ android {
     applicationId = "com.emptysol.kiradrop"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
 
     ndk {
       abiFilters += listOf("arm64-v8a")

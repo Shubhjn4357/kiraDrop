@@ -7,7 +7,7 @@ package com.example.core.protocol
 object FluxProtocol {
     const val PROTOCOL_VERSION = "2.0"
     const val APP_BRAND = "kiraDrop"
-    const val APP_VERSION = "2.0.0"
+    val APP_VERSION: String get() = com.example.BuildConfig.VERSION_NAME
     const val REPO_HANDLE = "@Shubhjn4357"
     const val DEFAULT_GITHUB_REPO = "Shubhjn4357/kiradrop"
 

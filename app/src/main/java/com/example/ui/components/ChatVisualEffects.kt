@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
@@ -60,6 +61,8 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1058,30 +1061,46 @@ fun PeerProfileCardDialog(
                     }
                 }
                 if (onVoiceCall != null && onVideoCall != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    var profileCallMenuOpen by remember { mutableStateOf(false) }
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Surface(
-                            onClick = onVoiceCall,
+                            onClick = { profileCallMenuOpen = true },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                Icon(Icons.Rounded.Call, contentDescription = "Voice call", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text("Call", style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Rounded.ExpandMore, contentDescription = "Choose voice or video call", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
-                        Surface(
-                            onClick = onVideoCall,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.weight(1f).height(48.dp),
+                        DropdownMenu(
+                            expanded = profileCallMenuOpen,
+                            onDismissRequest = { profileCallMenuOpen = false },
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                Icon(Icons.Rounded.Videocam, contentDescription = "Video call", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Video", style = MaterialTheme.typography.labelLarge)
-                            }
+                            DropdownMenuItem(
+                                text = { Text("Voice call") },
+                                leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                    profileCallMenuOpen = false
+                                    onVoiceCall()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Video call") },
+                                leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                    profileCallMenuOpen = false
+                                    onVideoCall()
+                                },
+                            )
                         }
                     }
                 }

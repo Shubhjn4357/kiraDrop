@@ -1,6 +1,7 @@
 package com.emptysol.kiradrop.desktop
 
 import com.emptysol.kiradrop.shared.model.UpdateInfo
+import com.emptysol.kiradrop.shared.protocol.AppBuildInfo
 import com.emptysol.kiradrop.shared.protocol.ProtocolCodec
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
@@ -55,7 +56,7 @@ data class DesktopDownloadResult(
 )
 
 object DesktopUpdater {
-    const val APP_VERSION = "2.0.0"
+    const val APP_VERSION = AppBuildInfo.VERSION
     const val DEFAULT_REPO = "Shubhjn4357/kiradrop"
 
     private val repoRegex = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")

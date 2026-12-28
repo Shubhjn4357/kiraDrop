@@ -155,7 +155,7 @@ object PairingLinkParser {
         }
 
         // 5. Direct HTTP(S) URL or IP[:port]
-        return parseLocalUrl(trimmed, defaultPort, "", "")
+        return parseLocalUrl(trimmed, defaultPort, "", "", allowPublicDomainWithoutPort = false)
     }
 
     fun parse(raw: String, defaultPort: Int = FluxProtocol.DEFAULT_PORT): ParsedPairingLink? {
@@ -163,11 +163,28 @@ object PairingLinkParser {
         return if (smart.kind == SmartTargetKind.LOCAL_DEVICE) smart else null
     }
 
+    private fun isLikelyLocalHost(host: String): Boolean {
+        val lower = host.lowercase()
+        if (lower == "localhost" || lower.endsWith(".local") || lower.endsWith(".lan") || !lower.contains('.')) {
+            return true
+        }
+        if (lower.startsWith("192.168.") || lower.startsWith("10.") || lower.startsWith("127.")) return true
+        val parts = lower.split('.')
+        if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+            val first = parts[0].toIntOrNull() ?: return false
+            val second = parts[1].toIntOrNull() ?: return false
+            if (first == 172 && second in 16..31) return true
+            return true // Any explicit IPv4 literal
+        }
+        return false
+    }
+
     private fun parseLocalUrl(
         targetUrl: String,
         defaultPort: Int,
         fp: String,
         alias: String,
+        allowPublicDomainWithoutPort: Boolean = true,
     ): ParsedPairingLink? {
         val protocol = if (targetUrl.startsWith("https://", ignoreCase = true)) "https" else "http"
         val stripped = targetUrl
@@ -181,7 +198,11 @@ object PairingLinkParser {
 
         val host = stripped.substringBefore(":").trim()
         if (host.isEmpty() || !host.matches(Regex("[a-zA-Z0-9._-]+"))) return null
-        val port = stripped.substringAfter(":", "").toIntOrNull()?.takeIf { it in 1..65535 } ?: defaultPort
+        val explicitPort = stripped.substringAfter(":", "").toIntOrNull()?.takeIf { it in 1..65535 }
+        if (!allowPublicDomainWithoutPort && explicitPort == null && !isLikelyLocalHost(host)) {
+            return null
+        }
+        val port = explicitPort ?: defaultPort
 
         return ParsedPairingLink(
             host = host,

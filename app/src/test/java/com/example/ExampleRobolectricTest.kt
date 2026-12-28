@@ -167,5 +167,27 @@ class ExampleRobolectricTest {
         vault.deleteItem(saved.id)
         assertNull(vault.decryptBytes(saved.id))
     }
+
+    @Test
+    fun `web qr room parsing rejects bare public domains and matches webrtc relay topic`() {
+        val webQr = PairingLinkParser.parseSmart("https://shubhjn4357.github.io/kiradrop/app.html?mode=p2p&room=KIRA88")
+        assertNotNull(webQr)
+        assertEquals(com.example.core.protocol.SmartTargetKind.P2P_ROOM, webQr?.kind)
+        assertEquals("KIRA88", webQr?.roomCode)
+        assertEquals("", webQr?.host)
+
+        val barePublic = PairingLinkParser.parseSmart("https://shubhjn4357.github.io/kiradrop/app.html")
+        assertNull(barePublic)
+
+        val hotspotTarget = PairingLinkParser.parseSmart("http://192.168.43.1:53317")
+        assertNotNull(hotspotTarget)
+        assertEquals(com.example.core.protocol.SmartTargetKind.LOCAL_DEVICE, hotspotTarget?.kind)
+        assertEquals("192.168.43.1", hotspotTarget?.host)
+
+        val topic = com.example.core.network.WebRtcDataDropManager.relayTopic("kira88")
+        assertTrue(topic.startsWith("kiradrop-p2p-"))
+        assertEquals("kiradrop-p2p-".length + 20, topic.length)
+        assertEquals(topic, com.example.core.network.WebRtcDataDropManager.relayTopic("KIRA88"))
+    }
 }
 

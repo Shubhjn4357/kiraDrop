@@ -122,40 +122,70 @@ class DiscoveryEngine(
         }
     }
 
+    fun refreshMulticastInterfaces() {
+        val socket = multicastSocket ?: return
+        if (socket.isClosed) return
+        scope.launch {
+            runCatching {
+                val group = InetAddress.getByName(FluxProtocol.MULTICAST_GROUP)
+                val lanIfaces = TlsIdentityManager.getLanMulticastInterfaces()
+                if (lanIfaces.isNotEmpty()) {
+                    lanIfaces.forEach { nif ->
+                        runCatching { socket.joinGroup(InetSocketAddress(group, FluxProtocol.DEFAULT_PORT), nif) }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    runCatching { socket.joinGroup(group) }
+                }
+            }
+            broadcastAnnouncement()
+        }
+    }
+
     /**
-     * Scans the local /24 subnet directly when routers block UDP multicast (AP isolation / hotspots).
+     * Scans all active LAN / Hotspot /24 subnets directly when routers or hotspots block UDP multicast.
      */
     suspend fun scanSubnet(port: Int): Int {
-        val localIps = TlsIdentityManager.getLocalIpv4Addresses()
-        val primary = localIps.firstOrNull() ?: return 0
-        val parts = primary.split(".")
-        if (parts.size != 4) return 0
-        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-        val myLast = parts[3].toIntOrNull()
+        val localIps = TlsIdentityManager.getLanIpCandidates()
+        if (localIps.isEmpty()) return 0
         val selfSet = localIps.toSet()
+        val prefixes = localIps.mapNotNull { ip ->
+            val parts = ip.split(".")
+            if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}" else null
+        }.distinct().take(3)
+        if (prefixes.isEmpty()) return 0
 
-        val semaphore = Semaphore(24)
+        val candidateIps = buildList {
+            // Probe hotspot / router gateway (.1) and common host IPs first across all active subnets
+            prefixes.forEach { prefix ->
+                val gw = "$prefix.1"
+                if (gw !in selfSet) add(gw)
+            }
+            prefixes.forEach { prefix ->
+                for (host in 2..254) {
+                    val ip = "$prefix.$host"
+                    if (ip !in selfSet) add(ip)
+                }
+            }
+        }
+
+        val semaphore = Semaphore(28)
         var foundCount = 0
         coroutineScope {
-            val jobs = (1..254)
-                .filter { it != myLast }
-                .map { host ->
-                    val ip = "$prefix.$host"
-                    async(Dispatchers.IO) {
-                        if (ip in selfSet) return@async false
-                        semaphore.withPermit {
-                            // Fast TCP port check before attempting full HTTP/HTTPS handshake
-                            val open = runCatching {
-                                java.net.Socket().use { s ->
-                                    s.connect(java.net.InetSocketAddress(ip, port), 180)
-                                    true
-                                }
-                            }.getOrDefault(false)
-                            if (!open) return@withPermit false
-                            probePeer(ip, port, DiscoveryChannel.HTTP_REGISTER) != null
-                        }
+            val jobs = candidateIps.map { ip ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val open = runCatching {
+                            java.net.Socket().use { s ->
+                                s.connect(InetSocketAddress(ip, port), 200)
+                                true
+                            }
+                        }.getOrDefault(false)
+                        if (!open) return@withPermit false
+                        probePeer(ip, port, DiscoveryChannel.HTTP_REGISTER) != null
                     }
                 }
+            }
             foundCount = jobs.awaitAll().count { it }
         }
         return foundCount
@@ -207,10 +237,19 @@ class DiscoveryEngine(
     private fun startMulticastListener() {
         listenJob = scope.launch {
             runCatching {
+                val group = InetAddress.getByName(FluxProtocol.MULTICAST_GROUP)
                 val socket = MulticastSocket(null).apply {
                     reuseAddress = true
                     bind(InetSocketAddress(FluxProtocol.DEFAULT_PORT))
-                    joinGroup(InetAddress.getByName(FluxProtocol.MULTICAST_GROUP))
+                    val lanIfaces = TlsIdentityManager.getLanMulticastInterfaces()
+                    if (lanIfaces.isNotEmpty()) {
+                        lanIfaces.forEach { nif ->
+                            runCatching { joinGroup(InetSocketAddress(group, FluxProtocol.DEFAULT_PORT), nif) }
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        joinGroup(group)
+                    }
                 }
                 multicastSocket = socket
                 val buffer = ByteArray(4096)
@@ -256,6 +295,7 @@ class DiscoveryEngine(
                 _peers.update { map ->
                     map.filterValues { peer ->
                         peer.channel == DiscoveryChannel.MANUAL ||
+                            peer.channel == DiscoveryChannel.WEBRTC ||
                             (now - peer.lastSeenMs) < FluxProtocol.PEER_STALE_TIMEOUT_MS
                     }
                 }
@@ -280,8 +320,18 @@ class DiscoveryEngine(
             val bytes = json.toByteArray(Charsets.UTF_8)
             val group = InetAddress.getByName(FluxProtocol.MULTICAST_GROUP)
             val packet = DatagramPacket(bytes, bytes.size, group, FluxProtocol.DEFAULT_PORT)
+            val lanIfaces = TlsIdentityManager.getLanMulticastInterfaces()
             val existingSocket = multicastSocket
-            if (existingSocket != null && !existingSocket.isClosed) {
+            if (lanIfaces.isNotEmpty()) {
+                lanIfaces.forEach { nif ->
+                    runCatching {
+                        MulticastSocket().use { perIfSocket ->
+                            perIfSocket.networkInterface = nif
+                            perIfSocket.send(packet)
+                        }
+                    }
+                }
+            } else if (existingSocket != null && !existingSocket.isClosed) {
                 existingSocket.send(packet)
             } else {
                 MulticastSocket().use { temp -> temp.send(packet) }
@@ -359,6 +409,10 @@ class DiscoveryEngine(
 
     fun registerExternalPeer(peer: PeerDevice) {
         upsertPeer(peer)
+    }
+
+    fun removeExternalPeer(id: String) {
+        _peers.update { it - id }
     }
 
     private fun upsertPeer(peer: PeerDevice) {

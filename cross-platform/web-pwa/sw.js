@@ -1,4 +1,4 @@
-const CACHE_NAME = "kiradrop-pwa-v23";
+const CACHE_NAME = "kiradrop-pwa-v24";
 const STATIC_ASSETS = [
   "./theme.css",
   "./downloads.js",

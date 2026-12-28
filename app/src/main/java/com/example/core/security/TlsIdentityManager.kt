@@ -52,30 +52,82 @@ object TlsIdentityManager {
         return cipher.doFinal(cipherText)
     }
 
-    fun getLocalIpv4Addresses(): List<String> {
-        val addresses = mutableListOf<String>()
+    private data class InterfaceIpv4(
+        val interfaceName: String,
+        val ip: String,
+        val iface: NetworkInterface,
+        val priority: Int,
+    )
+
+    private fun interfacePriority(name: String, ip: String): Int {
+        val lower = name.lowercase()
+        val isCellularOrTunnel = lower.startsWith("rmnet") ||
+            lower.startsWith("ccmni") ||
+            lower.startsWith("pdp") ||
+            lower.startsWith("wwan") ||
+            lower.startsWith("clat") ||
+            lower.startsWith("v4-") ||
+            lower.startsWith("tun") ||
+            lower.startsWith("tap") ||
+            lower.startsWith("ppp") ||
+            lower.startsWith("wg") ||
+            lower.startsWith("dummy")
+        if (isCellularOrTunnel) return -10
+
+        val ifaceRank = when {
+            lower.startsWith("ap") || lower.startsWith("swlan") || lower.startsWith("softap") -> 50
+            lower.startsWith("p2p") -> 45
+            lower.startsWith("wlan") || lower.startsWith("wifi") -> 40
+            lower.startsWith("eth") || lower.startsWith("en") -> 35
+            lower.startsWith("rndis") || lower.startsWith("usb") -> 30
+            else -> 15
+        }
+        val subnetRank = when {
+            ip.startsWith("192.168.") -> 4
+            ip.startsWith("10.") -> 3
+            ip.startsWith("172.") -> 2
+            else -> 1
+        }
+        return ifaceRank + subnetRank
+    }
+
+    private fun discoverInterfaceIpv4s(): List<InterfaceIpv4> {
+        val found = mutableListOf<InterfaceIpv4>()
         runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
             for (intf in interfaces) {
                 if (!intf.isUp || intf.isLoopback) continue
+                val name = intf.name.orEmpty()
                 for (addr in intf.inetAddresses) {
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val host = addr.hostAddress ?: continue
-                        if (!host.startsWith("169.254.")) {
-                            addresses.add(host)
+                        if (!host.startsWith("169.254.") && !host.startsWith("127.")) {
+                            found += InterfaceIpv4(
+                                interfaceName = name,
+                                ip = host,
+                                iface = intf,
+                                priority = interfacePriority(name, host),
+                            )
                         }
                     }
                 }
             }
         }
-        return addresses.distinct().sortedByDescending {
-            when {
-                it.startsWith("192.168.") -> 3
-                it.startsWith("10.") -> 2
-                it.startsWith("172.") -> 1
-                else -> 0
-            }
-        }
+        return found.sortedByDescending { it.priority }
+    }
+
+    fun getLocalIpv4Addresses(): List<String> {
+        val entries = discoverInterfaceIpv4s()
+        val lanOnly = entries.filter { it.priority > 0 }.map { it.ip }.distinct()
+        return if (lanOnly.isNotEmpty()) lanOnly else entries.map { it.ip }.distinct()
+    }
+
+    fun getLanIpCandidates(): List<String> = getLocalIpv4Addresses()
+
+    fun getLanMulticastInterfaces(): List<NetworkInterface> {
+        val entries = discoverInterfaceIpv4s()
+        val lan = entries.filter { it.priority > 0 }.map { it.iface }.distinctBy { it.name }
+        return lan.filter { runCatching { it.supportsMulticast() }.getOrDefault(false) }
     }
 
     fun primaryLocalIp(): String = getLocalIpv4Addresses().firstOrNull() ?: "127.0.0.1"

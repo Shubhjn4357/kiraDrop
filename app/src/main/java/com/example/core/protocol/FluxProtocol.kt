@@ -78,4 +78,5 @@ enum class DiscoveryChannel(val label: String) {
     HTTP_REGISTER("LAN Direct"),
     MANUAL("Manual IP"),
     WEB_PORTAL("Web Drop"),
+    WEBRTC("WebRTC P2P"),
 }

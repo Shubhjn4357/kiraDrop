@@ -1,6 +1,11 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -43,6 +48,7 @@ import com.example.core.network.LocalNetworkAccess
 import com.example.core.network.MeshChatEngine
 import com.example.core.network.SendOutcome
 import com.example.core.network.TransferClient
+import com.example.core.network.WebRtcDataDropManager
 import com.example.core.network.WifiDirectGroupState
 import com.example.core.network.WifiDirectManager
 import com.example.core.protocol.DevicePlatform
@@ -324,6 +330,9 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     private val _isAutoScanning = MutableStateFlow(false)
     val isAutoScanning: StateFlow<Boolean> = _isAutoScanning.asStateFlow()
     private var autoScanJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var lastKnownLanIps: List<String> = emptyList()
 
     private val _hasLocalNetworkPermission = MutableStateFlow(LocalNetworkAccess.isGranted(application))
     val hasLocalNetworkPermission: StateFlow<Boolean> = _hasLocalNetworkPermission.asStateFlow()
@@ -548,6 +557,33 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             .sortedWith(compareByDescending<PeerDevice> { it.isTrusted }.thenByDescending { it.lastSeenMs })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val webRtcDataDropManager = WebRtcDataDropManager(
+        context = application,
+        settingsProvider = { settings.value },
+        onPeerConnected = { peer ->
+            discoveryEngine.registerExternalPeer(peer)
+            feedback.play(FeedbackCue.DISCOVER)
+        },
+        onPeerDisconnected = { peerId ->
+            discoveryEngine.removeExternalPeer(peerId)
+        },
+        onTransferUpdate = { transfer -> upsertActiveTransfer(transfer) },
+        onTransferCompleted = { transfer, previewText ->
+            upsertActiveTransfer(transfer)
+            if (transfer.status == TransferStatus.COMPLETED) {
+                feedback.play(FeedbackCue.SUCCESS)
+                showBanner("Received ${transfer.fileName} via WebRTC")
+            } else {
+                feedback.play(FeedbackCue.ERROR)
+                showBanner("Failed receiving ${transfer.fileName}")
+            }
+            if (settings.value.saveToHistory) {
+                recordHistory(transfer, DevicePlatform.WEB.displayLabel, previewText)
+            }
+        },
+        onStatusMessage = { msg -> showBanner(msg) },
+    )
+
     val isScanning: StateFlow<Boolean> = discoveryEngine.isScanning
     val isServerRunning: StateFlow<Boolean> = server.isRunning
     val activePort: StateFlow<Int> = server.activePort
@@ -601,17 +637,40 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                     }
             }
 
-            // Periodically purge expired disappearing mesh messages, expiring web links, and trigger due scheduled drops
+            lastKnownLanIps = withContext(Dispatchers.IO) { TlsIdentityManager.getLanIpCandidates() }
+            registerLanNetworkWatcher()
+
+            // Interface/Hotspot watcher (4s) + maintenance & quiet empty-peer discovery (12-16s)
             launch(Dispatchers.IO) {
+                var tick = 0
                 while (true) {
-                    val now = System.currentTimeMillis()
-                    val expired = historyRepo.purgeExpiredMeshMessages(now)
-                    expired.forEach { voiceNoteManager.deleteAttachmentFile(it.attachmentPath) }
-                    server.pruneExpiredLinks()
-                    checkDueScheduledDrops(now)
-                    purgeExpiredSelfDestructs(now)
-                    checkWatchFolderAutoSync()
-                    delay(15_000L)
+                    val currentLanIps = TlsIdentityManager.getLanIpCandidates()
+                    val latestPrimary = currentLanIps.firstOrNull() ?: "127.0.0.1"
+                    if (_localIp.value != latestPrimary) {
+                        _localIp.value = latestPrimary
+                    }
+                    if (currentLanIps != lastKnownLanIps && currentLanIps.isNotEmpty()) {
+                        lastKnownLanIps = currentLanIps
+                        if (server.isRunning.value && _hasLocalNetworkPermission.value) {
+                            discoveryEngine.refreshMulticastInterfaces()
+                            runSilentAutoScan(settings.value.port, announceResult = false)
+                        }
+                    } else if (tick % 3 == 0 && server.isRunning.value && _hasLocalNetworkPermission.value && discoveredPeers.value.isEmpty()) {
+                        discoveryEngine.refreshMulticastInterfaces()
+                        runSilentAutoScan(settings.value.port, announceResult = false)
+                    }
+
+                    if (tick % 4 == 0) {
+                        val now = System.currentTimeMillis()
+                        val expired = historyRepo.purgeExpiredMeshMessages(now)
+                        expired.forEach { voiceNoteManager.deleteAttachmentFile(it.attachmentPath) }
+                        server.pruneExpiredLinks()
+                        checkDueScheduledDrops(now)
+                        purgeExpiredSelfDestructs(now)
+                        checkWatchFolderAutoSync()
+                    }
+                    tick++
+                    delay(4_000L)
                 }
             }
 
@@ -706,6 +765,13 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        networkCallback?.let { cb ->
+            runCatching {
+                val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
         stopVisibilityCountdown()
         ReceiveModeBus.onToggleRequested = null
         TransferController.onCancelAllCallback = null
@@ -717,6 +783,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         bleBeacon.stop()
         walkieLiveEngine.release()
         videoCallManager.release()
+        webRtcDataDropManager.release()
         geohashRelayManager.disconnectAll()
         meshChatEngine.stop()
         discoveryEngine.stop()
@@ -788,19 +855,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             val jobs = targets.map { peer ->
                 async {
                     throttle.withPermit {
-                        val outcome = transferClient.sendItems(
+                        val outcome = sendItemsViaBestTransport(
                             peer = peer,
                             items = items,
-                            settings = settings.value,
-                            selfFingerprint = _fingerprint.value,
                             pin = null,
-                            onTransferUpdate = { upsertActiveTransfer(it) },
-                            onTransferFinished = { t ->
-                                upsertActiveTransfer(t)
-                                if (settings.value.saveToHistory) {
-                                    recordHistory(t, peer.deviceType.displayLabel, null)
-                                }
-                            },
+                            snippetForTransfer = null,
                         )
                         outcome is SendOutcome.Success
                     }
@@ -1749,29 +1808,22 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
                 return
             }
             com.example.core.protocol.SmartTargetKind.P2P_ROOM -> {
+                webRtcDataDropManager.joinRoom(
+                    rawRoom = parsed.roomCode,
+                    lanHost = parsed.host,
+                    lanPort = parsed.port,
+                    lanHttps = parsed.protocol == "https",
+                    autoSendQueue = autoSendQueue,
+                    onRoomReadyForAutoSend = { webrtcPeer ->
+                        if (autoSendQueue && _queuedItems.value.isNotEmpty()) {
+                            sendToPeer(webrtcPeer)
+                        }
+                    },
+                )
                 if (parsed.host.isNotBlank()) {
                     viewModelScope.launch {
-                        _isAddingManualPeer.value = true
-                        val result = discoveryEngine.addManualPeer("${parsed.host}:${parsed.port}", parsed.port)
-                        _isAddingManualPeer.value = false
-                        result.onSuccess { peer ->
-                            feedback.play(FeedbackCue.DISCOVER)
-                            if (autoSendQueue && _queuedItems.value.isNotEmpty()) {
-                                showBanner("Joined room ${parsed.roomCode} with ${peer.alias} — sending…")
-                                sendToPeer(peer)
-                            } else {
-                                showBanner("Joined room ${parsed.roomCode} · Paired with ${peer.alias}")
-                            }
-                        }.onFailure {
-                            feedback.play(FeedbackCue.DISCOVER)
-                            showBanner("P2P Room ${parsed.roomCode} ready — open in kiraDrop Web to connect")
-                        }
+                        runCatching { discoveryEngine.addManualPeer("${parsed.host}:${parsed.port}", parsed.port) }
                     }
-                } else {
-                    val cb = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cb?.setPrimaryClip(android.content.ClipData.newPlainText("kiraDrop P2P Room", parsed.roomCode))
-                    feedback.play(FeedbackCue.DISCOVER)
-                    showBanner("Room ${parsed.roomCode} copied — open kiraDrop Web P2P to pair")
                 }
                 return
             }
@@ -1898,6 +1950,49 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun registerLanNetworkWatcher() {
+        if (networkCallback != null) return
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onNetworkTopologyChanged()
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) = onNetworkTopologyChanged()
+            override fun onLost(network: Network) = onNetworkTopologyChanged()
+        }
+        runCatching {
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        }
+    }
+
+    private fun onNetworkTopologyChanged() {
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(350L)
+            val candidates = TlsIdentityManager.getLanIpCandidates()
+            _localIp.value = candidates.firstOrNull() ?: "127.0.0.1"
+            if (candidates != lastKnownLanIps) {
+                lastKnownLanIps = candidates
+                if (server.isRunning.value && _hasLocalNetworkPermission.value) {
+                    discoveryEngine.refreshMulticastInterfaces()
+                    runSilentAutoScan(settings.value.port, announceResult = false)
+                }
+            }
+        }
+    }
+
+    fun refreshLocalIp() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val candidates = TlsIdentityManager.getLanIpCandidates()
+            _localIp.value = candidates.firstOrNull() ?: "127.0.0.1"
+            lastKnownLanIps = candidates
+            if (server.isRunning.value && _hasLocalNetworkPermission.value) {
+                discoveryEngine.refreshMulticastInterfaces()
+            }
+        }
+    }
+
     fun refreshNetwork() {
         feedback.play(FeedbackCue.TAP)
         if (!_hasLocalNetworkPermission.value) return
@@ -2007,17 +2102,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         )
         feedback.play(FeedbackCue.SEND_START)
         viewModelScope.launch {
-            val outcome = transferClient.sendItems(
+            val outcome = sendItemsViaBestTransport(
                 peer = peer,
                 items = listOf(item),
-                settings = settings.value,
-                selfFingerprint = _fingerprint.value,
                 pin = null,
-                onTransferUpdate = { upsertActiveTransfer(it) },
-                onTransferFinished = { t ->
-                    upsertActiveTransfer(t)
-                    if (settings.value.saveToHistory) recordHistory(t, peer.deviceType.displayLabel, clean)
-                },
+                snippetForTransfer = { clean },
             )
             when (outcome) {
                 is SendOutcome.Success -> {
@@ -2157,6 +2246,40 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         _queuedItems.value = emptyList()
     }
 
+    private suspend fun sendItemsViaBestTransport(
+        peer: PeerDevice,
+        items: List<QueuedItem>,
+        pin: String?,
+        snippetForTransfer: ((ActiveTransfer) -> String?)?,
+    ): SendOutcome {
+        val finishHandler: (ActiveTransfer) -> Unit = { t ->
+            upsertActiveTransfer(t)
+            val snippet = snippetForTransfer?.invoke(t)
+            if (settings.value.saveToHistory) {
+                recordHistory(t, peer.deviceType.displayLabel, snippet)
+            }
+        }
+        return if (peer.channel == com.example.core.protocol.DiscoveryChannel.WEBRTC || peer.protocol == "webrtc") {
+            webRtcDataDropManager.sendItems(
+                peer = peer,
+                items = items,
+                settings = settings.value,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = finishHandler,
+            )
+        } else {
+            transferClient.sendItems(
+                peer = peer,
+                items = items,
+                settings = settings.value,
+                selfFingerprint = _fingerprint.value,
+                pin = pin,
+                onTransferUpdate = { upsertActiveTransfer(it) },
+                onTransferFinished = finishHandler,
+            )
+        }
+    }
+
     fun sendToPeer(peer: PeerDevice, pin: String? = null) {
         val items = _queuedItems.value
         if (items.isEmpty()) {
@@ -2166,20 +2289,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         }
         feedback.play(FeedbackCue.SEND_START)
         viewModelScope.launch {
-            val outcome = transferClient.sendItems(
+            val outcome = sendItemsViaBestTransport(
                 peer = peer,
                 items = items,
-                settings = settings.value,
-                selfFingerprint = _fingerprint.value,
                 pin = pin,
-                onTransferUpdate = { upsertActiveTransfer(it) },
-                onTransferFinished = { t ->
-                    upsertActiveTransfer(t)
-                    val snippet = items.firstOrNull { it.id == t.fileId }?.textPayload
-                    if (settings.value.saveToHistory) {
-                        recordHistory(t, peer.deviceType.displayLabel, snippet)
-                    }
-                },
+                snippetForTransfer = { t -> items.firstOrNull { it.id == t.fileId }?.textPayload },
             )
             when (outcome) {
                 is SendOutcome.Success -> {
@@ -2207,19 +2321,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     fun retryFailedTransfer(batch: FailedTransferBatch) {
         _failedTransfers.update { list -> list.filterNot { it.id == batch.id } }
         viewModelScope.launch {
-            val outcome = transferClient.sendItems(
+            val outcome = sendItemsViaBestTransport(
                 peer = batch.peer,
                 items = batch.items,
-                settings = settings.value,
-                selfFingerprint = _fingerprint.value,
                 pin = null,
-                onTransferUpdate = { upsertActiveTransfer(it) },
-                onTransferFinished = { t ->
-                    upsertActiveTransfer(t)
-                    if (settings.value.saveToHistory) {
-                        recordHistory(t, batch.peer.deviceType.displayLabel, null)
-                    }
-                },
+                snippetForTransfer = null,
             )
             when (outcome) {
                 is SendOutcome.Success -> {

@@ -237,6 +237,7 @@
         const svg = window.KiraQR.renderSvg(shareUrl, { size: 184, label: `QR code for P2P room ${room}` });
         if (svg) rtcQrBox.appendChild(svg);
       }
+      window.dispatchEvent(new CustomEvent("kiradrop:p2p-room-changed", { detail: { room, url: shareUrl } }));
     }
 
     function appendDownloadRow(name, blob) {
@@ -279,10 +280,12 @@
         closeRelayStream();
         updateSendEnabled();
         setRtcStatus("Connected peer-to-peer! Ready to send files directly.", "ok");
+        window.dispatchEvent(new CustomEvent("kiradrop:p2p-connected", { detail: { room: getCleanRoom() } }));
       };
       dc.onclose = () => {
         updateSendEnabled();
         setRtcStatus("Peer connection closed.");
+        window.dispatchEvent(new CustomEvent("kiradrop:p2p-disconnected", { detail: { room: getCleanRoom() } }));
       };
       dc.onmessage = (event) => {
         if (typeof event.data === "string") {
@@ -592,14 +595,16 @@
     renderRoomQr();
 
     if (urlRoom.length >= 3) {
-      setTimeout(() => joinRoom(roomInput.value), 160);
+      setTimeout(() => joinRoom(roomInput.value).catch(() => {}), 160);
+    } else {
+      setTimeout(() => hostRoom(roomInput.value).catch(() => {}), 220);
     }
 
     newRoomBtn?.addEventListener("click", () => {
       closeRelayStream();
       roomInput.value = randomRoomCode();
       renderRoomQr();
-      setRtcStatus("Generated a new room code and QR.");
+      hostRoom(roomInput.value).catch(() => {});
     });
 
     roomInput.addEventListener("input", renderRoomQr);

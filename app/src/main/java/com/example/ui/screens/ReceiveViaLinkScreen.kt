@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,9 @@ fun ReceiveViaLinkScreen(
     expiringLinks: List<ExpiringShareLink> = emptyList(),
     queuedItems: List<QueuedItem> = emptyList(),
 ) {
+    LaunchedEffect(Unit) {
+        viewModel.refreshLocalIp()
+    }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scheme = if (settings.useHttps) "https" else "http"
@@ -100,7 +104,12 @@ fun ReceiveViaLinkScreen(
         wifiDirectState.groupOwnerIp
     } else localIp
     val linkUrl = "$scheme://$effectiveIp:$activePort"
-    val isHotspotIp = effectiveIp.startsWith("192.168.43.") || effectiveIp.startsWith("192.168.49.")
+    val isHotspotIp = effectiveIp.startsWith("192.168.43.") ||
+        effectiveIp.startsWith("192.168.49.") ||
+        effectiveIp.startsWith("192.168.137.") ||
+        effectiveIp.startsWith("192.168.225.") ||
+        effectiveIp.startsWith("172.20.10.") ||
+        effectiveIp.startsWith("10.42.0.")
     var showQrDialog by remember { mutableStateOf(false) }
     var showHotspotQr by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }

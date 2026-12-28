@@ -2138,16 +2138,22 @@
       function renderPortalQr() {
         const target = extractFromAnyInput(hostInput.value, portInput.value, selectedProtocol);
         const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
-        const fallbackUrl = isHttp
-          ? (window.location.origin + window.location.pathname)
-          : "https://github.com/Shubhjn4357/kiradrop";
+        const activeRoom = window.__kiraWebRtc && typeof window.__kiraWebRtc.getRoom === "function"
+          ? window.__kiraWebRtc.getRoom()
+          : "";
+        const basePage = isHttp ? (window.location.origin + window.location.pathname) : "https://github.com/Shubhjn4357/kiradrop";
+        const fallbackUrl = activeRoom && isHttp
+          ? `${basePage}?mode=p2p&room=${encodeURIComponent(activeRoom)}`
+          : basePage;
         const payload = target ? (qrMode === "web" ? buildWebShareUrl(target) : target.url) : fallbackUrl;
         portalShareLink.textContent = payload;
         qrHintText.textContent = target
           ? (qrMode === "web"
               ? "Scan on any phone or laptop to open kiraDrop Web and auto-connect."
               : "Scan to open this device's local portal directly on the same Wi-Fi.")
-          : "Scan to open kiraDrop Web on another device. Enter an IP on Send to bind a phone.";
+          : (activeRoom && isHttp
+              ? `Scan with kiraDrop on your phone to connect live to P2P Room ${activeRoom} (or enter a phone IP on Send).`
+              : "Scan to open kiraDrop Web on another device. Enter an IP on Send to bind a phone.");
         portalQrBox.replaceChildren();
         if (window.KiraQR && typeof window.KiraQR.renderSvg === "function") {
           const svg = window.KiraQR.renderSvg(payload, { size: 184, label: `QR code for ${payload}` });
@@ -2270,8 +2276,8 @@
       function showHybridChoice(target) {
         pendingHybridTarget = target;
         if (!hybridPrompt) { launchTarget(target); return; }
-        hybridPromptTitle.textContent = `HTTPS can't call ${target.host} directly`;
-        hybridPromptDesc.textContent = "Start an instant WebRTC P2P room right here (recommended), or open the phone's local Wi-Fi portal:";
+        hybridPromptTitle.textContent = `Connect to ${target.host}`;
+        hybridPromptDesc.textContent = "On the same Wi-Fi or Hotspot (even offline), tap Open Local Portal. Over the internet, start an encrypted P2P Room and scan its QR on your phone:";
         hybridPrompt.hidden = false;
         selectTab("send");
       }
@@ -2579,6 +2585,16 @@
         else if (queryTab === "settings") selectTab("settings", false);
         else selectTab("mesh", false);
       }
+
+      window.addEventListener("kiradrop:p2p-room-changed", renderPortalQr);
+      window.addEventListener("kiradrop:p2p-connected", (ev) => {
+        const rm = ev.detail && ev.detail.room ? ev.detail.room : "P2P";
+        setNetBadge(`P2P Live`, "online");
+        setStatus(`Connected to peer in room ${rm}!`, "ok");
+      });
+      window.addEventListener("kiradrop:p2p-disconnected", () => {
+        setNetBadge("Ready");
+      });
 
       renderPortalQr();
       renderRecent();

@@ -155,4 +155,85 @@
     <string name="settings_auto_update">Auto-update from GitHub</string>
     <string name="settings_update_repo">GitHub repository</string>
     <string name="settings_check_update_now">Check for updates</string>
+
+    <!-- Mesh dialogs & bubbles -->
+    <string name="mesh_clipboard_history_title">Clipboard History</string>
+    <string name="mesh_clear_all">Clear all</string>
+    <string name="mesh_clipboard_empty">Shared or synced LAN clipboard snippets will appear here.</string>
+    <string name="mesh_create_poll_title">Create Offline Poll</string>
+    <string name="mesh_poll_question_label">Question</string>
+    <string name="mesh_poll_option_1">Option 1</string>
+    <string name="mesh_poll_option_2">Option 2</string>
+    <string name="mesh_poll_option_3_optional">Option 3 (optional)</string>
+    <string name="mesh_send_poll">Send Poll</string>
+    <string name="mesh_quick_snippets_title">Quick Snippets &amp; Templates</string>
+    <string name="mesh_snippets_empty">Save reusable messages to insert or send with one tap.</string>
+    <string name="mesh_snippet_title_label">Title</string>
+    <string name="mesh_snippet_body_label">Template message</string>
+    <string name="mesh_save_new">Save New</string>
+    <string name="widget_status_active">Receive active · Tap to pause</string>
+    <string name="widget_status_paused">Receive paused · Tap to start</string>
+    <string name="widget_action_pause">Pause</string>
+    <string name="widget_action_start">Start</string>
+    <string name="widget_action_send">Send</string>
+    <string name="app_lock_title">kiraDrop Locked</string>
+    <string name="app_lock_subtitle">Enter your App Lock PIN or use biometrics to continue.</string>
+    <string name="app_lock_pin_label">App Lock PIN</string>
+    <string name="app_lock_pin_error">Incorrect PIN. Try again.</string>
+    <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_use_biometrics">Use Biometrics</string>
+
+    <!-- Mesh bubbles & polls -->
+    <string name="mesh_poll_header">%1$s · Poll</string>
+    <string name="mesh_poll_votes_one">%1$s · %2$d vote</string>
+    <string name="mesh_poll_votes_many">%1$s · %2$d votes</string>
+    <string name="mesh_hop_broadcast">Broadcast</string>
+    <string name="mesh_hop_direct">Direct</string>
+    <string name="mesh_hop_relayed_one">Relayed · %1$d hop</string>
+    <string name="mesh_hop_relayed_many">Relayed · %1$d hops</string>
+    <string name="mesh_hop_lan">LAN Mesh</string>
+    <string name="mesh_cd_pinned">Pinned</string>
+    <string name="mesh_cd_photo">Mesh photo attachment (tap to zoom)</string>
+    <string name="mesh_cd_stop_voice">Stop voice note</string>
+    <string name="mesh_cd_play_voice">Play voice note</string>
+    <string name="mesh_voice_auto">Auto</string>
+    <string name="mesh_voice_single">Single</string>
+    <string name="mesh_cd_preview_doc">Preview document</string>
+    <string name="mesh_preview">Preview</string>
+    <string name="mesh_cd_starred">Starred</string>
+    <string name="mesh_cd_encrypted">End-to-end encrypted</string>
+    <string name="mesh_cd_burn">Burn after read</string>
+    <string name="mesh_cd_disappearing">Disappearing message</string>
+
+    <!-- QR scanner -->
+    <string name="qr_default_title">Scan kiraDrop QR</string>
+    <string name="qr_scanning_image">Scanning image…</string>
+    <string name="qr_image_not_found">No QR code found in that image. Try a clearer screenshot.</string>
+    <string name="qr_camera_denied">Camera access denied</string>
+    <string name="qr_camera_needed">Camera permission needed</string>
+    <string name="qr_privacy_note">kiraDrop decodes QR codes 100% locally on your device — no images are saved or uploaded.</string>
+    <string name="qr_allow_camera">Allow Camera</string>
+    <string name="qr_gallery">Gallery</string>
+    <string name="qr_open_settings">Open Settings</string>
+    <string name="qr_close_cd">Close scanner</string>
+    <string name="qr_switch_camera_cd">Switch camera</string>
+    <string name="qr_torch_off_cd">Turn off flashlight</string>
+    <string name="qr_torch_on_cd">Turn on flashlight</string>
+    <string name="qr_scan_from_image">Scan from image</string>
+    <string name="qr_hint_point">Point at any kiraDrop QR — device, P2P room, or chat channel. Tap to focus.</string>
+    <string name="qr_camera_unavailable">Camera unavailable</string>
+
+    <!-- Encrypted Vault -->
+    <string name="vault_title">Encrypted Vault</string>
+    <string name="vault_subtitle">AES-256-GCM · %1$d sealed file(s)</string>
+    <string name="vault_cd_import">Encrypt &amp; import file</string>
+    <string name="vault_cd_change_pin">Change Vault PIN</string>
+    <string name="vault_cd_set_pin">Set Vault PIN</string>
+    <string name="vault_locked_title">Vault Locked</string>
+    <string name="vault_locked_subtitle">Enter your Vault PIN to decrypt and access protected files.</string>
+    <string name="vault_pin_label">Vault PIN</string>
+    <string name="vault_unlock_button">Unlock Vault</string>
+    <string name="vault_biometric_title">Unlock Encrypted Vault</string>
+    <string name="vault_biometric_subtitle">Confirm your identity to access protected files</string>
+    <string name="vault_biometric_button">Unlock with Biometrics</string>
 </resources>

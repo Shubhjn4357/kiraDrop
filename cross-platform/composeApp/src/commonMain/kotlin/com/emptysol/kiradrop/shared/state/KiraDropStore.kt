@@ -4,8 +4,11 @@ import com.emptysol.kiradrop.shared.model.AccentPalette
 import com.emptysol.kiradrop.shared.model.ActiveTransfer
 import com.emptysol.kiradrop.shared.model.AppSettings
 import com.emptysol.kiradrop.shared.model.AppTab
+import com.emptysol.kiradrop.shared.model.CallKind
+import com.emptysol.kiradrop.shared.model.CallPhase
 import com.emptysol.kiradrop.shared.model.GeoChannelState
 import com.emptysol.kiradrop.shared.model.IncomingTransferRequest
+import com.emptysol.kiradrop.shared.model.KmpCallState
 import com.emptysol.kiradrop.shared.model.MeshMessage
 import com.emptysol.kiradrop.shared.model.PeerDevice
 import com.emptysol.kiradrop.shared.model.QrMatrix
@@ -108,6 +111,9 @@ class KiraDropStore(
 
     private val _downloadedUpdatePath = MutableStateFlow("")
     val downloadedUpdatePath: StateFlow<String> = _downloadedUpdatePath.asStateFlow()
+
+    private val _callState = MutableStateFlow(KmpCallState())
+    val callState: StateFlow<KmpCallState> = _callState.asStateFlow()
 
     private var skippedUpdateVersion = ""
     private var started = false
@@ -400,8 +406,18 @@ class KiraDropStore(
     fun buildPairingUri(): String {
         val scheme = "http"
         val url = "$scheme://${_localIp.value}:${_activePort.value}"
-        val alias = _settings.value.deviceAlias.replace(" ", "%20")
-        return "kiradrop://pair?url=$url&fp=${_fingerprint.value}&alias=$alias"
+        val rawAlias = _settings.value.deviceAlias
+        val sb = StringBuilder(rawAlias.length * 2)
+        for (b in rawAlias.encodeToByteArray()) {
+            val c = b.toInt() and 0xFF
+            if (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || c == '-'.code || c == '_'.code || c == '.'.code) {
+                sb.append(c.toChar())
+            } else {
+                val hex = c.toString(16).uppercase().padStart(2, '0')
+                sb.append('%').append(hex)
+            }
+        }
+        return "kiradrop://pair?url=$url&fp=${_fingerprint.value.take(16)}&alias=$sb"
     }
 
     fun generateQr(content: String): QrMatrix? = bridge.generateQrMatrix(content)
@@ -414,6 +430,63 @@ class KiraDropStore(
     }
     fun readClipboard(): String = bridge.readClipboard()
     fun clearBanner() { _bannerMessage.value = null }
+
+    // --- Voice / Video Calls ---
+    fun startCall(peer: PeerDevice, video: Boolean) {
+        val callId = "call-${Random.nextLong().toString(16)}"
+        _callState.value = KmpCallState(
+            callId = callId,
+            peerAlias = peer.alias,
+            peerFingerprint = peer.fingerprint,
+            peerIp = peer.ip,
+            kind = if (video) CallKind.VIDEO else CallKind.AUDIO,
+            phase = CallPhase.OUTGOING,
+            videoEnabled = video,
+            statusNote = if (video) "Calling with video…" else "Calling…",
+        )
+        bridge.startCall(peer, video)
+    }
+
+    fun acceptCall() {
+        val cur = _callState.value
+        if (cur.phase != CallPhase.INCOMING) return
+        _callState.value = cur.copy(
+            phase = CallPhase.CONNECTING,
+            statusNote = "Connecting…",
+        )
+        bridge.acceptCall(cur.callId)
+    }
+
+    fun declineCall() {
+        val cur = _callState.value
+        if (cur.phase == CallPhase.IDLE) return
+        bridge.declineCall(cur.callId)
+        _callState.value = KmpCallState()
+    }
+
+    fun endCall() {
+        val cur = _callState.value
+        if (cur.phase == CallPhase.IDLE) return
+        bridge.endCall(cur.callId)
+        _callState.value = KmpCallState()
+    }
+
+    fun toggleCallMute() {
+        val next = !_callState.value.muted
+        _callState.update { it.copy(muted = next) }
+        bridge.toggleCallMute(next)
+    }
+
+    fun toggleCallVideo() {
+        val next = !_callState.value.videoEnabled
+        _callState.update {
+            it.copy(
+                videoEnabled = next,
+                kind = if (next) CallKind.VIDEO else CallKind.AUDIO,
+            )
+        }
+        bridge.toggleCallVideo(next)
+    }
 
     // --- PlatformCallbacks ---
     override fun onServerState(running: Boolean, localIp: String, port: Int, fingerprint: String, error: String?) {
@@ -484,5 +557,17 @@ class KiraDropStore(
 
     override fun onBanner(message: String) {
         _bannerMessage.value = message
+    }
+
+    override fun onCallStateChanged(state: KmpCallState) {
+        _callState.value = state
+        if (state.phase == CallPhase.ENDED) {
+            scope.launch {
+                delay(1500L)
+                if (_callState.value.callId == state.callId && _callState.value.phase == CallPhase.ENDED) {
+                    _callState.value = KmpCallState()
+                }
+            }
+        }
     }
 }

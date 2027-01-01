@@ -133,4 +133,47 @@ class DesktopEngineTest {
         val macInfo = DesktopUpdater.selectReleaseFromJson(payload, osName = "Mac OS X", currentVersion = "2.0.0")
         assertEquals("kiraDrop-macos-2.4.0.dmg", macInfo?.assetName)
     }
+
+    @Test
+    fun desktopAndSimpleQrEncodersDecodeCleanlyAcrossVersions() {
+        val payloads = listOf(
+            "http://192.168.1.50:53317",
+            "https://shubhjn4357.github.io/kiradrop/app.html?mode=p2p&room=KIRA88&host=192.168.43.1&port=53317",
+            "kiradrop://pair?url=http://192.168.43.10:53317&fp=0123456789abcdef&alias=Workstation%20Desktop",
+            "kiradrop://pair?url=https://192.168.1.105:53317&fp=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&alias=VeryLongStudioDeviceName-2026-MacBookPro",
+        )
+        val bridge = DesktopPlatformBridge()
+        val reader = com.google.zxing.qrcode.QRCodeReader()
+
+        fun decodeMatrix(m: com.emptysol.kiradrop.shared.model.QrMatrix): String {
+            val scale = 4
+            val w = m.size * scale
+            val pixels = IntArray(w * w) { 0xFFFFFFFF.toInt() }
+            for (y in 0 until m.size) {
+                for (x in 0 until m.size) {
+                    if (m.get(x, y)) {
+                        for (dy in 0 until scale) {
+                            for (dx in 0 until scale) {
+                                pixels[(y * scale + dy) * w + (x * scale + dx)] = 0xFF000000.toInt()
+                            }
+                        }
+                    }
+                }
+            }
+            val src = com.google.zxing.RGBLuminanceSource(w, w, pixels)
+            val bmp = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(src))
+            return reader.decode(bmp).text
+        }
+
+        for (p in payloads) {
+            val desk = kotlin.test.assertNotNull(bridge.generateQrMatrix(p), "Desktop QR null for $p")
+            assertEquals(p, decodeMatrix(desk))
+
+            val simple = kotlin.test.assertNotNull(
+                com.emptysol.kiradrop.shared.protocol.SimpleQrEncoder.encode(p),
+                "SimpleQrEncoder null for $p",
+            )
+            assertEquals(p, decodeMatrix(simple))
+        }
+    }
 }

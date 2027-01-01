@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.emptysol.kiradrop.shared.model.AppTab
+import com.emptysol.kiradrop.shared.model.CallPhase
 import com.emptysol.kiradrop.shared.model.TransferDirection
 import com.emptysol.kiradrop.shared.model.formatBytes
 import com.emptysol.kiradrop.shared.state.KiraDropStore
@@ -91,6 +92,7 @@ fun KiraDropApp(
     val isDownloadingUpdate by store.isDownloadingUpdate.collectAsState()
     val updateDownloadPercent by store.updateDownloadPercent.collectAsState()
     val downloadedUpdatePath by store.downloadedUpdatePath.collectAsState()
+    val callState by store.callState.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showSmartConnect by remember { mutableStateOf(false) }
@@ -109,7 +111,6 @@ fun KiraDropApp(
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
         ) { innerPadding ->
             BoxWithConstraints(
@@ -199,6 +200,7 @@ fun KiraDropApp(
                                 onLeaveGeo = store::leaveGeohash,
                                 onSendGeo = store::sendGeohash,
                                 onOpenSmartConnect = { showSmartConnect = true },
+                                onStartCall = store::startCall,
                             )
                             AppTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
@@ -219,6 +221,13 @@ fun KiraDropApp(
                                 onOpenSaveFolder = { store.openFolder(settings.saveFolder) },
                             )
                         }
+
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = if (useRail) 12.dp else 88.dp),
+                        )
 
                         if (!useRail) {
                             FloatingSpringBottomBar(
@@ -430,6 +439,17 @@ fun KiraDropApp(
                         }
                     }
                 },
+            )
+        }
+
+        if (callState.phase != CallPhase.IDLE) {
+            KmpCallOverlay(
+                state = callState,
+                onAccept = store::acceptCall,
+                onDecline = store::declineCall,
+                onEnd = store::endCall,
+                onToggleMute = store::toggleCallMute,
+                onToggleVideo = store::toggleCallVideo,
             )
         }
     }

@@ -33,9 +33,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -802,6 +805,7 @@ fun MediaLightboxDialog(
                 onClick = onDismiss,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .statusBarsPadding()
                     .padding(16.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.5f)),
@@ -831,11 +835,15 @@ fun ThreadSheetDialog(
         rootMessage.text.take(48).replace("\n", " ")
     }
     val threadReplies = remember(allMessages, rootMessage.msgId, rootSnippet) {
-        allMessages.filter {
-            it.msgId != rootMessage.msgId &&
-                it.channelName == rootMessage.channelName &&
-                it.text.startsWith("↩ ") &&
-                it.text.contains("\"$rootSnippet\"")
+        if (rootSnippet.isBlank()) {
+            emptyList()
+        } else {
+            allMessages.filter {
+                it.msgId != rootMessage.msgId &&
+                    it.channelName == rootMessage.channelName &&
+                    it.text.startsWith("↩ ") &&
+                    it.text.contains("\"$rootSnippet\"")
+            }
         }
     }
 
@@ -848,6 +856,8 @@ fun ThreadSheetDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -62,9 +62,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -105,12 +114,14 @@ fun SettingsScreen(
     onOpenSpeedTest: () -> Unit = {},
     onOpenNfcSend: () -> Unit = {},
     peers: List<com.example.core.model.PeerDevice> = emptyList(),
+    bottomDockPadding: Dp = 112.dp,
 ) {
     var showAliasDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showAppLockPinDialog by remember { mutableStateOf(false) }
     var showPortDialog by remember { mutableStateOf(false) }
     var showMulticastDialog by remember { mutableStateOf(false) }
+    var showFirewallDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var aliasDraft by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
@@ -831,6 +842,11 @@ fun SettingsScreen(
                                     onClick = { multicastDraft = settings.multicastAddress; showMulticastDialog = true },
                                 )
                             }
+                            NavigationSettingRow(
+                                label = "Firewall guide (mDNS / TCP)",
+                                onClick = { showFirewallDialog = true },
+                                testTag = "settings_firewall_guide_button",
+                            )
                         }
                     }
                 }
@@ -892,6 +908,16 @@ fun SettingsScreen(
                                 testTag = "settings_check_updates_button",
                             )
                         }
+                    }
+                    if (updateState is UpdateUiState.Downloading) {
+                        val dl = updateState as UpdateUiState.Downloading
+                        LinearProgressIndicator(
+                            progress = { dl.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("settings_update_progress"),
+                        )
                     }
                 }
             }
@@ -1082,7 +1108,7 @@ fun SettingsScreen(
             // Branded footer matching Screenshot_20261224-182556
             item(key = "brand_footer") {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 112.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = bottomDockPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1096,7 +1122,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, fontWeight = FontWeight.Medium),
                     )
                     Text(
-                        text = "Version: 2.0.0\n© 2026 @Shubhjn4357",
+                        text = "Version: ${FluxProtocol.APP_VERSION}\n© 2026 @Shubhjn4357",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -1138,6 +1164,7 @@ fun SettingsScreen(
                     onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
                     label = { Text("4–6 digit PIN") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -1166,6 +1193,7 @@ fun SettingsScreen(
                     onValueChange = { appLockPinDraft = it.filter(Char::isDigit).take(6) },
                     label = { Text("4–6 digit PIN") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().testTag("settings_app_lock_pin_input"),
                 )
@@ -1206,6 +1234,7 @@ fun SettingsScreen(
                     onValueChange = { portDraft = it.filter(Char::isDigit).take(5) },
                     label = { Text("Port (default 53317)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -1247,11 +1276,50 @@ fun SettingsScreen(
             title = { Text("About kiraDrop") },
             text = {
                 Text(
-                    "kiraDrop v2.0.0 — Rebranded local file sharing by @Shubhjn4357.\n\n100% offline LAN sharing compatible with LocalSend v2 across Android, iOS, Windows, macOS, Linux, and Web browsers. Zero cloud accounts, zero ads, zero tracking, zero AI dependencies.",
+                    "kiraDrop v${FluxProtocol.APP_VERSION} — Rebranded local file sharing by @Shubhjn4357.\n\n100% offline LAN sharing compatible with LocalSend v2 across Android, iOS, Windows, macOS, Linux, and Web browsers. Zero cloud accounts, zero ads, zero tracking, zero AI dependencies.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
             confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showFirewallDialog) {
+        val clipboard = LocalClipboardManager.current
+        val ufwCmd = "sudo ufw allow 5353/udp comment \"Quick Share mDNS\"\nsudo ufw allow 47130/tcp comment \"Quick Share Transfer\"\nsudo ufw allow $activePort/tcp comment \"kiraDrop Transfer\""
+        val firewalldCmd = "sudo firewall-cmd --permanent --add-service=mdns\nsudo firewall-cmd --permanent --add-port=47130/tcp\nsudo firewall-cmd --permanent --add-port=$activePort/tcp\nsudo firewall-cmd --reload"
+        val winExeCmd = "New-NetFirewallRule -DisplayName \"Google Quick Share\" -Direction Inbound -Program \"C:\\Program Files\\Google\\Quick Share\\quickshare.exe\" -Action Allow -Profile Private,Public"
+        val winPortCmd = "New-NetFirewallRule -DisplayName \"Custom Quick Share mDNS\" -Direction Inbound -Protocol UDP -LocalPort 5353 -Action Allow\nNew-NetFirewallRule -DisplayName \"Custom Quick Share TCP\" -Direction Inbound -Protocol TCP -LocalPort 47130 -Action Allow\nNew-NetFirewallRule -DisplayName \"kiraDrop TCP\" -Direction Inbound -Protocol TCP -LocalPort $activePort -Action Allow"
+        KiraBottomDrawer(
+            onDismissRequest = { showFirewallDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Firewall Setup (mDNS / TCP)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Allow UDP 5353 (mDNS discovery) and TCP 47130 (Quick Share / custom binary) or TCP $activePort (kiraDrop) on your desktop host machine.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FirewallSnippetBlock("Linux · ufw (Ubuntu / Debian)", ufwCmd) {
+                        clipboard.setText(AnnotatedString(ufwCmd))
+                        viewModel.showBanner("Copied ufw rules")
+                    }
+                    FirewallSnippetBlock("Linux · firewalld (Fedora / RHEL)", firewalldCmd) {
+                        clipboard.setText(AnnotatedString(firewalldCmd))
+                        viewModel.showBanner("Copied firewalld rules")
+                    }
+                    FirewallSnippetBlock("Windows PowerShell · Google Quick Share", winExeCmd) {
+                        clipboard.setText(AnnotatedString(winExeCmd))
+                        viewModel.showBanner("Copied PowerShell executable rule")
+                    }
+                    FirewallSnippetBlock("Windows PowerShell · Static Ports", winPortCmd) {
+                        clipboard.setText(AnnotatedString(winPortCmd))
+                        viewModel.showBanner("Copied PowerShell port rules")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showFirewallDialog = false }) { Text("Close") } },
         )
     }
 
@@ -1453,3 +1521,34 @@ private fun PillDropdownButton(
         }
     }
 }
+
+@Composable
+private fun FirewallSnippetBlock(
+    title: String,
+    command: String,
+    onCopy: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = onCopy) { Text("Copy") }
+            }
+            Text(
+                text = command,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+

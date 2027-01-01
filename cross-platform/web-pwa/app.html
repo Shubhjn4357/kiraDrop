@@ -218,8 +218,7 @@
     .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
     .status-pill.online { color: var(--ok); border-color: rgba(129, 201, 149, 0.35); }
     .status-pill.online .dot { background: var(--ok); }
-    .status-pill.scanning .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .status-pill.scanning .dot { background: var(--accent); }
 
     .panel { display: flex; flex-direction: column; gap: 14px; }
     .panel[hidden] { display: none !important; }
@@ -1251,7 +1250,7 @@
               Download
             </a>
             <div id="netBadge" class="status-pill" aria-live="polite">
-              <span class="presence-orb" aria-hidden="true"></span>
+              <span class="dot" aria-hidden="true"></span>
               <span id="netBadgeText">Ready</span>
             </div>
           </div>
@@ -1619,7 +1618,7 @@
             <div class="setting-row">
               <div>
                 <strong>Software update</strong>
-                <small id="updateStatusLine">Current version v2.0.0</small>
+                <small id="updateStatusLine">Checking version…</small>
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <button type="button" class="primary-btn small" id="directUpdateBtn" hidden style="min-height:36px;padding:0 14px;">Update</button>
@@ -1651,7 +1650,10 @@
         <span>Send</span>
       </button>
       <button type="button" class="nav-btn" data-tab="mesh" aria-selected="false">
-        <span class="nav-pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg></span>
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m7 7.5 3 2.5M17 7.5l-3 2.5M7 16.5l3-2.5M17 16.5l-3-2.5"/></svg>
+          <span id="meshUnreadBadgeMobile" class="nav-unread" hidden>0</span>
+        </span>
         <span>Mesh</span>
       </button>
       <button type="button" class="nav-btn" data-tab="settings" aria-selected="false">
@@ -2331,26 +2333,75 @@
         else { selectTab("send"); setStatus(`Ready to open ${parsed.url}`, "ok"); }
       }
 
-      // Live camera + image QR scanner (Native BarcodeDetector + bundled offline jsQR fallback!)
+      // Live camera + image QR & barcode scanner (Multi-format BarcodeDetector + multi-pass offline jsQR)
       const scanCanvas = document.createElement("canvas");
       const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
       let nativeDetector = null;
       if ("BarcodeDetector" in window) {
-        try { nativeDetector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (_) { nativeDetector = null; }
+        try {
+          nativeDetector = new BarcodeDetector({ formats: ["qr_code"] });
+          if (typeof BarcodeDetector.getSupportedFormats === "function") {
+            BarcodeDetector.getSupportedFormats().then((supported) => {
+              const wanted = ["qr_code", "aztec", "data_matrix", "code_128", "pdf417"].filter((f) => supported.includes(f));
+              if (wanted.length > 0) {
+                try { nativeDetector = new BarcodeDetector({ formats: wanted }); } catch (_) {}
+              }
+            }).catch(() => {});
+          }
+        } catch (_) { nativeDetector = null; }
+      }
+
+      function tryJsQrOnRegion(sourceEl, sx, sy, sw, sh, targetSide, stretchContrast) {
+        const scale = Math.min(1, targetSide / Math.max(sw, sh));
+        const w = Math.max(1, Math.round(sw * scale));
+        const h = Math.max(1, Math.round(sh * scale));
+        scanCanvas.width = w;
+        scanCanvas.height = h;
+        scanCtx.imageSmoothingEnabled = w < sw;
+        scanCtx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, w, h);
+        const img = scanCtx.getImageData(0, 0, w, h);
+        if (stretchContrast) {
+          const d = img.data;
+          let minL = 255, maxL = 0;
+          for (let i = 0; i < d.length; i += 16) {
+            const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+            if (lum < minL) minL = lum;
+            if (lum > maxL) maxL = lum;
+          }
+          const span = maxL - minL;
+          if (span > 12 && span < 190) {
+            for (let i = 0; i < d.length; i += 4) {
+              const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+              const adj = Math.max(0, Math.min(255, Math.round(((lum - minL) * 255) / span)));
+              d[i] = d[i + 1] = d[i + 2] = adj;
+            }
+          }
+        }
+        const code = window.jsQR(img.data, w, h, { inversionAttempts: "attemptBoth" });
+        return code && code.data ? code.data : null;
       }
 
       function decodeCanvasWithJsQr(sourceEl, srcW, srcH) {
         if (typeof window.jsQR !== "function" || !srcW || !srcH) return null;
-        const maxSide = 720;
-        const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
-        const w = Math.max(1, Math.round(srcW * scale));
-        const h = Math.max(1, Math.round(srcH * scale));
-        scanCanvas.width = w;
-        scanCanvas.height = h;
-        scanCtx.drawImage(sourceEl, 0, 0, w, h);
-        const img = scanCtx.getImageData(0, 0, w, h);
-        const code = window.jsQR(img.data, w, h, { inversionAttempts: "attemptBoth" });
-        return code && code.data ? code.data : null;
+        // Pass 1: 72% center square ROI (matches scanner reticle, boosts dense QR fidelity)
+        const roiSide = Math.max(1, Math.round(Math.min(srcW, srcH) * 0.72));
+        const roiX = Math.max(0, Math.floor((srcW - roiSide) / 2));
+        const roiY = Math.max(0, Math.floor((srcH - roiSide) / 2));
+        let hit = tryJsQrOnRegion(sourceEl, roiX, roiY, roiSide, roiSide, 720, false);
+        if (hit) return hit;
+
+        // Pass 2: full frame
+        hit = tryJsQrOnRegion(sourceEl, 0, 0, srcW, srcH, 920, false);
+        if (hit) return hit;
+
+        // Pass 3: downsampled full frame (helps anti-aliased / LCD moire on high-res screens)
+        if (Math.max(srcW, srcH) > 720) {
+          hit = tryJsQrOnRegion(sourceEl, 0, 0, srcW, srcH, 480, false);
+          if (hit) return hit;
+        }
+
+        // Pass 4: contrast-normalized center ROI for glare / dim screens
+        return tryJsQrOnRegion(sourceEl, roiX, roiY, roiSide, roiSide, 640, true);
       }
 
       function stopScanner() {
@@ -2380,6 +2431,10 @@
             video: { facingMode: { ideal: scannerFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
             audio: false,
           });
+          const track = scannerStream.getVideoTracks()[0];
+          if (track && typeof track.applyConstraints === "function") {
+            track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+          }
           scannerVideo.srcObject = scannerStream;
           await scannerVideo.play().catch(() => {});
           scannerActive = true;
@@ -2387,7 +2442,7 @@
           let lastCheck = 0;
           const tick = async (now) => {
             if (!scannerActive) return;
-            if (scannerVideo.readyState >= 2 && now - lastCheck > 120) {
+            if (scannerVideo.readyState >= 2 && now - lastCheck > 110) {
               lastCheck = now;
               try {
                 if (nativeDetector) {
@@ -2396,6 +2451,10 @@
                 }
                 const jsHit = decodeCanvasWithJsQr(scannerVideo, scannerVideo.videoWidth, scannerVideo.videoHeight);
                 if (jsHit && handleDecoded(jsHit)) return;
+                if (nativeDetector && scanCanvas.width > 0) {
+                  const cropCodes = await nativeDetector.detect(scanCanvas);
+                  if (cropCodes.length > 0 && cropCodes[0].rawValue && handleDecoded(cropCodes[0].rawValue)) return;
+                }
               } catch (_) {}
             }
             scannerRaf = requestAnimationFrame(tick);
@@ -2434,6 +2493,12 @@
             } catch (_) {}
           }
           if (!found) found = decodeCanvasWithJsQr(bmp, bmp.width, bmp.height);
+          if (!found && nativeDetector && scanCanvas.width > 0) {
+            try {
+              const codes = await nativeDetector.detect(scanCanvas);
+              if (codes.length > 0 && codes[0].rawValue) found = codes[0].rawValue;
+            } catch (_) {}
+          }
           if (found) handleDecoded(found);
           else { scannerStatus.textContent = "No QR code found in image. Try a clearer screenshot."; scannerStatus.className = "status error"; }
         } catch (_) {
@@ -2554,15 +2619,21 @@
       const queryAuto = params.get("auto");
       const queryMode = params.get("mode");
       const queryRoom = params.get("room");
+      const queryGeo = (params.get("geo") || params.get("geohash") || "").trim().toLowerCase();
       const queryRoute = (params.get("route") || "").toLowerCase();
       const queryTab = (params.get("tab") || "").toLowerCase();
       const cleanPath = (window.location.pathname || "").replace(/\/+$/, "").toLowerCase();
 
-      const wantsChat = queryRoute === "chat" || queryTab === "mesh" || cleanPath.endsWith("/chat") || queryMode === "p2p" || !!queryRoom;
+      const wantsChat = queryRoute === "chat" || queryTab === "mesh" || cleanPath.endsWith("/chat") || queryMode === "p2p" || !!queryRoom || !!queryGeo;
       const wantsTransfer = queryRoute === "transfer" || queryTab === "receive" || cleanPath.endsWith("/transfer");
 
       if (queryTls === "1" || queryTls === "true") setProtocol("https");
-      if (queryHost) {
+      if (queryGeo && /^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$/.test(queryGeo)) {
+        selectTab("mesh", false);
+        const geoIn = document.getElementById("geoHashInput");
+        if (geoIn) geoIn.value = queryGeo;
+        document.getElementById("geoOpenModalBtn")?.click();
+      } else if (queryHost) {
         const parsed = extractFromAnyInput(queryHost, queryPort || DEFAULT_PORT, selectedProtocol);
         if (parsed) {
           setProtocol(parsed.protocol);
@@ -2623,6 +2694,8 @@
       const directUpdateBtn = document.getElementById("directUpdateBtn");
       const checkUpdateBtn = document.getElementById("checkUpdateBtn");
       const updateStatusLine = document.getElementById("updateStatusLine");
+      if (updateStatusLine) updateStatusLine.textContent = `Current version v${APP_VERSION}`;
+      if (updateStatusLine) updateStatusLine.textContent = `Current version v${APP_VERSION}`;
       const updateModal = document.getElementById("updateModal");
       const updateModalTitle = document.getElementById("updateModalTitle");
       const updateModalSub = document.getElementById("updateModalSub");
@@ -2872,8 +2945,8 @@
         const val = Math.max(0, Number(rtcProgressEl.value) || 0);
         const pct = Math.min(100, Math.round((val / max) * 100));
         const running = !rtcProgressEl.hidden && pct > 0 && pct <= 100;
-        const onSendTab = panels.send && !panels.send.hidden;
-        if (running && !onSendTab) {
+        const onMeshTab = panels.mesh && !panels.mesh.hidden;
+        if (running && !onMeshTab) {
           miniTxBar.hidden = false;
           if (miniTxPct) miniTxPct.textContent = pct + "%";
           if (miniTxFill) miniTxFill.style.width = pct + "%";
@@ -2895,9 +2968,9 @@
         obs.observe(rtcProgressEl, { attributes: true, attributeFilter: ["hidden", "value", "max"] });
       }
       if (miniTxBar) {
-        const jumpToSend = () => selectTab("send", true);
-        miniTxBar.addEventListener("click", jumpToSend);
-        miniTxBar.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jumpToSend(); } });
+        const jumpToMesh = () => selectTab("mesh", true);
+        miniTxBar.addEventListener("click", jumpToMesh);
+        miniTxBar.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jumpToMesh(); } });
       }
 
       // Global animated receive progress & completion card
@@ -3038,13 +3111,17 @@
 
       // Live unread badge for Mesh tab when new messages arrive off-tab
       const meshUnreadBadge = document.getElementById("meshUnreadBadge");
+      const meshUnreadBadgeMobile = document.getElementById("meshUnreadBadgeMobile");
       const geoFeedEl = document.getElementById("geoFeed");
       let unreadMeshCount = 0;
       function setMeshUnread(n) {
         unreadMeshCount = Math.max(0, n);
-        if (!meshUnreadBadge) return;
-        meshUnreadBadge.hidden = unreadMeshCount === 0;
-        meshUnreadBadge.textContent = unreadMeshCount > 99 ? "99+" : String(unreadMeshCount);
+        const label = unreadMeshCount > 99 ? "99+" : String(unreadMeshCount);
+        [meshUnreadBadge, meshUnreadBadgeMobile].forEach((badge) => {
+          if (!badge) return;
+          badge.hidden = unreadMeshCount === 0;
+          badge.textContent = label;
+        });
       }
       const prevSelectTabForUnread = selectTab;
       selectTab = function(name, updateUrl = true) {
@@ -3088,7 +3165,7 @@
         if (globalDropOverlay) globalDropOverlay.hidden = true;
         const droppedFiles = e.dataTransfer.files;
         if (droppedFiles && droppedFiles.length > 0 && rtcFileInputEl) {
-          selectTab("send", true);
+          selectTab("mesh", true);
           try {
             const dt = new DataTransfer();
             Array.from(droppedFiles).forEach((f) => dt.items.add(f));

@@ -19,6 +19,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -43,6 +50,8 @@ object TlsCertificateFactory {
     private const val KEY_ALIAS = "kiradrop_tls"
     private const val PREFS_NAME = "kiradrop_tls_meta"
     private const val KEY_STORE_PASS = "store_pass"
+    private const val KEY_STORE_PASS_ENC = "store_pass_enc"
+    private const val KEK_ALIAS = "kiradrop_tls_kek"
 
     @Volatile
     private var cachedBundle: TlsBundle? = null
@@ -53,12 +62,7 @@ object TlsCertificateFactory {
 
         val ksFile = File(context.filesDir, KEYSTORE_FILE)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val password = prefs.getString(KEY_STORE_PASS, null)?.takeIf { it.isNotBlank() } ?: run {
-            val generated = ByteArray(24).also { SecureRandom().nextBytes(it) }
-                .joinToString("") { "%02x".format(it) }
-            prefs.edit().putString(KEY_STORE_PASS, generated).apply()
-            generated
-        }
+        val password = loadOrCreateKeystorePassword(prefs)
         val passChars = password.toCharArray()
 
         val keyStore = KeyStore.getInstance("PKCS12")
@@ -137,6 +141,66 @@ object TlsCertificateFactory {
         // LAN devices are addressed by raw dynamic IPv4; peer identity is verified via certificate fingerprint.
         session.isValid
     }
+
+    private fun loadOrCreateKeystorePassword(prefs: android.content.SharedPreferences): String {
+        val enc = prefs.getString(KEY_STORE_PASS_ENC, null)
+        if (!enc.isNullOrBlank()) {
+            unwrapWithKeystore(enc)?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        val legacyPlain = prefs.getString(KEY_STORE_PASS, null)?.takeIf { it.isNotBlank() }
+        val resolved = legacyPlain ?: ByteArray(24).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+        val wrapped = wrapWithKeystore(resolved)
+        if (wrapped != null) {
+            prefs.edit().putString(KEY_STORE_PASS_ENC, wrapped).remove(KEY_STORE_PASS).apply()
+        } else if (legacyPlain == null) {
+            prefs.edit().putString(KEY_STORE_PASS, resolved).apply()
+        }
+        return resolved
+    }
+
+    private fun getOrCreateKek(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEK_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        kg.init(
+            KeyGenParameterSpec.Builder(
+                KEK_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        kg.generateKey()
+    }.getOrNull()
+
+    private fun wrapWithKeystore(plaintext: String): String? = runCatching {
+        val key = getOrCreateKek() ?: return null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val packed = ByteArray(1 + iv.size + ct.size)
+        packed[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, packed, 1, iv.size)
+        System.arraycopy(ct, 0, packed, 1 + iv.size, ct.size)
+        Base64.encodeToString(packed, Base64.NO_WRAP)
+    }.getOrNull()
+
+    private fun unwrapWithKeystore(encoded: String): String? = runCatching {
+        val key = getOrCreateKek() ?: return null
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        if (packed.size < 2) return null
+        val ivLen = packed[0].toInt() and 0xFF
+        if (packed.size <= 1 + ivLen) return null
+        val iv = packed.copyOfRange(1, 1 + ivLen)
+        val ct = packed.copyOfRange(1 + ivLen, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        String(cipher.doFinal(ct), Charsets.UTF_8)
+    }.getOrNull()
 
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02X".format(it) }

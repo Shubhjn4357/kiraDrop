@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-mode Espresso widget tokens -->
+    <color name="widget_bg">#FF1E1913</color>
+    <color name="widget_stroke">#FF3A3329</color>
+    <color name="widget_title">#FFF5EFE6</color>
+    <color name="widget_subtitle">#FFB8AA97</color>
+    <color name="widget_btn_bg">#FFE5C384</color>
+    <color name="widget_btn_text">#FF241B0C</color>
+    <color name="widget_secondary_text">#FFE5C384</color>
+</resources>

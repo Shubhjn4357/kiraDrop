@@ -68,7 +68,7 @@ class FluxDropServer(
     private val isTrustedAutoAccept: (String) -> Boolean = { false },
     private val isTrustedPeer: (String) -> Boolean = { false },
     private val meshPublicKeyProvider: () -> String = { "" },
-    private val onFindDuplicateUri: (sha256: String) -> String? = { null },
+    private val onFindDuplicateUri: suspend (sha256: String) -> String? = { null },
     private val autoAcceptOverrideForPeer: (fingerprint: String, ip: String) -> Boolean? = { _, _ -> null },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -666,7 +666,7 @@ class FluxDropServer(
         sendResponse(out, 200, "OK", "application/json", responseJson.toByteArray(Charsets.UTF_8))
     }
 
-    private fun handleUpload(
+    private suspend fun handleUpload(
         input: BufferedInputStream,
         contentLength: Long,
         senderIp: String,

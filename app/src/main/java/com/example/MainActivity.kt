@@ -111,6 +111,8 @@ import com.example.core.model.TransferStatus
 import com.example.core.model.formatBytes
 import com.example.core.nfc.NfcPairingHelper
 import com.example.core.network.LocalNetworkAccess
+import com.example.core.service.ReceiveWidgetProvider
+import com.example.core.service.ShareShortcutHelper
 import com.example.core.util.DeviceFormFactor
 import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.FilePreviewDialog
@@ -171,11 +173,14 @@ private enum class AppLaunchStage { SPLASH, ONBOARDING, MAIN }
 class MainActivity : ComponentActivity() {
 
     private var pendingShareIntent by mutableStateOf<Intent?>(null)
+    private var pendingWidgetRoute by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingShareIntent = intent
+        pendingWidgetRoute = intent?.getStringExtra(ReceiveWidgetProvider.EXTRA_TARGET_ROUTE)
+            ?: if (!intent?.getStringExtra(ShareShortcutHelper.EXTRA_TARGET_FINGERPRINT).isNullOrBlank()) "send" else null
 
         setContent {
             val fluxViewModel: FluxDropViewModel = viewModel()
@@ -300,7 +305,11 @@ class MainActivity : ComponentActivity() {
                                             },
                                         )
                                     } else {
-                                        FluxDropApp(fluxViewModel = fluxViewModel)
+                                        FluxDropApp(
+                                            fluxViewModel = fluxViewModel,
+                                            pendingRoute = pendingWidgetRoute,
+                                            onRouteConsumed = { pendingWidgetRoute = null },
+                                        )
                                     }
                                 }
                             }
@@ -315,6 +324,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingShareIntent = intent
+        val widgetRoute = intent.getStringExtra(ReceiveWidgetProvider.EXTRA_TARGET_ROUTE)
+        if (!widgetRoute.isNullOrBlank()) {
+            pendingWidgetRoute = widgetRoute
+        } else if (!intent.getStringExtra(ShareShortcutHelper.EXTRA_TARGET_FINGERPRINT).isNullOrBlank()) {
+            pendingWidgetRoute = "send"
+        }
     }
 
     private fun consumeShareIntent(intent: Intent, viewModel: FluxDropViewModel) {
@@ -341,7 +356,7 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_VIEW -> {
                 val dataStr = intent.dataString.orEmpty()
-                if (dataStr.startsWith("kiradrop://pair", ignoreCase = true)) {
+                if (dataStr.startsWith("kiradrop://", ignoreCase = true)) {
                     viewModel.handlePairingLink(dataStr)
                 }
             }
@@ -355,10 +370,32 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
+private fun FluxDropApp(
+    fluxViewModel: FluxDropViewModel,
+    pendingRoute: String? = null,
+    onRouteConsumed: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: FluxDestination.Receive.route
+    LaunchedEffect(pendingRoute) {
+        val route = pendingRoute ?: return@LaunchedEffect
+        val validRoute = when (route) {
+            "send" -> FluxDestination.Send.route
+            "mesh" -> FluxDestination.Mesh.route
+            "settings" -> FluxDestination.Settings.route
+            "receive" -> FluxDestination.Receive.route
+            else -> null
+        }
+        if (validRoute != null && currentRoute != validRoute) {
+            navController.navigate(validRoute) {
+                popUpTo(FluxDestination.Receive.route) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+        onRouteConsumed()
+    }
     val showBottomChrome = currentRoute in setOf(
         FluxDestination.Receive.route,
         FluxDestination.Send.route,
@@ -853,6 +890,7 @@ private fun FluxDropApp(fluxViewModel: FluxDropViewModel) {
                                     onOpenSpeedTest = { navController.navigate(ROUTE_SPEED_TEST) },
                                     onOpenNfcSend = { navController.navigate(ROUTE_NFC_SEND) },
                                     peers = peers,
+                                    bottomDockPadding = if (!useRail && showBottomChrome) 112.dp else 24.dp,
                                 )
                             }
                             composable(ROUTE_RECEIVE_LINK) {

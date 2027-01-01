@@ -141,13 +141,19 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <!-- Instant deep-link pairing from camera-scanned kiradrop://pair QR codes -->
+            <!-- Instant deep-link pairing from camera-scanned kiradrop:// QR codes -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="pair"
+                    android:scheme="kiradrop" />
+                <data
+                    android:host="room"
+                    android:scheme="kiradrop" />
+                <data
+                    android:host="geo"
                     android:scheme="kiradrop" />
             </intent-filter>
 
@@ -159,6 +165,10 @@
                     android:host="pair"
                     android:scheme="kiradrop" />
             </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Keeps large local transfers active when switching apps or locking screen -->
@@ -171,7 +181,7 @@
         <service
             android:name=".core.service.ReceiveQuickTileService"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_stat_kiradrop"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -179,14 +189,13 @@
             </intent-filter>
         </service>
 
-        <!-- Home-screen widget for 1-tap Receive toggle & quick open -->
+        <!-- Jetpack Glance home-screen widget for 1-tap Receive toggle & quick open -->
         <receiver
             android:name=".core.service.ReceiveWidgetProvider"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.emptysol.kiradrop.ACTION_WIDGET_TOGGLE_RECEIVE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

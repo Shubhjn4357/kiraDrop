@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,12 +110,30 @@ data class PeerStatusNote(
 object ChatLockPrefs {
     private const val PREFS_NAME = "kiradrop_chat_lock"
     private const val KEY_PIN_HASH = "pin_hash"
+    private const val KEY_PIN_SALT = "pin_salt"
     private const val KEY_LOCKED_ROOMS = "locked_rooms"
+    private const val PBKDF2_ITERATIONS = 65_536
 
-    private fun hashPin(pin: String): String {
+    private fun legacyHashPin(pin: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("kiradrop-lock:$pin".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun pbkdf2Hash(pin: String, salt: ByteArray): String {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, 256)
+        val factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val derived = factory.generateSecret(spec).encoded
+        return derived.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
+    private fun constantTimeEquals(a: String, b: String): Boolean {
+        val ab = a.toByteArray(Charsets.UTF_8)
+        val bb = b.toByteArray(Charsets.UTF_8)
+        return MessageDigest.isEqual(ab, bb)
     }
 
     fun hasPin(context: Context): Boolean =
@@ -122,16 +141,26 @@ object ChatLockPrefs {
             .getString(KEY_PIN_HASH, null).isNullOrBlank()
 
     fun setPin(context: Context, pin: String) {
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val saltHex = salt.joinToString("") { "%02x".format(it) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_PIN_HASH, hashPin(pin))
+            .putString(KEY_PIN_SALT, saltHex)
+            .putString(KEY_PIN_HASH, pbkdf2Hash(pin, salt))
             .apply()
     }
 
     fun verifyPin(context: Context, pin: String): Boolean {
-        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PIN_HASH, null) ?: return false
-        return stored == hashPin(pin)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stored = prefs.getString(KEY_PIN_HASH, null) ?: return false
+        val saltHex = prefs.getString(KEY_PIN_SALT, null)
+        return if (!saltHex.isNullOrBlank() && saltHex.length % 2 == 0) {
+            constantTimeEquals(stored, pbkdf2Hash(pin, hexToBytes(saltHex)))
+        } else {
+            val matchedLegacy = constantTimeEquals(stored, legacyHashPin(pin))
+            if (matchedLegacy) setPin(context, pin)
+            matchedLegacy
+        }
     }
 
     fun getLockedRooms(context: Context): Set<String> =
@@ -675,6 +704,7 @@ fun DocumentPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .testTag("document_preview_sheet"),

@@ -193,16 +193,15 @@
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .pulse-dot {
+    .status-dot {
       width: 10px;
       height: 10px;
       border-radius: 50%;
       flex-shrink: 0;
-      animation: pulse 1.8s infinite;
     }
-    .pulse-dot.ok { background: var(--ok); }
-    .pulse-dot.running { background: var(--accent); }
-    .pulse-dot.warn { background: var(--warn); }
+    .status-dot.ok { background: var(--ok); }
+    .status-dot.running { background: var(--accent); }
+    .status-dot.warn { background: var(--warn); }
     .status-chip {
       padding: 4px 10px;
       border-radius: 999px;
@@ -274,11 +273,6 @@
     @keyframes skelShimmer {
       0% { background-position: 200% 0; }
       100% { background-position: -200% 0; }
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.92); }
     }
   </style>
 </head>

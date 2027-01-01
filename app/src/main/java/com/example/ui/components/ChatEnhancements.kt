@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import kotlin.math.abs
 
@@ -184,7 +185,7 @@ fun CustomEmojiPickerDialog(
                                 onClick = { onPick(emoji) },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(text = emoji, fontSize = 20.sp)
@@ -278,8 +279,8 @@ fun ScheduledMessageBanner(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onCancelAll, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel scheduled messages", tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(16.dp))
+            IconButton(onClick = onCancelAll, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Cancel scheduled messages", tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -426,22 +427,53 @@ fun PrivacySafeLinkPreviewCard(
     }
 }
 
+private fun isSafePublicHost(host: String): Boolean {
+    if (host.isBlank()) return false
+    val lower = host.lowercase()
+    if (lower == "localhost" || lower.endsWith(".local") || lower.endsWith(".internal")) return false
+    return runCatching {
+        val addrs = InetAddress.getAllByName(host)
+        addrs.isNotEmpty() && addrs.none { addr ->
+            addr.isAnyLocalAddress ||
+                addr.isLoopbackAddress ||
+                addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress ||
+                addr.isMulticastAddress
+        }
+    }.getOrDefault(false)
+}
+
 private suspend fun fetchTitleSafely(rawUrl: String): String? = withContext(Dispatchers.IO) {
     runCatching {
-        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+        val parsed = URL(rawUrl)
+        val protocol = parsed.protocol.lowercase()
+        if (protocol != "http" && protocol != "https") return@runCatching null
+        if (!isSafePublicHost(parsed.host)) return@runCatching null
+
+        val conn = (parsed.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 2500
             readTimeout = 2500
             setRequestProperty("User-Agent", "kiraDrop-LinkPreview/1.0")
         }
-        val html = conn.inputStream.bufferedReader().use { r ->
-            val buf = CharArray(8192)
-            val n = r.read(buf)
-            if (n > 0) String(buf, 0, n) else ""
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) return@runCatching null
+            val contentType = conn.contentType.orEmpty().lowercase()
+            if (contentType.isNotBlank() && !contentType.contains("text/html") && !contentType.contains("application/xhtml")) {
+                return@runCatching null
+            }
+            val html = conn.inputStream.bufferedReader().use { r ->
+                val buf = CharArray(8192)
+                val n = r.read(buf)
+                if (n > 0) String(buf, 0, n) else ""
+            }
+            val match = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(html)
+            match?.groupValues?.getOrNull(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(90)
+        } finally {
+            conn.disconnect()
         }
-        conn.disconnect()
-        val match = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-            .find(html)
-        match?.groupValues?.getOrNull(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(90)
     }.getOrNull()
 }

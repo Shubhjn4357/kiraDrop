@@ -58,16 +58,15 @@ import com.example.R
 import java.util.Currency
 import java.util.Locale
 
-private data class SupportCurrency(val code: String, val symbol: String)
+private data class SupportCurrency(val code: String, val symbol: String, val amounts: List<Int>)
 
 private val SUPPORT_CURRENCIES = listOf(
-    SupportCurrency("INR", "₹"),
-    SupportCurrency("USD", "$"),
-    SupportCurrency("EUR", "€"),
-    SupportCurrency("GBP", "£"),
+    SupportCurrency("INR", "₹", listOf(100, 250, 500, 1000)),
+    SupportCurrency("USD", "$", listOf(5, 10, 25, 50)),
+    SupportCurrency("EUR", "€", listOf(5, 10, 25, 50)),
+    SupportCurrency("GBP", "£", listOf(5, 10, 20, 40)),
 )
 
-private val DONATION_AMOUNTS = listOf(500, 1000, 2000, 5000)
 private const val SPONSOR_URL = "https://buymeacoffee.com/shubhjn"
 
 @Composable
@@ -86,7 +85,7 @@ fun SupportScreen(
             else SUPPORT_CURRENCIES.firstOrNull { it.code == "USD" } ?: SUPPORT_CURRENCIES.first()
     }
     var selectedCurrency by remember { mutableStateOf(defaultCurrency) }
-    var selectedAmount by remember { mutableStateOf(DONATION_AMOUNTS.first()) }
+    var selectedAmount by remember { mutableStateOf(defaultCurrency.amounts.first()) }
 
     Box(
         modifier = modifier
@@ -167,7 +166,10 @@ fun SupportScreen(
                     items(SUPPORT_CURRENCIES, key = { it.code }) { currency ->
                         FilterChip(
                             selected = selectedCurrency.code == currency.code,
-                            onClick = { selectedCurrency = currency },
+                            onClick = {
+                                selectedCurrency = currency
+                                if (selectedAmount !in currency.amounts) selectedAmount = currency.amounts.first()
+                            },
                             label = { Text("${currency.code} (${currency.symbol})") },
                             modifier = Modifier.testTag("support_currency_${currency.code.lowercase()}"),
                         )
@@ -183,7 +185,7 @@ fun SupportScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                DONATION_AMOUNTS.chunked(2).forEach { pair ->
+                selectedCurrency.amounts.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

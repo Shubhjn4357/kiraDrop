@@ -2,10 +2,13 @@ package com.emptysol.kiradrop.desktop
 
 import com.emptysol.kiradrop.shared.model.ActiveTransfer
 import com.emptysol.kiradrop.shared.model.AppSettings
+import com.emptysol.kiradrop.shared.model.CallKind
+import com.emptysol.kiradrop.shared.model.CallPhase
 import com.emptysol.kiradrop.shared.model.DevicePlatform
 import com.emptysol.kiradrop.shared.model.DiscoveryChannel
 import com.emptysol.kiradrop.shared.model.IncomingFileMeta
 import com.emptysol.kiradrop.shared.model.IncomingTransferRequest
+import com.emptysol.kiradrop.shared.model.KmpCallState
 import com.emptysol.kiradrop.shared.model.MeshMessage
 import com.emptysol.kiradrop.shared.model.PeerDevice
 import com.emptysol.kiradrop.shared.model.QueuedItem
@@ -84,6 +87,8 @@ class DesktopLanEngine(
     initialSettings: AppSettings,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var activeCall: KmpCallState = KmpCallState()
     private val running = AtomicBoolean(false)
 
     @Volatile var settings: AppSettings = initialSettings
@@ -261,7 +266,11 @@ class DesktopLanEngine(
 
     suspend fun addManualPeer(rawAddress: String, defaultPort: Int): Result<PeerDevice> = withContext(Dispatchers.IO) {
         runCatching {
-            val clean = rawAddress.trim()
+            val smart = com.emptysol.kiradrop.shared.protocol.SmartConnectParser.parseSmart(rawAddress, defaultPort)
+            val resolvedAddress = if (smart != null && smart.host.isNotBlank()) {
+                "${smart.protocol}://${smart.host}:${smart.port}"
+            } else rawAddress.trim()
+            val clean = resolvedAddress
                 .removePrefix("kiradrop://")
                 .substringBefore("?")
             val explicitProto = when {
@@ -492,6 +501,87 @@ class DesktopLanEngine(
                 conn.outputStream.use { it.write(bytes) }
                 conn.responseCode
                 conn.disconnect()
+            }
+        }
+    }
+
+    fun startCall(peer: PeerDevice, video: Boolean) {
+        val callId = "call-${UUID.randomUUID().toString().take(12)}"
+        val state = KmpCallState(
+            callId = callId,
+            peerAlias = peer.alias,
+            peerFingerprint = peer.fingerprint,
+            peerIp = peer.ip,
+            kind = if (video) CallKind.VIDEO else CallKind.AUDIO,
+            phase = CallPhase.OUTGOING,
+            videoEnabled = video,
+            statusNote = "Waiting for ${peer.alias} (LAN signaling)…",
+        )
+        activeCall = state
+        callbacks.onCallStateChanged(state)
+        sendCallSignal("CALL_OFFER", state, peer.fingerprint)
+    }
+
+    fun acceptCall(callId: String) {
+        val cur = activeCall
+        if (cur.callId != callId) return
+        val next = cur.copy(
+            phase = CallPhase.CONNECTED,
+            startedAtMs = System.currentTimeMillis(),
+            statusNote = "Signaling connected · Desktop audio/video pending native WebRTC",
+        )
+        activeCall = next
+        callbacks.onCallStateChanged(next)
+        sendCallSignal("CALL_ACCEPT", next, cur.peerFingerprint)
+    }
+
+    fun declineCall(callId: String) {
+        val cur = activeCall
+        if (cur.callId != callId && cur.phase == CallPhase.IDLE) return
+        sendCallSignal("CALL_DECLINE", cur, cur.peerFingerprint)
+        activeCall = KmpCallState()
+        callbacks.onCallStateChanged(cur.copy(phase = CallPhase.ENDED, statusNote = "Declined"))
+    }
+
+    fun endCall(callId: String) {
+        val cur = activeCall
+        if (cur.callId != callId && cur.phase == CallPhase.IDLE) return
+        sendCallSignal("CALL_END", cur, cur.peerFingerprint)
+        activeCall = KmpCallState()
+        callbacks.onCallStateChanged(cur.copy(phase = CallPhase.ENDED, statusNote = "Call ended"))
+    }
+
+    fun toggleCallMute(muted: Boolean) {
+        if (activeCall.phase == CallPhase.IDLE) return
+        activeCall = activeCall.copy(muted = muted)
+    }
+
+    fun toggleCallVideo(enabled: Boolean) {
+        if (activeCall.phase == CallPhase.IDLE) return
+        activeCall = activeCall.copy(
+            videoEnabled = enabled,
+            kind = if (enabled) CallKind.VIDEO else CallKind.AUDIO,
+        )
+    }
+
+    private fun sendCallSignal(kind: String, call: KmpCallState, targetFingerprint: String) {
+        scope.launch {
+            val msgId = UUID.randomUUID().toString()
+            val ts = System.currentTimeMillis()
+            seenMeshIds.add(msgId)
+            val packet = """{"kind":"$kind","msgId":"$msgId","callId":"${escJson(call.callId)}","video":${call.videoEnabled},"senderAlias":"${escJson(settings.deviceAlias)}","senderFingerprint":"$fingerprint","senderIp":"$localIp","targetFingerprint":"${escJson(targetFingerprint)}","timestampMs":$ts}"""
+            val bytes = packet.toByteArray(Charsets.UTF_8)
+            val target = peers.values.firstOrNull { it.fingerprint == targetFingerprint }
+            if (target != null) {
+                runCatching {
+                    val conn = openLanConnection("${target.baseUrl}${FluxProtocol.PATH_MESH_CHAT}", timeoutMs = 2500)
+                    conn.requestMethod = "POST"
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    conn.outputStream.use { it.write(bytes) }
+                    conn.responseCode
+                    conn.disconnect()
+                }
             }
         }
     }
@@ -922,10 +1012,53 @@ class DesktopLanEngine(
         if (msgId.isBlank() || !seenMeshIds.add(msgId)) return
         val senderFp = obj["senderFingerprint"]?.jsonPrimitive?.content.orEmpty()
         if (senderFp == fingerprint) return
-        val text = obj["text"]?.jsonPrimitive?.content.orEmpty().trim()
-        if (text.isEmpty()) return
         val targetFp = obj["targetFingerprint"]?.jsonPrimitive?.content.orEmpty()
         if (targetFp.isNotBlank() && targetFp != fingerprint) return
+        val kind = obj["kind"]?.jsonPrimitive?.content.orEmpty()
+        if (kind.startsWith("CALL_")) {
+            val callId = obj["callId"]?.jsonPrimitive?.content.orEmpty()
+            val alias = obj["senderAlias"]?.jsonPrimitive?.content.orEmpty().ifBlank { "Nearby" }
+            val video = obj["video"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+            val ip = obj["senderIp"]?.jsonPrimitive?.content.orEmpty().ifBlank { senderIp }
+            when (kind) {
+                "CALL_OFFER" -> {
+                    val incoming = KmpCallState(
+                        callId = callId,
+                        peerAlias = alias,
+                        peerFingerprint = senderFp,
+                        peerIp = ip,
+                        kind = if (video) CallKind.VIDEO else CallKind.AUDIO,
+                        phase = CallPhase.INCOMING,
+                        videoEnabled = video,
+                        statusNote = "LAN call signaling",
+                    )
+                    activeCall = incoming
+                    callbacks.onCallStateChanged(incoming)
+                }
+                "CALL_ACCEPT" -> if (activeCall.callId == callId) {
+                    val connected = activeCall.copy(
+                        phase = CallPhase.CONNECTED,
+                        startedAtMs = System.currentTimeMillis(),
+                        statusNote = "Signaling connected · Desktop audio/video pending native WebRTC",
+                    )
+                    activeCall = connected
+                    callbacks.onCallStateChanged(connected)
+                }
+                "CALL_DECLINE" -> if (activeCall.callId == callId) {
+                    val ended = activeCall.copy(phase = CallPhase.ENDED, statusNote = "Declined by $alias")
+                    activeCall = KmpCallState()
+                    callbacks.onCallStateChanged(ended)
+                }
+                "CALL_END" -> if (activeCall.callId == callId) {
+                    val ended = activeCall.copy(phase = CallPhase.ENDED, statusNote = "Ended by $alias")
+                    activeCall = KmpCallState()
+                    callbacks.onCallStateChanged(ended)
+                }
+            }
+            return
+        }
+        val text = obj["text"]?.jsonPrimitive?.content.orEmpty().trim()
+        if (text.isEmpty()) return
 
         callbacks.onMeshMessage(
             MeshMessage(

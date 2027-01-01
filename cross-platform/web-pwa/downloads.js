@@ -195,7 +195,7 @@
 
     const header = el("div", "tracker-head");
     const left = el("div", "tracker-title-wrap");
-    const dot = el("span", "pulse-dot");
+    const dot = el("span", "status-dot");
     const latest = runsData && Array.isArray(runsData.workflow_runs) ? runsData.workflow_runs[0] : null;
     const isOk = latest && latest.conclusion === "success";
     const isRunning = latest && (latest.status === "in_progress" || latest.status === "queued");

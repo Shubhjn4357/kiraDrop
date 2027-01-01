@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -459,9 +460,13 @@ fun HistoryScreen(
                     }
                     IconButton(
                         onClick = {
-                            val firstUri = filtered.firstOrNull { it.id in selectedIds && it.localUri != null }
-                            if (firstUri?.localUri != null) {
-                                FileUtils.shareToOtherApps(context, firstUri.localUri, firstUri.mimeType, firstUri.fileName)
+                            val items = filtered.filter { it.id in selectedIds && !it.localUri.isNullOrBlank() }
+                            val uris = items.mapNotNull { runCatching { Uri.parse(it.localUri) }.getOrNull() }
+                            if (uris.size == 1) {
+                                val first = items.first()
+                                FileUtils.shareToOtherApps(context, first.localUri!!, first.mimeType, first.fileName)
+                            } else if (uris.size > 1) {
+                                FileUtils.shareMultipleToOtherApps(context, uris)
                             }
                         },
                         enabled = selectedIds.isNotEmpty(),

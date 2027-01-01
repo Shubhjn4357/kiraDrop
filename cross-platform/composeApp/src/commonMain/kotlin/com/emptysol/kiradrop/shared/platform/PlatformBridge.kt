@@ -5,6 +5,7 @@ import com.emptysol.kiradrop.shared.model.AppSettings
 import com.emptysol.kiradrop.shared.model.DevicePlatform
 import com.emptysol.kiradrop.shared.model.GeoChannelState
 import com.emptysol.kiradrop.shared.model.IncomingTransferRequest
+import com.emptysol.kiradrop.shared.model.KmpCallState
 import com.emptysol.kiradrop.shared.model.MeshMessage
 import com.emptysol.kiradrop.shared.model.PeerDevice
 import com.emptysol.kiradrop.shared.model.QrMatrix
@@ -25,6 +26,7 @@ interface PlatformCallbacks {
     fun onMeshMessage(msg: MeshMessage)
     fun onGeoStatesChanged(states: List<GeoChannelState>)
     fun onBanner(message: String)
+    fun onCallStateChanged(state: KmpCallState) {}
 }
 
 interface PlatformBridge {
@@ -62,6 +64,14 @@ interface PlatformBridge {
     suspend fun checkForUpdates(repoSlug: String): Result<UpdateInfo>
     suspend fun downloadUpdate(info: UpdateInfo, onProgress: (Int) -> Unit): Result<String>
     fun openExternalUrl(url: String)
+
+    // Cross-platform voice/video call signaling (overridden on platforms with active engines)
+    fun startCall(peer: PeerDevice, video: Boolean) {}
+    fun acceptCall(callId: String) {}
+    fun declineCall(callId: String) {}
+    fun endCall(callId: String) {}
+    fun toggleCallMute(muted: Boolean) {}
+    fun toggleCallVideo(enabled: Boolean) {}
 }
 
 expect fun createPlatformBridge(): PlatformBridge

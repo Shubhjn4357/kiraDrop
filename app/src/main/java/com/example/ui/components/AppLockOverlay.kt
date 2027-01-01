@@ -41,10 +41,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.example.R
 import com.example.core.model.FluxSettings
 import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.EncryptedVaultManager
@@ -112,56 +118,64 @@ fun AppLockOverlay(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(48.dp),
                 )
-                Text("kiraDrop Locked", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.app_lock_title), style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "Enter your App Lock PIN or use biometrics to continue.",
+                    text = stringResource(R.string.app_lock_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                val attemptUnlock = {
+                    val ok = EncryptedVaultManager.verifyPin(
+                        pin = pinInput,
+                        storedHash = settings.appLockPinHash,
+                        storedSalt = settings.appLockPinSalt,
+                    )
+                    if (ok) {
+                        pinInput = ""
+                        pinError = false
+                        onUnlocked()
+                    } else {
+                        pinError = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        scope.launch { shakeOffset.playErrorShake() }
+                    }
+                }
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = {
                         pinInput = it.filter(Char::isDigit).take(6)
                         pinError = false
                     },
-                    label = { Text("App Lock PIN") },
+                    label = { Text(stringResource(R.string.app_lock_pin_label)) },
                     singleLine = true,
                     isError = pinError,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (pinInput.length >= 4) attemptUnlock() },
+                    ),
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().testTag("app_lock_pin_input"),
                 )
                 if (pinError) {
                     Text(
-                        text = "Incorrect PIN. Try again.",
+                        text = stringResource(R.string.app_lock_pin_error),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 Button(
-                    onClick = {
-                        val ok = EncryptedVaultManager.verifyPin(
-                            pin = pinInput,
-                            storedHash = settings.appLockPinHash,
-                            storedSalt = settings.appLockPinSalt,
-                        )
-                        if (ok) {
-                            pinInput = ""
-                            pinError = false
-                            onUnlocked()
-                        } else {
-                            pinError = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scope.launch { shakeOffset.playErrorShake() }
-                        }
-                    },
+                    onClick = { attemptUnlock() },
                     enabled = pinInput.length >= 4,
                     modifier = Modifier
                         .fillMaxWidth()
                         .kiraPressScale(0.96f)
                         .testTag("app_lock_unlock_button"),
                 ) {
-                    Text("Unlock")
+                    Text(stringResource(R.string.app_lock_unlock))
                 }
                 if (settings.appLockBiometricEnabled && biometricAvailable && activity != null) {
                     OutlinedButton(
@@ -170,7 +184,7 @@ fun AppLockOverlay(
                     ) {
                         Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Use Biometrics")
+                        Text(stringResource(R.string.app_lock_use_biometrics))
                     }
                     bioError?.let { err ->
                         Text(

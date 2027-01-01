@@ -1,5 +1,6 @@
 package com.example.core.service
 
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -21,6 +22,7 @@ class ReceiveQuickTileService : TileService() {
         super.onClick()
         val next = !readStoredEnabled()
         saveStoredEnabled(next)
+        ReceiveWidgetProvider.syncActiveOnly(this, next)
         ReceiveModeBus.requestToggle(next)
         refreshTile(next)
     }
@@ -52,6 +54,12 @@ class ReceiveQuickTileService : TileService() {
                 .putBoolean(KEY_ENABLED, enabled)
                 .apply()
             ReceiveModeBus.publishState(enabled)
+            runCatching {
+                requestListeningState(
+                    context,
+                    ComponentName(context, ReceiveQuickTileService::class.java),
+                )
+            }
         }
     }
 }

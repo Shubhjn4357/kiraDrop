@@ -60,6 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.core.model.FluxSettings
 import com.example.core.model.QueuedItem
@@ -82,7 +85,17 @@ fun NfcSendScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val nfcAvailable = remember { NfcPairingHelper.isAvailable(context) }
-    val nfcEnabled = remember { NfcPairingHelper.isEnabled(context) }
+    var nfcEnabled by remember { mutableStateOf(NfcPairingHelper.isEnabled(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                nfcEnabled = NfcPairingHelper.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var writeMode by remember { mutableStateOf(false) }
     var statusText by remember(nfcAvailable, nfcEnabled, writeMode) {
         mutableStateOf(

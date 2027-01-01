@@ -5,4 +5,13 @@
     <color name="amber_gold">#FFE5C384</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Light-mode widget tokens -->
+    <color name="widget_bg">#FFFCF8F0</color>
+    <color name="widget_stroke">#FFD9CDB8</color>
+    <color name="widget_title">#FF201C16</color>
+    <color name="widget_subtitle">#FF5C5346</color>
+    <color name="widget_btn_bg">#FF7B5A18</color>
+    <color name="widget_btn_text">#FFFFFFFF</color>
+    <color name="widget_secondary_text">#FF7B5A18</color>
 </resources>

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -134,6 +136,7 @@ fun VideoCallOverlay(
                 onHangUp = onHangUp,
             )
         } else {
+            BackHandler(onBack = { isMinimized = true })
             ActiveCallFullScreen(
                 state = state,
                 eglBaseProvider = eglBaseProvider,
@@ -600,7 +603,10 @@ private fun ActiveCallPipCard(
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val maxLeftPx = with(density) { (-(maxWidth - 160.dp)).coerceAtMost(0.dp).toPx() }
+        val maxDownPx = with(density) { (maxHeight - 280.dp).coerceAtLeast(0.dp).toPx() }
         Surface(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -608,11 +614,11 @@ private fun ActiveCallPipCard(
                 .padding(top = 68.dp, end = 12.dp)
                 .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
                 .size(width = 144.dp, height = 188.dp)
-                .pointerInput(Unit) {
+                .pointerInput(maxLeftPx, maxDownPx) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        offsetX += dragAmount.x
-                        offsetY += dragAmount.y
+                        offsetX = (offsetX + dragAmount.x).coerceIn(maxLeftPx, 0f)
+                        offsetY = (offsetY + dragAmount.y).coerceIn(0f, maxDownPx)
                     }
                 }
                 .clickable(onClick = onExpand)

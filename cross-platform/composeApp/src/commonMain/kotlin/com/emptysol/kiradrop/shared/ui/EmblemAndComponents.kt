@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
@@ -68,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -274,15 +278,20 @@ fun QrMatrixCanvas(
         color = Color.White,
         shadowElevation = 2.dp,
     ) {
-        Canvas(modifier = Modifier.padding(10.dp).size(192.dp)) {
+        Canvas(modifier = Modifier.padding(8.dp).size(204.dp)) {
             val cell = size.width / matrix.size.toFloat()
+            val pad = (cell * 0.04f).coerceAtMost(0.25f)
             for (y in 0 until matrix.size) {
+                val top = y * cell
+                val bottom = (y + 1) * cell + pad
                 for (x in 0 until matrix.size) {
                     if (matrix.get(x, y)) {
+                        val left = x * cell
+                        val right = (x + 1) * cell + pad
                         drawRect(
                             color = Color.Black,
-                            topLeft = Offset(x * cell, y * cell),
-                            size = Size(cell + 0.6f, cell + 0.6f),
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
                         )
                     }
                 }
@@ -343,9 +352,11 @@ fun FloatingSpringBottomBar(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable(
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                                indication = ripple(bounded = true),
                                 onClick = { onSelect(tab) },
                             )
                             .padding(vertical = 4.dp),

@@ -62,19 +62,27 @@ fun MeshTopologyMap(
     val surfaceRing = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
     val bgNode = MaterialTheme.colorScheme.surfaceContainerHighest
 
-    val infinite = rememberInfiniteTransition(label = "meshRadar")
-    val sweepAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
-        label = "sweep",
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "pulse",
-    )
+    val animateRadar = peers.isNotEmpty()
+    val sweepAngle: Float
+    val pulse: Float
+    if (animateRadar) {
+        val infinite = rememberInfiniteTransition(label = "meshRadar")
+        sweepAngle = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
+            label = "sweep",
+        ).value
+        pulse = infinite.animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+            label = "pulse",
+        ).value
+    } else {
+        sweepAngle = 0f
+        pulse = 0.85f
+    }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val visiblePeers = remember(peers) { peers.take(8) }

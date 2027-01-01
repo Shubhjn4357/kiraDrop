@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
@@ -46,12 +47,15 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TabletMac
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -637,11 +641,21 @@ fun MeshChatScreen(
     onLeaveGeo: (String) -> Unit,
     onSendGeo: (String, String) -> Unit,
     onOpenSmartConnect: () -> Unit,
+    onStartCall: (peer: PeerDevice, video: Boolean) -> Unit = { _, _ -> },
 ) {
     // mode: "local" | "geo:<hash>" | "dm:<fp>"
     var activeChannelKey by remember { mutableStateOf("local") }
     var draft by remember { mutableStateOf("") }
     var showGeoDialog by remember { mutableStateOf(false) }
+    var showCallMenu by remember { mutableStateOf(false) }
+    val activeCallPeer = remember(activeChannelKey, peers) {
+        if (activeChannelKey.startsWith("dm:")) {
+            val fp = activeChannelKey.removePrefix("dm:")
+            peers.firstOrNull { it.fingerprint == fp }
+        } else {
+            peers.firstOrNull()
+        }
+    }
 
     val displayedMessages = remember(activeChannelKey, meshMessages, geoChannels) {
         when {
@@ -679,7 +693,35 @@ fun MeshChatScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (activeCallPeer != null) {
+                        Box {
+                            IconButton(onClick = { showCallMenu = true }) {
+                                Icon(Icons.Rounded.Call, contentDescription = "Start voice or video call")
+                            }
+                            DropdownMenu(
+                                expanded = showCallMenu,
+                                onDismissRequest = { showCallMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Voice call · ${activeCallPeer.alias}") },
+                                    leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null) },
+                                    onClick = {
+                                        showCallMenu = false
+                                        onStartCall(activeCallPeer, false)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Video call · ${activeCallPeer.alias}") },
+                                    leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null) },
+                                    onClick = {
+                                        showCallMenu = false
+                                        onStartCall(activeCallPeer, true)
+                                    },
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = onOpenSmartConnect) {
                         Icon(Icons.Rounded.Link, contentDescription = "Smart Connect")
                     }
@@ -714,7 +756,7 @@ fun MeshChatScreen(
                                     onLeaveGeo(ch.geohash)
                                     if (activeChannelKey == key) activeChannelKey = "local"
                                 },
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Leave #${ch.geohash}", modifier = Modifier.size(14.dp))
                             }

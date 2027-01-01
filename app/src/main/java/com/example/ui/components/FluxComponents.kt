@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -303,13 +304,14 @@ fun ReferenceCapsuleSwitch(
             .height(48.dp)
             .clip(outerShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(
+            .toggleable(
+                value = checked,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Switch,
-                onClick = {
+                onValueChange = { next ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCheckedChange(!checked)
+                    onCheckedChange(next)
                 },
             )
             .let { if (testTag != null) it.testTag(testTag) else it },
@@ -424,14 +426,15 @@ fun PairingMatrixCode(
     val bitMatrix = remember(payload) {
         runCatching {
             val hints = mapOf(
-                com.google.zxing.EncodeHintType.MARGIN to 0,
+                com.google.zxing.EncodeHintType.MARGIN to 4,
                 com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+                com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8",
             )
             com.google.zxing.qrcode.QRCodeWriter().encode(
                 payload.ifBlank { "kiradrop://pair" },
                 com.google.zxing.BarcodeFormat.QR_CODE,
-                1,
-                1,
+                0,
+                0,
                 hints,
             )
         }.getOrNull()
@@ -444,22 +447,26 @@ fun PairingMatrixCode(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
+                .padding(8.dp),
         ) {
             val matrix = bitMatrix ?: return@Canvas
             val cols = matrix.width
             val rows = matrix.height
             val cellW = size.width / cols
             val cellH = size.height / rows
-            val darkColor = Color(0xFF1C1914)
+            val pad = (minOf(cellW, cellH) * 0.04f).coerceAtMost(0.25f)
 
             for (y in 0 until rows) {
+                val top = y * cellH
+                val bottom = (y + 1) * cellH + pad
                 for (x in 0 until cols) {
                     if (matrix.get(x, y)) {
+                        val left = x * cellW
+                        val right = (x + 1) * cellW + pad
                         drawRect(
-                            color = darkColor,
-                            topLeft = Offset(x * cellW, y * cellH),
-                            size = Size(cellW + 0.5f, cellH + 0.5f),
+                            color = Color.Black,
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
                         )
                     }
                 }

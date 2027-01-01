@@ -43,6 +43,7 @@ googleid = "1.1.1"
 zxingCore = "3.5.3"
 workRuntime = "2.10.0"
 streamWebrtc = "1.3.10"
+glanceAppwidget = "1.1.1"
 
 
 [libraries]
@@ -100,6 +101,8 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 stream-webrtc-android = { group = "io.getstream", name = "stream-webrtc-android", version.ref = "streamWebrtc" }
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glanceAppwidget" }
+androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glanceAppwidget" }
 
 
 [plugins]

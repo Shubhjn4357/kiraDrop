@@ -220,7 +220,8 @@
     function renderRoomQr() {
       const room = getCleanRoom();
       if (!room) return;
-      const base = window.location.origin + window.location.pathname;
+      const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+      const base = isHttp ? (window.location.origin + window.location.pathname) : "";
       const p = new URLSearchParams();
       p.set("mode", "p2p");
       p.set("room", room);
@@ -230,7 +231,7 @@
         p.set("port", relay.port);
         if (relay.tls) p.set("tls", "1");
       }
-      const shareUrl = `${base}?${p.toString()}`;
+      const shareUrl = isHttp ? `${base}?${p.toString()}` : `kiradrop://room/${room}?${p.toString()}`;
       if (rtcShareLink) rtcShareLink.textContent = shareUrl;
       if (rtcQrBox && window.KiraQR) {
         rtcQrBox.replaceChildren();

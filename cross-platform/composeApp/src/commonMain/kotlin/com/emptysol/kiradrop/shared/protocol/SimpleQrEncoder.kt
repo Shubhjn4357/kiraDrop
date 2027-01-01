@@ -2,37 +2,49 @@ package com.emptysol.kiradrop.shared.protocol
 
 import com.emptysol.kiradrop.shared.model.QrMatrix
 import kotlin.experimental.xor
+import kotlin.math.abs
 
 /**
- * Compact pure-Kotlin Byte-mode QR Code encoder (Versions 1..9, ECC Level L)
- * so iOS and WebAssembly targets render sharp native QR codes in Compose Canvas
- * with zero platform pointer/JS dependencies.
+ * ISO/IEC 18004 pure-Kotlin Byte-mode QR Code encoder (Versions 1..9, ECC Level L)
+ * with multi-block Reed-Solomon interleaving, BCH version & format bits, 8-mask
+ * penalty selection, and 4-module quiet zone so iOS and WebAssembly targets
+ * produce reliably scannable QR codes across all devices.
  */
 object SimpleQrEncoder {
-    private data class VersionSpec(val version: Int, val size: Int, val totalCodewords: Int, val dataCodewords: Int, val eccPerBlock: Int, val align: IntArray)
-
-    private val SPECS = listOf(
-        VersionSpec(1, 21, 26, 19, 7, intArrayOf()),
-        VersionSpec(2, 25, 44, 34, 10, intArrayOf(6, 18)),
-        VersionSpec(3, 29, 70, 55, 15, intArrayOf(6, 22)),
-        VersionSpec(4, 33, 100, 80, 20, intArrayOf(6, 26)),
-        VersionSpec(5, 37, 134, 108, 26, intArrayOf(6, 30)),
+    private data class VersionSpec(
+        val version: Int,
+        val size: Int,
+        val dataCodewords: Int,
+        val eccPerBlock: Int,
+        val blocks: Int,
+        val align: IntArray,
     )
 
-    fun encode(text: String): QrMatrix? {
+    private val SPECS = listOf(
+        VersionSpec(1, 21, 19, 7, 1, intArrayOf()),
+        VersionSpec(2, 25, 34, 10, 1, intArrayOf(6, 18)),
+        VersionSpec(3, 29, 55, 15, 1, intArrayOf(6, 22)),
+        VersionSpec(4, 33, 80, 20, 1, intArrayOf(6, 26)),
+        VersionSpec(5, 37, 108, 26, 1, intArrayOf(6, 30)),
+        VersionSpec(6, 41, 136, 18, 2, intArrayOf(6, 34)),
+        VersionSpec(7, 45, 156, 20, 2, intArrayOf(6, 22, 38)),
+        VersionSpec(8, 49, 194, 24, 2, intArrayOf(6, 24, 42)),
+        VersionSpec(9, 53, 232, 30, 2, intArrayOf(6, 26, 46)),
+    )
+
+    fun encode(text: String, quietZone: Int = 4): QrMatrix? {
         val bytes = text.encodeToByteArray()
         val spec = SPECS.firstOrNull { bytes.size + 2 <= it.dataCodewords } ?: return null
         val n = spec.size
         val data = buildDataCodewords(bytes, spec.dataCodewords)
-        val ecc = computeReedSolomon(data, spec.eccPerBlock)
-        val all = data + ecc
+        val all = interleaveBlocks(data, spec)
 
-        val modules = BooleanArray(n * n)
+        val baseModules = BooleanArray(n * n)
         val isFunc = BooleanArray(n * n)
 
         fun setFn(x: Int, y: Int, black: Boolean) {
             if (x in 0 until n && y in 0 until n) {
-                modules[y * n + x] = black
+                baseModules[y * n + x] = black
                 isFunc[y * n + x] = true
             }
         }
@@ -41,7 +53,7 @@ object SimpleQrEncoder {
         fun drawFinder(cx: Int, cy: Int) {
             for (dy in -4..4) {
                 for (dx in -4..4) {
-                    val dist = maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy))
+                    val dist = maxOf(abs(dx), abs(dy))
                     val x = cx + dx
                     val y = cy + dy
                     if (x in 0 until n && y in 0 until n) {
@@ -67,7 +79,7 @@ object SimpleQrEncoder {
                 if ((ax == 6 && ay == 6) || (ax == 6 && ay == n - 7) || (ax == n - 7 && ay == 6)) continue
                 for (dy in -2..2) {
                     for (dx in -2..2) {
-                        setFn(ax + dx, ay + dy, maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) != 1)
+                        setFn(ax + dx, ay + dy, maxOf(abs(dx), abs(dy)) != 1)
                     }
                 }
             }
@@ -84,7 +96,20 @@ object SimpleQrEncoder {
         }
         setFn(8, n - 8, true)
 
-        // Place data bits in zig-zag
+        // Version info blocks for v >= 7
+        if (spec.version >= 7) {
+            val vBits = bchVersionBits(spec.version)
+            for (i in 0 until 18) {
+                val bit = ((vBits ushr i) and 1) == 1
+                val a = i / 3
+                val b = (i % 3) + n - 11
+                setFn(b, a, bit)
+                setFn(a, b, bit)
+            }
+        }
+
+        // Place raw unmasked data bits in zig-zag order
+        val dataBits = BooleanArray(n * n)
         var bitIdx = 0
         val totalBits = all.size * 8
         var up = true
@@ -96,11 +121,9 @@ object SimpleQrEncoder {
                 for (j in 0..1) {
                     val x = right - j
                     if (!isFunc[y * n + x]) {
-                        val b = if (bitIdx < totalBits) {
-                            ((all[bitIdx ushr 3].toInt() and 0xFF) ushr (7 - (bitIdx and 7))) and 1 == 1
+                        dataBits[y * n + x] = if (bitIdx < totalBits) {
+                            (((all[bitIdx ushr 3].toInt() and 0xFF) ushr (7 - (bitIdx and 7))) and 1) == 1
                         } else false
-                        // Mask 0: (x + y) % 2 == 0
-                        modules[y * n + x] = b xor ((x + y) % 2 == 0)
                         bitIdx++
                     }
                 }
@@ -109,9 +132,69 @@ object SimpleQrEncoder {
             right -= 2
         }
 
-        // Format info for ECC L (01) + Mask 0 (000) -> 01000 = 0x08 -> BCH -> 0x77C4 -> XOR 0x5412 -> 0x23D6?
-        // Standard precomputed 15-bit format bits for ECC-L + Mask 0: 111011111000100 (0x77C4)
-        val fmt = 0b111011111000100
+        // Evaluate all 8 masks and pick lowest penalty score
+        var bestScore = Int.MAX_VALUE
+        var bestModules: BooleanArray? = null
+        for (mask in 0..7) {
+            val cand = baseModules.copyOf()
+            for (y in 0 until n) {
+                for (x in 0 until n) {
+                    val idx = y * n + x
+                    if (!isFunc[idx]) {
+                        cand[idx] = dataBits[idx] xor maskBit(mask, x, y)
+                    }
+                }
+            }
+            applyFormatBits(cand, n, bchFormatBits(0b01, mask)) // ECC Level L = 01
+            val score = penaltyScore(cand, n)
+            if (score < bestScore) {
+                bestScore = score
+                bestModules = cand
+            }
+        }
+
+        val core = bestModules ?: return null
+        val qz = quietZone.coerceAtLeast(0)
+        if (qz == 0) return QrMatrix(n, core)
+        val total = n + qz * 2
+        val padded = BooleanArray(total * total)
+        for (y in 0 until n) {
+            for (x in 0 until n) {
+                padded[(y + qz) * total + (x + qz)] = core[y * n + x]
+            }
+        }
+        return QrMatrix(total, padded)
+    }
+
+    private fun maskBit(mask: Int, x: Int, y: Int): Boolean = when (mask) {
+        0 -> (x + y) % 2 == 0
+        1 -> y % 2 == 0
+        2 -> x % 3 == 0
+        3 -> (x + y) % 3 == 0
+        4 -> ((y / 2) + (x / 3)) % 2 == 0
+        5 -> ((y * x) % 2) + ((y * x) % 3) == 0
+        6 -> (((y * x) % 2) + ((y * x) % 3)) % 2 == 0
+        else -> (((y + x) % 2) + ((y * x) % 3)) % 2 == 0
+    }
+
+    private fun bchFormatBits(ecLevelBits: Int, mask: Int): Int {
+        val data = (ecLevelBits shl 3) or mask
+        var rem = data shl 10
+        while (31 - rem.countLeadingZeroBits() >= 10) {
+            rem = rem xor (0x537 shl (31 - rem.countLeadingZeroBits() - 10))
+        }
+        return ((data shl 10) or rem) xor 0x5412
+    }
+
+    private fun bchVersionBits(version: Int): Int {
+        var rem = version shl 12
+        while (31 - rem.countLeadingZeroBits() >= 12) {
+            rem = rem xor (0x1F25 shl (31 - rem.countLeadingZeroBits() - 12))
+        }
+        return (version shl 12) or rem
+    }
+
+    private fun applyFormatBits(modules: BooleanArray, n: Int, fmt: Int) {
         for (i in 0..5) {
             val v = ((fmt ushr i) and 1) == 1
             modules[i * n + 8] = v
@@ -122,13 +205,69 @@ object SimpleQrEncoder {
         modules[8 * n + 7] = ((fmt ushr 8) and 1) == 1
         modules[8 * n + (n - 7)] = ((fmt ushr 6) and 1) == 1
         modules[8 * n + (n - 8)] = ((fmt ushr 7) and 1) == 1
-        for (i in 9..14) {
+        for (i in 8..14) {
             val v = ((fmt ushr i) and 1) == 1
-            modules[8 * n + (14 - i)] = v
+            if (i >= 9) modules[8 * n + (14 - i)] = v
             modules[(n - 15 + i) * n + 8] = v
         }
+    }
 
-        return QrMatrix(n, modules)
+    private fun penaltyScore(modules: BooleanArray, n: Int): Int {
+        var score = 0
+        for (y in 0 until n) {
+            var run = 1
+            for (x in 1 until n) {
+                if (modules[y * n + x] == modules[y * n + x - 1]) run++
+                else {
+                    if (run >= 5) score += 3 + (run - 5)
+                    run = 1
+                }
+            }
+            if (run >= 5) score += 3 + (run - 5)
+        }
+        for (x in 0 until n) {
+            var run = 1
+            for (y in 1 until n) {
+                if (modules[y * n + x] == modules[(y - 1) * n + x]) run++
+                else {
+                    if (run >= 5) score += 3 + (run - 5)
+                    run = 1
+                }
+            }
+            if (run >= 5) score += 3 + (run - 5)
+        }
+        for (y in 0 until n - 1) {
+            for (x in 0 until n - 1) {
+                val v = modules[y * n + x]
+                if (v == modules[y * n + x + 1] && v == modules[(y + 1) * n + x] && v == modules[(y + 1) * n + x + 1]) {
+                    score += 3
+                }
+            }
+        }
+        var dark = 0
+        for (b in modules) if (b) dark++
+        val pct = (dark * 100) / (n * n)
+        score += (abs(pct - 50) / 5) * 10
+        return score
+    }
+
+    private fun interleaveBlocks(data: ByteArray, spec: VersionSpec): ByteArray {
+        val blockLen = data.size / spec.blocks
+        val dataBlocks = Array(spec.blocks) { idx ->
+            data.copyOfRange(idx * blockLen, (idx + 1) * blockLen)
+        }
+        val eccBlocks = Array(spec.blocks) { idx ->
+            computeReedSolomon(dataBlocks[idx], spec.eccPerBlock)
+        }
+        val out = ByteArray(data.size + spec.blocks * spec.eccPerBlock)
+        var pos = 0
+        for (i in 0 until blockLen) {
+            for (b in 0 until spec.blocks) out[pos++] = dataBlocks[b][i]
+        }
+        for (i in 0 until spec.eccPerBlock) {
+            for (b in 0 until spec.blocks) out[pos++] = eccBlocks[b][i]
+        }
+        return out
     }
 
     private fun buildDataCodewords(payload: ByteArray, capacity: Int): ByteArray {
@@ -137,7 +276,7 @@ object SimpleQrEncoder {
             for (i in count - 1 downTo 0) bits.add((value ushr i) and 1)
         }
         push(0b0100, 4) // Byte mode
-        push(payload.size, 8)
+        push(payload.size, 8) // Valid 8-bit count for Versions 1..9
         for (b in payload) push(b.toInt() and 0xFF, 8)
         repeat(minOf(4, capacity * 8 - bits.size)) { bits.add(0) }
         while (bits.size % 8 != 0) bits.add(0)

@@ -118,7 +118,7 @@ class TransferForegroundService : Service() {
         val cancelPending = PendingIntent.getService(this, 102, cancelIntent, piFlags)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kiradrop)
             .setContentTitle(title)
             .setContentText(detail)
             .setContentIntent(contentPending)

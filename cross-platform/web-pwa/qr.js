@@ -230,14 +230,16 @@
   }
 
   function applyFormatBits(mod, size, formatBits) {
-    for (let i = 0; i <= 5; i++) mod[8][i] = (formatBits >>> i) & 1;
-    mod[8][7] = (formatBits >>> 6) & 1;
+    // Copy 1: top-left around finder pattern
+    for (let i = 0; i <= 5; i++) mod[i][8] = (formatBits >>> i) & 1;
+    mod[7][8] = (formatBits >>> 6) & 1;
     mod[8][8] = (formatBits >>> 7) & 1;
-    mod[7][8] = (formatBits >>> 8) & 1;
-    for (let i = 9; i < 15; i++) mod[14 - i][8] = (formatBits >>> i) & 1;
+    mod[8][7] = (formatBits >>> 8) & 1;
+    for (let i = 9; i < 15; i++) mod[8][14 - i] = (formatBits >>> i) & 1;
 
-    for (let i = 0; i < 8; i++) mod[size - 1 - i][8] = (formatBits >>> i) & 1;
-    for (let i = 8; i < 15; i++) mod[8][size - 15 + i] = (formatBits >>> i) & 1;
+    // Copy 2: top-right and bottom-left around finders
+    for (let i = 0; i < 8; i++) mod[8][size - 1 - i] = (formatBits >>> i) & 1;
+    for (let i = 8; i < 15; i++) mod[size - 15 + i][8] = (formatBits >>> i) & 1;
   }
 
   function maskBit(mask, r, c) {
@@ -357,8 +359,8 @@
       qr = generateMatrix(qIdx > 0 ? payload.slice(0, qIdx) : payload.slice(0, 340));
     }
     if (!qr) return null;
-    const quiet = options.quietZone ?? 3;
-    const fg = options.fg || "#1C1914";
+    const quiet = options.quietZone ?? 4;
+    const fg = options.fg || "#000000";
     const bg = options.bg || "#FFFFFF";
     const sizePx = options.size || 200;
     const total = qr.size + quiet * 2;

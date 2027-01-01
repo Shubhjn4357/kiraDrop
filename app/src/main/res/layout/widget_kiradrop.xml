@@ -6,11 +6,11 @@
     android:background="@drawable/widget_bg_espresso"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="14dp">
+    android:padding="12dp">
 
     <ImageView
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:contentDescription="@string/app_name"
         android:src="@mipmap/ic_launcher" />
 
@@ -18,7 +18,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="6dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -29,7 +29,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/app_name"
-            android:textColor="#F5EFE6"
+            android:textColor="@color/widget_title"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -40,33 +40,35 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Receive active"
-            android:textColor="#B8AA97"
+            android:textColor="@color/widget_subtitle"
             android:textSize="12sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/widget_toggle_btn"
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
+        android:layout_height="48dp"
+        android:minWidth="64dp"
         android:background="@drawable/widget_btn_gold"
         android:gravity="center"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
         android:text="Pause"
-        android:textColor="#241B0C"
-        android:textSize="12sp"
+        android:textColor="@color/widget_btn_text"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_send_btn"
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
-        android:layout_marginStart="6dp"
+        android:layout_height="48dp"
+        android:minWidth="56dp"
+        android:layout_marginStart="4dp"
         android:gravity="center"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:text="Open"
-        android:textColor="#E5C384"
-        android:textSize="12sp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:text="Send"
+        android:textColor="@color/widget_secondary_text"
+        android:textSize="13sp"
         android:textStyle="bold" />
 </LinearLayout>

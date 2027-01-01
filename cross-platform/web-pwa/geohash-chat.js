@@ -35,7 +35,17 @@
   }
 
   function esc(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function randomFp() {
+    try {
+      const buf = new Uint8Array(6);
+      crypto.getRandomValues(buf);
+      return "w" + Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (_) {
+      return "w" + Date.now().toString(36);
+    }
   }
 
   function loadStore() {
@@ -45,10 +55,10 @@
         relayUrl: sanitizeRelay(d.relayUrl || DEFAULT_RELAY),
         alias: String(d.alias || "Web User").slice(0, 32),
         channels: Array.isArray(d.channels) ? d.channels.map(normalizeHash).filter((h) => VALID_GEO.test(h)) : [],
-        fp: String(d.fp || ("w" + Math.random().toString(36).slice(2, 10))),
+        fp: String(d.fp || randomFp()),
       };
     } catch (_) {
-      return { relayUrl: DEFAULT_RELAY, alias: "Web User", channels: [], fp: "w" + Math.random().toString(36).slice(2, 10) };
+      return { relayUrl: DEFAULT_RELAY, alias: "Web User", channels: [], fp: randomFp() };
     }
   }
 

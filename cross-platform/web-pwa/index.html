@@ -40,14 +40,6 @@
       height: 8px;
       border-radius: 50%;
       background: var(--ok);
-      box-shadow: 0 0 0 0 rgba(129, 201, 149, 0.7);
-      animation: liveRing 2s infinite;
-    }
-
-    @keyframes liveRing {
-      0% { box-shadow: 0 0 0 0 rgba(129, 201, 149, 0.65); }
-      70% { box-shadow: 0 0 0 10px rgba(129, 201, 149, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(129, 201, 149, 0); }
     }
 
     .hero-copy h1 {
@@ -220,21 +212,6 @@
       display: grid;
       place-items: center;
       color: var(--accent);
-    }
-
-    .hero-qr-ring::after {
-      content: "";
-      position: absolute;
-      inset: -4px;
-      border-radius: 13px;
-      border: 1.5px solid var(--accent);
-      opacity: 0;
-      animation: qrRingPulse 2.4s ease-out infinite;
-    }
-
-    @keyframes qrRingPulse {
-      0% { opacity: 0.72; transform: scale(0.9); }
-      100% { opacity: 0; transform: scale(1.32); }
     }
 
     .hero-qr-copy {
@@ -458,30 +435,10 @@
       gap: 12px;
     }
 
-    /* Interactive micro-animations inside feature tiles */
+    /* Feature tile icon emphasis */
     .tile-icon { position: relative; overflow: visible; }
     .tile-icon.fx-bolt svg { animation: boltGlow 2.8s ease-in-out infinite; }
     .tile-icon.fx-mesh svg { animation: meshTilt 4.2s ease-in-out infinite; }
-    .tile-icon.fx-radio::after {
-      content: "";
-      position: absolute;
-      inset: -4px;
-      border-radius: 18px;
-      border: 1.5px solid var(--accent);
-      opacity: 0;
-      animation: tileRing 2.6s ease-out infinite;
-    }
-    .tile-icon.fx-call::before {
-      content: "";
-      position: absolute;
-      top: 6px;
-      right: 6px;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent);
-      animation: liveGlint 1.8s ease-in-out infinite;
-    }
     @keyframes boltGlow {
       0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 transparent); }
       50% { transform: scale(1.1); filter: drop-shadow(0 0 8px rgba(229, 195, 132, 0.55)); }
@@ -489,14 +446,6 @@
     @keyframes meshTilt {
       0%, 100% { transform: rotate(0deg) scale(1); }
       50% { transform: rotate(8deg) scale(1.06); }
-    }
-    @keyframes tileRing {
-      0% { opacity: 0.6; transform: scale(0.92); }
-      100% { opacity: 0; transform: scale(1.28); }
-    }
-    @keyframes liveGlint {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.35; transform: scale(0.75); }
     }
 
     @media (max-width: 900px) {
@@ -597,7 +546,7 @@
               <span>Tap to scan or share</span>
             </span>
           </a>
-          <div class="hero-stage-caption">Move or tap to pulse nearby nodes</div>
+          <div class="hero-stage-caption">Move cursor to interact with orbital mesh</div>
         </div>
       </section>
 
@@ -787,7 +736,6 @@
       const ctx = canvas.getContext("2d");
       let w = 440, h = 440, dpr = Math.min(window.devicePixelRatio || 1, 2);
       const pointer = { x: 0, y: 0, active: false };
-      const pulses = [];
       const nodes = Array.from({ length: 6 }, (_, i) => ({
         angle: (i / 6) * Math.PI * 2,
         radiusFactor: i % 2 === 0 ? 0.34 : 0.42,
@@ -820,9 +768,6 @@
         pointer.active = true;
       });
       stage.addEventListener("pointerleave", () => { pointer.active = false; });
-      stage.addEventListener("pointerdown", () => {
-        pulses.push({ r: 0.14, alpha: 0.85 });
-      });
 
       let t = 0;
       function draw() {
@@ -855,22 +800,6 @@
           ctx.arc(p.x * w, p.y * h, p.r, 0, Math.PI * 2);
           ctx.fill();
         });
-
-        // Auto periodic radar pulse
-        if (Math.sin(t * 1.4) > 0.992 && pulses.length < 3) {
-          pulses.push({ r: 0.14, alpha: 0.55 });
-        }
-        for (let i = pulses.length - 1; i >= 0; i--) {
-          const pl = pulses[i];
-          pl.r += 0.0085;
-          pl.alpha *= 0.972;
-          if (pl.alpha < 0.02 || pl.r > 0.50) { pulses.splice(i, 1); continue; }
-          ctx.strokeStyle = isLight ? `rgba(138,98,22,${pl.alpha})` : `rgba(229,195,132,${pl.alpha})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, base * pl.r, 0, Math.PI * 2);
-          ctx.stroke();
-        }
 
         // Counter-rotating orbital rings
         ctx.save();

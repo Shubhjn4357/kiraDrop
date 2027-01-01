@@ -261,8 +261,11 @@ class DesktopPlatformBridge(
     }.getOrDefault("")
 
     override fun generateQrMatrix(content: String): QrMatrix? = runCatching {
-        val hints = mapOf(EncodeHintType.MARGIN to 1)
-        val bitMatrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 37, 37, hints)
+        val hints = mapOf(
+            EncodeHintType.MARGIN to 4,
+            EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+        )
+        val bitMatrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
         val w = bitMatrix.width
         val h = bitMatrix.height
         val size = maxOf(w, h)
@@ -289,5 +292,29 @@ class DesktopPlatformBridge(
                 Desktop.getDesktop().browse(URI(url))
             }
         }
+    }
+
+    override fun startCall(peer: PeerDevice, video: Boolean) {
+        engine?.startCall(peer, video)
+    }
+
+    override fun acceptCall(callId: String) {
+        engine?.acceptCall(callId)
+    }
+
+    override fun declineCall(callId: String) {
+        engine?.declineCall(callId)
+    }
+
+    override fun endCall(callId: String) {
+        engine?.endCall(callId)
+    }
+
+    override fun toggleCallMute(muted: Boolean) {
+        engine?.toggleCallMute(muted)
+    }
+
+    override fun toggleCallVideo(enabled: Boolean) {
+        engine?.toggleCallVideo(enabled)
     }
 }

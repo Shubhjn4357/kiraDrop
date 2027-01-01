@@ -218,6 +218,33 @@ sealed interface SendOutcome {
     data class Failed(val message: String) : SendOutcome
 }
 
+enum class CallKind {
+    AUDIO,
+    VIDEO,
+}
+
+enum class CallPhase {
+    IDLE,
+    OUTGOING,
+    INCOMING,
+    CONNECTING,
+    CONNECTED,
+    ENDED,
+}
+
+data class KmpCallState(
+    val callId: String = "",
+    val peerAlias: String = "",
+    val peerFingerprint: String = "",
+    val peerIp: String = "",
+    val kind: CallKind = CallKind.AUDIO,
+    val phase: CallPhase = CallPhase.IDLE,
+    val muted: Boolean = false,
+    val videoEnabled: Boolean = false,
+    val startedAtMs: Long = 0L,
+    val statusNote: String = "",
+)
+
 fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")

@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
-import com.example.ui.components.KiraBottomDrawer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -264,7 +264,7 @@ fun TvHomeScreen(
 
     if (showAliasDialog) {
         var draftAlias by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
-        KiraBottomDrawer(
+        AlertDialog(
             onDismissRequest = { showAliasDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = { Text("TV Device Name") },
@@ -778,7 +778,7 @@ private fun TvSettingsPane(
                 testTag = "tv_setting_quicksave",
                 onClick = { onToggleQuickSave(!settings.quickSave) },
             ) {
-                Switch(checked = settings.quickSave, onCheckedChange = onToggleQuickSave)
+                Switch(checked = settings.quickSave, onCheckedChange = null)
             }
         }
         item {
@@ -788,7 +788,7 @@ private fun TvSettingsPane(
                 testTag = "tv_setting_pin",
                 onClick = { onToggleRequirePin(!settings.requirePin) },
             ) {
-                Switch(checked = settings.requirePin, onCheckedChange = onToggleRequirePin)
+                Switch(checked = settings.requirePin, onCheckedChange = null)
             }
         }
         item {
@@ -808,7 +808,7 @@ private fun TvSettingsPane(
                 testTag = "tv_setting_auto_check",
                 onClick = { onToggleAutoCheckUpdates(!settings.autoCheckUpdates) },
             ) {
-                Switch(checked = settings.autoCheckUpdates, onCheckedChange = onToggleAutoCheckUpdates)
+                Switch(checked = settings.autoCheckUpdates, onCheckedChange = null)
             }
         }
         item {
@@ -818,7 +818,7 @@ private fun TvSettingsPane(
                 testTag = "tv_setting_auto_update",
                 onClick = { onToggleAutoUpdate(!settings.autoUpdateEnabled) },
             ) {
-                Switch(checked = settings.autoUpdateEnabled, onCheckedChange = onToggleAutoUpdate)
+                Switch(checked = settings.autoUpdateEnabled, onCheckedChange = null)
             }
         }
         item {

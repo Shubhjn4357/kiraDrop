@@ -65,7 +65,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,7 +172,7 @@ fun VaultScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.testTag("vault_import_fab"),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Encrypt & import file")
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.vault_cd_import))
                 }
             }
         },
@@ -197,9 +201,9 @@ fun VaultScreen(
                     }
                     Spacer(Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Encrypted Vault", style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.vault_title), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "AES-256-GCM · ${vaultItems.size} sealed file(s)",
+                            text = stringResource(R.string.vault_subtitle, vaultItems.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -210,7 +214,9 @@ fun VaultScreen(
                     ) {
                         Icon(
                             imageVector = if (hasPin) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                            contentDescription = if (hasPin) "Change Vault PIN" else "Set Vault PIN",
+                            contentDescription = stringResource(
+                                if (hasPin) R.string.vault_cd_change_pin else R.string.vault_cd_set_pin,
+                            ),
                             tint = if (hasPin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -240,34 +246,15 @@ fun VaultScreen(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(44.dp),
                                 )
-                                Text("Vault Locked", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.vault_locked_title), style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "Enter your Vault PIN to decrypt and access protected files.",
+                                    text = stringResource(R.string.vault_locked_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                 )
-                                OutlinedTextField(
-                                    value = pinInput,
-                                    onValueChange = {
-                                        pinInput = it.filter(Char::isDigit).take(6)
-                                        pinError = false
-                                    },
-                                    label = { Text("Vault PIN") },
-                                    singleLine = true,
-                                    isError = pinError,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    modifier = Modifier.fillMaxWidth().testTag("vault_unlock_input"),
-                                )
-                                if (pinError) {
-                                    Text(
-                                        text = "Incorrect PIN. Try again.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                                Button(
-                                    onClick = {
+                                val attemptVaultUnlock: () -> Unit = {
+                                    if (pinInput.length >= 4) {
                                         val ok = EncryptedVaultManager.verifyPin(
                                             pinInput,
                                             settings.vaultPinHash,
@@ -284,14 +271,41 @@ fun VaultScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             scope.launch { shakeOffset.playErrorShake() }
                                         }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = pinInput,
+                                    onValueChange = {
+                                        pinInput = it.filter(Char::isDigit).take(6)
+                                        pinError = false
                                     },
+                                    label = { Text(stringResource(R.string.vault_pin_label)) },
+                                    singleLine = true,
+                                    isError = pinError,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.NumberPassword,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { attemptVaultUnlock() }),
+                                    modifier = Modifier.fillMaxWidth().testTag("vault_unlock_input"),
+                                )
+                                if (pinError) {
+                                    Text(
+                                        text = stringResource(R.string.app_lock_pin_error),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                Button(
+                                    onClick = attemptVaultUnlock,
                                     enabled = pinInput.length >= 4,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .kiraPressScale(0.96f)
                                         .testTag("vault_unlock_button"),
                                 ) {
-                                    Text("Unlock Vault")
+                                    Text(stringResource(R.string.vault_unlock_button))
                                 }
                                 if (settings.vaultBiometricEnabled && biometricAvailable && activity != null) {
                                     OutlinedButton(
@@ -299,8 +313,8 @@ fun VaultScreen(
                                             biometricError = null
                                             BiometricAuthHelper.authenticate(
                                                 activity = activity,
-                                                title = "Unlock Encrypted Vault",
-                                                subtitle = "Confirm your identity to access protected files",
+                                                title = context.getString(R.string.vault_biometric_title),
+                                                subtitle = context.getString(R.string.vault_biometric_subtitle),
                                                 onSuccess = {
                                                     unlocked = true
                                                     unlockShimmerKey += 1
@@ -321,7 +335,7 @@ fun VaultScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(Modifier.width(8.dp))
-                                        Text("Unlock with Biometrics")
+                                        Text(stringResource(R.string.vault_biometric_button))
                                     }
                                     biometricError?.let { msg ->
                                         Text(

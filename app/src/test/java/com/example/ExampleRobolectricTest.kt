@@ -189,5 +189,71 @@ class ExampleRobolectricTest {
         assertEquals("kiradrop-p2p-".length + 20, topic.length)
         assertEquals(topic, com.example.core.network.WebRtcDataDropManager.relayTopic("KIRA88"))
     }
+
+    @Test
+    fun `qr bitmap decoder handles inverted, low contrast, center crop, and rotated barcodes`() {
+        val qrPayload = "kiradrop://pair?url=http://192.168.43.1:53317&fp=0123456789abcdef&alias=Web+Host"
+        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+            qrPayload,
+            com.google.zxing.BarcodeFormat.QR_CODE,
+            0,
+            0,
+            mapOf(
+                com.google.zxing.EncodeHintType.MARGIN to 4,
+                com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+            ),
+        )
+        val scale = 6
+        val qrSize = matrix.width * scale
+        // Render centered inside a 960x720 simulated camera frame with noisy background border
+        val frameW = 960
+        val frameH = 720
+        val offX = (frameW - qrSize) / 2
+        val offY = (frameH - qrSize) / 2
+        val frameLum = ByteArray(frameW * frameH) { i -> ((i * 37) % 90 + 60).toByte() }
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                val lumVal = (if (matrix.get(x, y)) 15 else 245).toByte()
+                for (dy in 0 until scale) {
+                    for (dx in 0 until scale) {
+                        frameLum[(offY + y * scale + dy) * frameW + (offX + x * scale + dx)] = lumVal
+                    }
+                }
+            }
+        }
+        assertEquals(qrPayload, com.example.ui.components.QrBitmapDecoder.decodeLuminance(frameLum, frameW, frameH))
+
+        // Inverted + low contrast (washed-out dim OLED screen: 40..95)
+        val dimInverted = IntArray(qrSize * qrSize) { 0xFF282828.toInt() }
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                val v = if (matrix.get(x, y)) 95 else 40
+                val argb = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                for (dy in 0 until scale) {
+                    for (dx in 0 until scale) {
+                        dimInverted[(y * scale + dy) * qrSize + (x * scale + dx)] = argb
+                    }
+                }
+            }
+        }
+        assertEquals(qrPayload, com.example.ui.components.QrBitmapDecoder.decodeArgb(dimInverted, qrSize, qrSize))
+
+        // Portrait rotated Code-128 1D barcode
+        val codePayload = "KIRA88"
+        val barMatrix = com.google.zxing.MultiFormatWriter().encode(codePayload, com.google.zxing.BarcodeFormat.CODE_128, 220, 60)
+        val rotW = barMatrix.height + 40
+        val rotH = barMatrix.width + 40
+        val rotLum = ByteArray(rotW * rotH) { 245.toByte() }
+        for (y in 0 until barMatrix.height) {
+            for (x in 0 until barMatrix.width) {
+                if (barMatrix.get(x, y)) {
+                    rotLum[(x + 20) * rotW + (y + 20)] = 10.toByte()
+                }
+            }
+        }
+        assertEquals(codePayload, com.example.ui.components.QrBitmapDecoder.decodeLuminance(rotLum, rotW, rotH))
+        assertEquals(qrPayload, com.example.ui.components.QrBitmapDecoder.decodeLiveFrame(frameLum, frameW, frameH, 0L))
+        assertEquals(codePayload, com.example.ui.components.QrBitmapDecoder.decodeLiveFrame(rotLum, rotW, rotH, 2L))
+    }
 }
 

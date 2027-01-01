@@ -169,15 +169,26 @@ class DiscoveryEngine(
             }
         }
 
+        val gatewaySet = prefixes.map { "$it.1" }.filter { it !in selfSet }.toSet()
         val semaphore = Semaphore(28)
         var foundCount = 0
         coroutineScope {
-            val jobs = candidateIps.map { ip ->
+            val gwJobs = gatewaySet.map { gw ->
+                async(Dispatchers.IO) {
+                    val direct = probePeer(gw, port, DiscoveryChannel.HTTP_REGISTER)
+                    if (direct != null) return@async true
+                    if (port != FluxProtocol.DEFAULT_PORT) {
+                        return@async probePeer(gw, FluxProtocol.DEFAULT_PORT, DiscoveryChannel.HTTP_REGISTER) != null
+                    }
+                    false
+                }
+            }
+            val hostJobs = candidateIps.filter { it !in gatewaySet }.map { ip ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
                         val open = runCatching {
                             java.net.Socket().use { s ->
-                                s.connect(InetSocketAddress(ip, port), 200)
+                                s.connect(InetSocketAddress(ip, port), 320)
                                 true
                             }
                         }.getOrDefault(false)
@@ -186,7 +197,7 @@ class DiscoveryEngine(
                     }
                 }
             }
-            foundCount = jobs.awaitAll().count { it }
+            foundCount = gwJobs.awaitAll().count { it } + hostJobs.awaitAll().count { it }
         }
         return foundCount
     }
@@ -210,6 +221,9 @@ class DiscoveryEngine(
         val ip = cleaned.substringBefore(":").trim()
         val port = cleaned.substringAfter(":", "").toIntOrNull() ?: defaultPort
         if (ip.isBlank()) return Result.failure(IllegalArgumentException("Enter a valid IPv4 address."))
+        if (ip == "127.0.0.1" || ip.equals("localhost", ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("127.0.0.1 points to this device — turn on Wi-Fi or Hotspot first."))
+        }
 
         val peer = probePeer(ip, port, DiscoveryChannel.MANUAL)
             ?: return Result.failure(IllegalStateException("No kiraDrop / LocalSend v2 device responded at $ip:$port."))

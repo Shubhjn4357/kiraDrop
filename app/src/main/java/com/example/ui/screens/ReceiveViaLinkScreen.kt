@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -95,7 +97,10 @@ fun ReceiveViaLinkScreen(
     queuedItems: List<QueuedItem> = emptyList(),
 ) {
     LaunchedEffect(Unit) {
-        viewModel.refreshLocalIp()
+        while (true) {
+            viewModel.refreshLocalIp()
+            kotlinx.coroutines.delay(3000L)
+        }
     }
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -257,13 +262,20 @@ fun ReceiveViaLinkScreen(
                         modifier = Modifier.size(184.dp).testTag("inline_qr_code"),
                     )
                     Text(
-                        text = if (inlineQrPairingMode) {
-                            "Scan with another kiraDrop app or Web Companion to pair."
-                        } else {
-                            "Scan with any camera on the same Wi-Fi to open the web portal."
+                        text = when {
+                            effectiveIp == "127.0.0.1" ->
+                                "Turn on Wi-Fi or Mobile Hotspot to get a scannable network address."
+                            inlineQrPairingMode ->
+                                "Scan with another kiraDrop app or Web Companion to pair."
+                            else ->
+                                "Scan with any camera on the same Wi-Fi to open the web portal."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (effectiveIp == "127.0.0.1") {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
@@ -807,7 +819,11 @@ private fun CheckboxOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
             .padding(horizontal = 4.dp, vertical = 14.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,

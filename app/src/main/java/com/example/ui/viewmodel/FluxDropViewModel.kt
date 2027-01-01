@@ -163,7 +163,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
     private val _fingerprint = MutableStateFlow("")
     val fingerprint: StateFlow<String> = _fingerprint.asStateFlow()
 
-    private val _localIp = MutableStateFlow("192.0.0.4")
+    private val _localIp = MutableStateFlow("")
     val localIp: StateFlow<String> = _localIp.asStateFlow()
 
     private val _settingsLoaded = MutableStateFlow(false)
@@ -535,9 +535,7 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
         isTrustedPeer = { fp -> cachedTrustedPeers.any { it.fingerprint == fp } },
         meshPublicKeyProvider = { meshCrypto.publicKeyBase64 },
         onFindDuplicateUri = { sha256 ->
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                historyRepo.findDuplicateBySha256(sha256)?.localUri
-            }
+            historyRepo.findDuplicateBySha256(sha256)?.localUri
         },
         autoAcceptOverrideForPeer = { fp, ip ->
             val labels = peerCustomLabels.value
@@ -721,7 +719,11 @@ class FluxDropViewModel(application: Application) : AndroidViewModel(application
             launch {
                 historyRepo.trustedPeers.collect { list ->
                     cachedTrustedPeers = list
-                    ShareShortcutHelper.publishFavouriteShortcuts(getApplication(), list)
+                    ShareShortcutHelper.publishFavouriteShortcuts(
+                        context = getApplication(),
+                        trustedPeers = list,
+                        useHttps = settings.value.useHttps,
+                    )
                 }
             }
 
